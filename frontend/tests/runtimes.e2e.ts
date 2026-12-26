@@ -483,13 +483,14 @@ test('on Windows, Runtimes says what comes with a model and hides what does not 
   await expect(page.locator('[data-runtime="mlx-lm"]')).toHaveCount(0)
 })
 
-for (const [gpus, words] of [
-  [[], '5.0 GB download · about 7 GB memory'],
-  [[{ name: 'RTX 4090', vram_gb: 24, driver: '1' }], '5.0 GB download · 7 GB of GPU memory (VRAM)'],
+const card = { name: 'RTX 4090', vram_gb: 24, driver: '1' }
+for (const [scenario, gpus, where, budget, words] of [
+  ['CPU only', [], 'cpu', 12, '5.0 GB download · about 7 GB memory'],
+  ['CPU selected with a GPU present', [card], 'cpu', 12, '5.0 GB download · about 7 GB memory'],
+  ['GPU selected', [card], 'gpu', 20, '5.0 GB download · 7 GB of GPU memory (VRAM)'],
+  ['GPU budget below model size', [card], 'gpu', 6, '7 GB of GPU memory (VRAM): exceeds the 6 GB model budget'],
 ] as const)
-  test(`a model's memory is ${gpus.length ? 'the graphics card’s' : 'the computer’s when it has no NVIDIA GPU'}`, async ({
-    page,
-  }) => {
+  test(`model memory follows the selected device and budget — ${scenario}`, async ({ page }) => {
     const id = 'indexteam.indextts2'
     const catalog = await (await page.request.get('/api/plugins')).json()
     const model = catalog.plugins.find((p: { id: string }) => p.id === id)
@@ -502,8 +503,9 @@ for (const [gpus, words] of [
     }
     await page.route('**/api/plugins', (route) => route.fulfill({ json: catalog }))
     const setup = await (await page.request.get('/api/setup')).json()
+    const room = { where, name: where === 'gpu' ? card.name : 'CPU', total_gb: 24, room_gb: budget }
     await page.route('**/api/setup', (route) =>
-      route.fulfill({ json: { ...setup, backend: 'cuda', gpus } }),
+      route.fulfill({ json: { ...setup, backend: 'cuda', gpus, llm: { ...setup.llm, room } } }),
     )
     await page.goto('/')
     await page.locator('#studio-shortcuts').getByText('Models').click()
