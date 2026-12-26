@@ -1,16 +1,16 @@
 """Workspace adapters. Each returns the editor's normal proposal, never an approval."""
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, create_model
 
 from kakapo.action_schema import ToolError
 from kakapo.project.model import ProjectError
 from kakapo.reviewer.profiles import PROFILES
 from kakapo.studio.assistant_book_performance import STYLE_NAMES
 from kakapo.studio.book_scope import Clarify, Scope
-from kakapo.studio.language_request import LANGS
 from kakapo.studio.review_session import Reviewer
 
 from . import (
@@ -75,13 +75,12 @@ class Range(Args):
     target_lufs: float = Field(default=None, ge=-40, le=-8, description="Absolute loudness in LUFS with level. Omit for gain_db.")
 
 
-class Cue(Args):
-    description: str = Field(min_length=1, max_length=350, description=agent.SOUND_DESCRIPTION)
-    role: Literal["ambience", "effects"] = Field(description=agent.SOUND_ROLE)
+class Cue(agent.SoundRequest, Args):
+    pass
 
 
 class Translation(Args):
-    to: Literal[tuple(LANGS)] = Field(default=None, description="Requested target language code. Never guess a destination.")
+    to: str = Field(default=None, pattern=r"^[a-z]{2,3}$", description="Requested target language code. Never guess a destination.")
 
 
 class TranscriptTranslation(Translation):
@@ -90,6 +89,15 @@ class TranscriptTranslation(Translation):
 
 class Dub(Translation):
     dialogue_only: bool = Field(default=False, description="Keep only the dubbed voices and leave out the original background.")
+
+
+@lru_cache(maxsize=32)
+def _targets(args, codes):
+    """Expose actual operation language codes in the tool menu, including third-party plugins."""
+    if not codes:
+        return args
+    return create_model(args.__name__, __base__=args,
+                        to=(Literal[codes], Field(default=None, description=args.model_fields["to"].description)))
 
 
 class Cuts(Args):
@@ -245,7 +253,7 @@ def _voice(chat, steps):
 
 
 @action("design_voice/1", VoiceDesign, group="voices", available=_library_scope,
-        description="Create a new library voice from a name and a description. Noncommercial use only.")
+        description="Create a new library voice from a name and a description. Usage rights depend on the chosen model. Check its terms before commercial use.")
 def _design(chat, steps):
     step = steps[0]
     return library.design(chat.studio, chat.project, chat.t, name=step["name"], description=step["description"],
@@ -338,15 +346,18 @@ def _transcripts(chat):
     clip = _recorded(chat)
     if not clip or clip.kind not in {"speech", "audio"}:
         return {}
+    from .shared_translate import destinations
+
+    codes = destinations(chat.studio.workflow.plans)
     tools = {
         "cuts": Operation("Preview cuts for pauses, fillers or repeats in a transcribed recording. Keep the original recording.", Cuts, _cuts),
         "diarize/1": Operation("Detect who speaks when in the selected recording and preview speaker labels.", Args, _transcript),
         "translate/1": Operation("Preview a written translation of the selected transcript. Use dub for spoken output.",
-                                 TranscriptTranslation, _transcript, finish=_translate_draft, resolve=_destination),
+                                 _targets(TranscriptTranslation, codes), _transcript, finish=_translate_draft, resolve=_destination),
     }
     if clip.kind in tasks.templates()["dub"]["kinds"]:
         tools["dub"] = Operation("Preview translated speech for the whole recording, using source voices and original timing.",
-                                 Dub, _dub, resolve=_destination)
+                                 _targets(Dub, codes), _dub, resolve=_destination)
     return tools
 
 
@@ -354,7 +365,8 @@ def _transcripts(chat):
         description="Preview one named sound under the current passage. Use cues for events located from the script.")
 def _sound(chat, steps):
     choice = steps[0]
-    proposal = chat.sound(agent.Sound(source="generate", role=choice["role"], description=choice["description"]))
+    request = {k: choice[k] for k in Cue.model_fields if choice.get(k) is not None}
+    proposal = chat.sound(agent.Sound(source="generate", **request))
     if isinstance(proposal, dict):
         return proposal
     return book.sound(chat.studio, chat.ctx, chat.previous, proposal, [chat.reference, *chat.observations],

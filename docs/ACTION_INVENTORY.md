@@ -64,7 +64,10 @@ direct tool.chapter_settings | Rename chapter | bookPatch.title
 direct tool.chapter_settings | Include chapter | bookPatch.include
 direct tool.merge_chapters | Merge chapters | bookMerge
 direct tool.book_settings | Simplify untouched traditional Chinese | #bk-simpsw
+manual | Choose a book-specific narrator or follow the voice bank | #bk-narrator
 direct tool.book_settings | Change casting policy | #bk-casting
+manual | Book script format and handling of stage directions | #bk-format #bk-directions
+manual | Book casting policy, main character threshold and minor voice sharing | #bk-main-lines #bk-share #bk-policy
 guided tool.delete_book | Delete book | #bks-del #bk-del
 direct tool.comparison_history | View comparison history | #bk-comparisons
 direct ui.show_source_text | Toggle source text | #composebtn
@@ -79,6 +82,9 @@ direct ui.stop_all | Stop generation and playback | mac.Stop
 direct ui.show_running_chapter | Jump to active book job | showJobChapter
 guided tool.plan_chapter_queue | Queue remaining or selected chapters | bookRemaining #pk-go
 direct tool.plan_chapter_queue | Preselect untouched unfinished chapters for confirmation | #pk-left
+manual | Choose included chapters and footnotes in the import preview | books.list books.notes
+manual | Select a paragraph boundary and name the new chapter before splitting | #bk-divide books.picker
+manual | Confirm or cancel import and chapter division in the preview dialog | books.go books.cancel
 manual | Chapter search and queue selection within dialogs | BSEL #bk-search #pk-list #pk-all #pk-none
 manual | Duplicate progress bar dispatches existing chapter steps | dynamic.act
 
@@ -299,7 +305,7 @@ guided tool.direction_mode tool.switch_model | Set global direction mode | #m-di
 manual | License acceptance and account retry | #pldownload #plhfagain
 
 [Exports]
-direct tool.export | Export chapter | #export MixDesk.production.exportChapter mac.export bookExport
+direct tool.export | Export chapter using the selected quality profile | #export MixDesk.production.exportChapter mac.export bookExport
 direct tool.export | Export timeline | #pj-wav #pj-mp3
 direct tool.export | Project export options | #pjexport
 direct ui.open_exports | Open export history | #tab-exports

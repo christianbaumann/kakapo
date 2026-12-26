@@ -190,6 +190,36 @@ class SessionPolicy(unittest.TestCase):
             self.assertEqual(len(set(paths)), 3)
             self.assertEqual(first.read_bytes(), b"keep")
 
+    def test_standalone_tools_follow_workspace_speech_and_live_project_policy(self):
+        from unittest.mock import patch
+
+        from kakapo import budgets
+        from kakapo.project.store import ProjectStore
+        from kakapo.runtime import registry
+        from kakapo.settings import WorkspaceSettings
+
+        with tempfile.TemporaryDirectory() as d, patch.object(budgets, "machine_memory_gb", return_value=48):
+            store = ProjectStore(d)
+            project = store.create("Example")
+            reg = registry.load(workspace=d, backend="mlx", platform="darwin-arm64")
+            ready = {"openbmb.voxcpm2", "fishaudio.drama3"}
+            session = at.Session(at.Places(Path(d) / "outputs"), workspace=d, project=project.id,
+                                 registry_fn=lambda: reg, ready_fn=lambda p: p.id in ready)
+            for name in ("voxcpm2", "drama3"):
+                WorkspaceSettings(d).update(speech=name)
+                chosen, reason = session.choose("speak/1")
+                self.assertEqual(chosen.manifest.catalogue["speech"], name)
+                self.assertIn("as chosen", reason)
+            budgets.save(d, {"memory_gb": 12})
+            self.assertEqual(session.choose("speak/1")[0].id, "openbmb.voxcpm2")
+            project.policy = "commercial-safe"
+            store.save(project)
+            with self.assertRaisesRegex(at.Refused, "commercial-safe"):
+                session.choose("speak/1", model="fishaudio.drama3")
+            session.project = "p-absent"
+            with self.assertRaisesRegex(at.Refused, "policy"):
+                session.choose("speak/1")
+
     def test_hosted_speech_requires_a_named_model_and_an_allowed_destination(self):
         from kakapo.runtime import registry
 

@@ -296,7 +296,7 @@ class SetupApiTest(CatalogueCase):
 
     def test_the_sheets_list_is_the_plugins_and_has_no_licence_to_accept(self):
         d = self.client.get("/api/setup").json()
-        self.assertEqual((d["backend"], d["gpus"]), ("mlx", list(config.nvidia_gpus())))
+        self.assertEqual((d["backend"], d["gpus"]), ("mlx", [{k: g[k] for k in ("name", "vram_gb", "driver")} for g in config.nvidia_gpus()]))
         self.assertNotIn("models", d)  # the list is GET /api/plugins: every model is a plugin
         rows = {x["short"]: x for x in sorted(self.client.get("/api/plugins").json()["plugins"], key=lambda x: x["order"] or 0) if x["short"]}
         # every model of the sheet; `order` is the sheet's order
@@ -309,7 +309,7 @@ class SetupApiTest(CatalogueCase):
         self.assertEqual((x["id"], x["task"], x["speech"], x["state"]["installed"]), ("indexteam.indextts2", "speech", "2.0", False))
         self.assertNotIn("licence", x["state"])
         self.assertNotIn("acceptance", x["licence"])
-        self.assertEqual((rows["voxcpm2"]["default"], rows["drama3"]["default"]), (models.default_speech() == "voxcpm2", models.default_speech() == "drama3"))
+        self.assertEqual((rows["voxcpm2"]["default"], rows["drama3"]["default"]), (models.recommended_speech() == "voxcpm2", models.recommended_speech() == "drama3"))
         self.assertEqual((rows["director-0.8b"]["default"], rows["director-0.8b"]["chat"]["in_use"]), (True, False))
         self.assertIn(self.client.post("/api/plugins/indexteam.indextts2/accept").status_code, (404, 405))  # no such step
         for gone in ("/api/setup/install", "/api/setup/stop"):
@@ -530,6 +530,28 @@ class RoomTest(CatalogueCase):
         with mock.patch.object(models, "memory_gb", return_value=16.0):
             room = models.llm_room()
         self.assertEqual((room["where"], room["room_gb"]), ("mac", 11.2))
+
+    def test_selection_respects_cuda_ordinals_visibility_and_cpu(self):
+        devices = (dict(name="Small", uuid="GPU-abcd", vram_gb=4), dict(name="Large", uuid="GPU-efgh", vram_gb=24))
+        with mock.patch.dict(os.environ, {"KAKAPO_BACKEND": "cuda", "KAKAPO_DEVICE": "cuda:1", "CUDA_VISIBLE_DEVICES": "0,1"}), \
+                mock.patch.object(config, "nvidia_gpus", return_value=devices):
+            self.assertEqual(models.llm_room()["room_gb"], 23.0)
+            os.environ["CUDA_VISIBLE_DEVICES"] = "1,0"
+            self.assertEqual(models.llm_room()["room_gb"], 3.0)
+            os.environ["KAKAPO_DEVICE"] = "cuda"
+            os.environ["CUDA_VISIBLE_DEVICES"] = "GPU-ef"
+            self.assertEqual(models.llm_room()["name"], "Large")
+            os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+            self.assertEqual(models.llm_room()["where"], "cpu")
+            os.environ["CUDA_VISIBLE_DEVICES"] = "0,1"
+            os.environ["KAKAPO_DEVICE"] = "cpu"
+            self.assertEqual(models.llm_room()["where"], "cpu")
+
+    def test_only_fitting_narrators_are_recommended(self):
+        rows = [dict(id="large", speech="large", memory_gb=7, default=True), dict(id="small", speech="small", memory_gb=4)]
+        with mock.patch.object(models, "entries", return_value=rows):
+            self.assertEqual(models.recommended_speech(5), "small")
+            self.assertIsNone(models.recommended_speech(3))
 
     def test_on_nvidia_the_room_is_the_gpus_memory(self):
         with mock.patch.dict(os.environ, {"KAKAPO_BACKEND": "cuda"}), \

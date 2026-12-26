@@ -82,6 +82,18 @@ class TestAssistantVoices(WorkspaceCase):
         assert "execute" not in card and "commercial" in card["warning"]
 
     @patch.object(library.voices_api, "breeze_ready", return_value=True)
+    def test_design_uses_reviewed_provider_and_its_own_terms(self, ready):
+        terms = SimpleNamespace(commercial_use="yes", outputs="unrestricted")
+        provider = SimpleNamespace(name="Alternate", manifest=SimpleNamespace(licence=terms))
+        with patch.object(library, "design_plugin", return_value=provider) as selected:
+            card = library.design(self.studio, None, lambda en, cn: en, name="Hazel", description="a mature voice")
+            assert "Alternate" in card["warning"] and "noncommercial" not in card["warning"]
+            selected.return_value = None
+            with self.assertRaises(ProjectError):
+                card["execute"]()
+        self.studio.design_voice.assert_not_called()
+
+    @patch.object(library.voices_api, "breeze_ready", return_value=True)
     def test_design_protects_existing_names_and_respects_policy_and_readiness(self, ready):
         def design(fields, project=None, zh=False):
             return library.design(self.studio, project, lambda en, cn: cn if zh else en, **fields)
@@ -104,8 +116,11 @@ class TestAssistantVoices(WorkspaceCase):
         with self.assertRaises(ProjectError):
             card["execute"]()
         self.studio.design_voice.assert_not_called()
-        made = design(dict(name="紫桐", description="温柔沉静的女声", lang="zh"), zh=True)
-        assert "非商业" in made["warning"]
-        assert made["execute"]()["refresh"] == "voices"
+        terms = SimpleNamespace(commercial_use="no", outputs="non-commercial")
+        provider = SimpleNamespace(name="Test model", manifest=SimpleNamespace(licence=terms))
+        with patch.object(library, "design_plugin", return_value=provider):
+            made = design(dict(name="紫桐", description="温柔沉静的女声", lang="zh"), zh=True)
+            assert "非商业" in made["warning"]
+            assert made["execute"]()["refresh"] == "voices"
         task = self.studio.design_voice.call_args.args[0]
         assert (task.name, task.description, task.lang, task.book) == ("紫桐", "温柔沉静的女声", "zh", None)

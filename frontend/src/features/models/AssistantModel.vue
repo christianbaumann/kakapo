@@ -128,6 +128,16 @@ function choose(role: Role, event: Event) {
           <option value="online">{{ words.findChat }}…</option>
           <option v-if="role === 'assistant'" value="custom">{{ words.localModel }}</option>
         </select>
+        <p
+          v-if="role === 'llm' && data.llm.selection === 'previous_unavailable'"
+          class="small"
+          role="status"
+        >
+          {{ words.modelAutoReplaced }}
+        </p>
+        <p v-else-if="role === 'llm' && data.llm.selection === 'unremembered'" class="small" role="status">
+          {{ words.modelAutoUnsaved }}
+        </p>
         <template v-if="role === 'assistant' && !custom && effort">
           <label for="agent-reasoning" class="reasoning"
             >{{ words.reasoning }}

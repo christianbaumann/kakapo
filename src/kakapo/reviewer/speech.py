@@ -6,6 +6,7 @@ import re
 
 from kakapo import artifact_reviewer, whisper_reviewer
 
+from . import speech_profiles
 from .content import rate
 from .report import Review
 
@@ -57,17 +58,17 @@ _SOURCE = {
 }
 
 
-def conversion(review: Review, before: float, after: float):
+def conversion(review: Review, before: float, after: float, profile=speech_profiles.DEFAULT_SPEAKER):
     """Did the output move towards the selected actor? Movement cannot establish identity."""
     delta = after - before
     review.checked("voice_change", dict(before=before, after=after, delta=delta))
-    # Keep the 0.05 separation used for comparative speaker warnings. A weak
+    # Use the same separation as comparative speaker warnings. A weak
     # absolute match already has its own voice warning. Do not duplicate it.
-    if delta <= -.05 and after >= .30:
+    if delta <= -profile.separation and after >= profile.weak:
         review.flag("farther_from_voice", "voice_change",
                     "The original was closer to this voice. Listen to all three and check the reference.",
                     before=before, after=after)
-    elif abs(delta) < .05:
+    elif abs(delta) < profile.separation:
         review.uncertain["voice_change"] = "similar_match"
 
 
@@ -77,7 +78,7 @@ def add_speech(review: Review, report, *, generated=True):
     review.missing.update(report.get("missing", {}))
     details = {
         "signal": report["signal"],
-        "transcript": dict(heard=report.get("heard"), differences=report.get("differences"),
+        "transcript": dict(heard=report.get("heard"), language=report.get("language"), differences=report.get("differences"),
                            spelling_only=report.get("spelling_only", False)),
         "speaker": dict(similarity=report.get("similarity")),
         "cast": dict(comparisons=report.get("cast_size"), closer=report.get("closer_voice")),

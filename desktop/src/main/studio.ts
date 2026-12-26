@@ -2,7 +2,7 @@ import { BrowserWindow, dialog, session, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Endpoint } from './backend.ts'
-import { allowedResource, approvedLink, matchesPin, owned } from './policy.ts'
+import { allowedResource, approvedLink, matchesPin, owned, webLink } from './policy.ts'
 
 export function createStudio({ origin, fingerprint }: Endpoint, token: string, zh: boolean, updates: (request: unknown) => unknown) {
   const isolated = session.fromPartition('studio-' + randomUUID(), { cache: false })
@@ -61,8 +61,20 @@ export function createStudio({ origin, fingerprint }: Endpoint, token: string, z
   })
   page.on('will-frame-navigate', event => event.preventDefault())
   page.on('will-redirect', event => event.preventDefault())
+  let confirmingLink = false
   page.setWindowOpenHandler(({ url }) => {
-    if (trusted() && approvedLink(url)) void shell.openExternal(url).catch(() => {})
+    const link = trusted() && webLink(url)
+    if (link && approvedLink(link)) void shell.openExternal(link).catch(() => {})
+    else if (link && !confirmingLink) {
+      confirmingLink = true
+      void dialog.showMessageBox(win, {
+        message: zh ? '在浏览器中打开此网站？' : 'Open this website in your browser?',
+        detail: link, buttons: zh ? ['取消', '打开'] : ['Cancel', 'Open'],
+        defaultId: 0, cancelId: 0,
+      }).then(({ response }) => {
+        if (response === 1 && trusted()) return shell.openExternal(link)
+      }).catch(() => {}).finally(() => { confirmingLink = false })
+    }
     return { action: 'deny' }
   })
   isolated.on('will-download', (event, item, source) => {

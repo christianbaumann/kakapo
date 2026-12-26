@@ -14,6 +14,7 @@ from unittest import mock
 import pytest
 
 from kakapo import config, models
+from kakapo.runtime import hardware
 from tests.helpers import WorkspaceCase
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,10 +50,27 @@ class ChoiceTest(BackendCase):
             self.assertEqual(config.backend(), "mlx")
         with mock.patch.object(config, "apple_silicon", return_value=False):
             self.assertEqual(config.backend(), "cuda")
-        with mock.patch.object(config.sys, "platform", "linux"), mock.patch.object(config.platform, "machine", return_value="x86_64"):
+        with mock.patch.object(config.sys, "platform", "linux"), mock.patch.object(hardware.platform, "machine", return_value="x86_64"):
             self.assertFalse(config.apple_silicon())
-        with mock.patch.object(config.sys, "platform", "darwin"), mock.patch.object(config.platform, "machine", return_value="arm64"):
+        with mock.patch.object(config.sys, "platform", "darwin"), mock.patch.object(hardware.platform, "machine", return_value="arm64"):
             self.assertTrue(config.apple_silicon())
+
+    def test_additional_adapter_has_its_own_budget_and_package(self):
+        os.environ.pop("KAKAPO_BACKEND")
+        probe = lambda _: dict(name="Test device", vram_gb=8.)
+        adapter = hardware.Adapter("shared-build", "gpu", share=.75, reserve_gb=.5, dedicated=True, detect=probe)
+        with mock.patch.dict(hardware.ADAPTERS, {"extra": adapter, "cpu": hardware.ADAPTERS["cpu"]}, clear=True):
+            self.assertEqual(config.host_backends(), ("extra", "cpu"))
+            self.assertEqual(config.backend(), "shared-build")
+            self.assertEqual(models.llm_room(), dict(where="gpu", name="Test device", total_gb=8., room_gb=5.5))
+
+    def test_local_model_budget_only_lowers_device_estimates(self):
+        os.environ["KAKAPO_BACKEND"] = "cpu"
+        with mock.patch.object(models, "memory_gb", return_value=16), mock.patch.object(config, "nvidia_gpus", side_effect=AssertionError):
+            self.assertEqual(config.backend(), "cuda")  # shared PyTorch distribution
+            for value, expected in [("4.5", 4.5), ("32", 8.), ("", 8.), ("oops", 8.), ("NaN", 8.), ("-1", 8.)]:
+                os.environ["KAKAPO_MODEL_BUDGET_GB"] = value
+                self.assertEqual(models.llm_room(), dict(where="cpu", name="", total_gb=16, room_gb=expected))
 
     def test_the_env_var_overrides_and_is_checked(self):
         for value, want in (("CUDA", "cuda"), (" mlx ", "mlx")):
@@ -73,12 +91,12 @@ class ChoiceTest(BackendCase):
     def test_nvidia_gpus_from_nvidia_smi(self):
         config.nvidia_gpus.cache_clear()
         self.addCleanup(config.nvidia_gpus.cache_clear)
-        with mock.patch.object(config.shutil, "which", return_value=None):
+        with mock.patch.object(hardware.shutil, "which", return_value=None):
             self.assertEqual(config.nvidia_gpus(), ())
         config.nvidia_gpus.cache_clear()
         out = "NVIDIA GeForce RTX 4090, 24564, 580.95.05\nNVIDIA A10, 23028, 580.95.05\nnot a gpu line\n"
-        with mock.patch.object(config.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
-                mock.patch.object(config.subprocess, "run", return_value=types.SimpleNamespace(stdout=out)):
+        with mock.patch.object(hardware.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
+                mock.patch.object(hardware.subprocess, "run", return_value=types.SimpleNamespace(stdout=out)):
             got = config.nvidia_gpus()
         self.assertEqual(got[0], {"name": "NVIDIA GeForce RTX 4090", "vram_gb": 24.0, "driver": "580.95.05"})
         self.assertEqual(len(got), 2)

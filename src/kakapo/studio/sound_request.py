@@ -10,12 +10,21 @@ from .language_request import QUOTES
 TEXTURE_SECONDS = 30.
 
 
-def nonverbal(value):
-    """The form of a sound description a model wrote for a sound generator.
+MAX_DESCRIPTION = 350
 
-    Studio checks only its shape: bounded length, no control characters, paths or markup, and no quoted
-    text (a quotation is dialogue). What the words describe is the model's choice, never screened here.
-    """
-    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 350 or re.search(r"[\x00-\x1f/\\{}<>]", value):
-        return False
-    return bool(value.strip(" ,.;。") and not re.search(QUOTES, value))
+
+def problem(value):
+    """A fixed, localizable reason. Never repeat private content from the request."""
+    if not isinstance(value, str) or not value.strip(" ,.;。"):
+        return "Describe the sound to generate.", "请描述需要生成的声音。"
+    if len(value.strip()) > MAX_DESCRIPTION:
+        return f"Keep sound descriptions under {MAX_DESCRIPTION + 1} characters.", f"声音描述最多 {MAX_DESCRIPTION} 个字符。"
+    if re.search(r"[\x00-\x1f/\\{}<>]", value):
+        return "Remove slashes, paths, markup and line breaks from the sound description.", "请去掉声音描述中的斜杠、路径、标记和换行。"
+    if re.search(QUOTES, value):
+        return "Describe the sound without quotes or spoken dialogue.", "请去掉声音描述中的引号和对白。"
+    return None
+
+
+def nonverbal(value):
+    return problem(value) is None

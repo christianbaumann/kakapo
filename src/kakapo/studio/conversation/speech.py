@@ -1,7 +1,6 @@
 """Bind a saved voice to a new speech clip, and pick the spoken language from the typed words."""
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,13 +18,9 @@ if TYPE_CHECKING:
 
 
 def language(words, default):
-    if re.search(r"[\u3040-\u30ff]", words):
-        return "ja"
-    if re.search(r"[\uac00-\ud7af]", words):
-        return "ko"
-    if re.search(r"[\u3400-\u9fff]", words):
-        return "zh"
-    return "en" if re.search("[a-z]", words, re.I) else default
+    from kakapo.language import resolve
+
+    return resolve(words, default=default if not any(c.isalpha() for c in words) else "und")
 
 
 @dataclass(frozen=True)

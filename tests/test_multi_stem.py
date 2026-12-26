@@ -85,6 +85,18 @@ class StemsCase(ExecutorCase):
 
 
 class MultiStemTest(StemsCase):
+    def test_declared_track_roles_override_the_legacy_fallback(self):
+        folder = install_stems(self.ws, "test.roles", ["custom", "other"])
+        with (folder / "plugin.toml").open("a") as file:
+            file.write('stem_roles = { custom = "dialogue", other = "effects" }\n')
+        self.reg = make_registry(self.ws)
+        self.ex = self.executor(self.pool)
+        result = self.split("test.roles", ["custom", "other"])
+        self.assertEqual(result["state"], "done", result)
+        project = self.project()
+        self.assertEqual({s: project.track(c.track).kind for s, c in self.stem_clips(project).items()},
+                         {"custom": "dialogue", "other": "effects"})
+
     def check_tracks(self, plugin, stems):
         before = self.project()
         src = before.clip(self.clip)

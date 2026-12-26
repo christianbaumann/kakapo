@@ -62,11 +62,13 @@ size_mb = 55
 unpack = "zip"
 
 [[variant]]
+compute_api = "metal"
 name = "metal"                 # Apple silicon, on the GPU through Metal
 backend = "cpu"
 platforms = ["darwin-arm64"]
 
 [[variant]]
+compute_api = "vulkan"
 name = "vulkan"                # an NVIDIA GPU through Vulkan: the driver has all it needs
 backend = "cuda"
 platforms = ["linux-x86_64", "windows-x86_64"]

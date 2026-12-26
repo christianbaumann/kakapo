@@ -42,7 +42,7 @@ def mount(app, workspace, gpu_lock=None, registry=None, pool=None):
     from kakapo.services import steps
 
     executor = Executor(workspace, reg, pool or Pool(workspace=workspace, gpu_lock=gpu_lock), artifacts, ProjectStore(workspace, artifacts),
-                        prefer=lambda op, installed: steps.for_op(op, executor.registry, installed),
+                        prefer=lambda op, installed: steps.for_op(op, executor.registry, installed, workspace=workspace),
                         prefer_step=lambda op, step: steps.for_step(op, step, executor.registry, workspace))
     if registry is None:  # a plugin added while the studio runs is found by the next plan, preview and licence check
         executor.reload = lambda: plugin_registry.load(workspace=workspace)

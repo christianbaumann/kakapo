@@ -229,24 +229,36 @@ def for_step(op, step, reg, workspace) -> tuple:
     return _saved(workspace).get(step), row.id if row else None
 
 
-def for_op(op, reg, ready=()) -> tuple:
-    """(chosen, default) plugin ids for a project's step of `op` (a contract, or its name), so a timeline uses what the studio's own steps of that
-    operation use (select.choose's `preferred` and `default`): chosen, the plugin the workspace's setting names for those
-    steps; else default, their default row's plugin when it can run here, as a step needs it (in `ready`, the caller's
-    plugins set up, and its environment and weights here: installed()). Each is None unless every step
-    of the operation agrees (transcribe/1 is two steps, "asr" and "judge", answered by different models: the timeline
-    keeps its own ranking for it), and for an operation no step asks for."""
-    steps = [s for s, (o, _) in STEPS.items() if op in (o, o.split("/")[0])]  # "separate/1" or its name, "separate"
-    if not steps:
+def for_op(op, reg, ready=(), *, workspace=None) -> tuple:
+    """Return the saved preference and ready default for an ordinary operation.
+
+    Purpose-specific calls (e.g. checking a known script) use for_step. A
+    general transcription uses the transcription preference, never the
+    independent checker preference. Keep legacy speech IDs at this boundary.
+    """
+    from kakapo.services import speak
+
+    workspace = workspace if workspace is not None else getattr(reg, "workspace", None)
+    if op in (speak.OP, speak.OP.split("/")[0]):
+        try:
+            name = WorkspaceSettings(workspace if workspace is not None else config.workspace()).read().get("speech")
+        except (OSError, ValueError):
+            name = None
+        if isinstance(name, str) and name:
+            plugin = speak.find(reg, name)
+            return (plugin.id if plugin else name), None
         return None, None
-    saved = _saved()
-    named = {saved.get(s) for s in steps}
-    if len(named) == 1 and None not in named:
-        return named.pop(), None
-    if any(saved.get(s) for s in steps):  # named for one step of it, not the others: no single answer
+    matches = [s for s, (o, _) in STEPS.items() if op in (o, o.split("/")[0])]
+    if len(matches) > 1:
+        # A step with extra requirements is a specialised consumer of the
+        # operation. It must not shadow the unrestricted consumer.
+        matches = [s for s in matches if s not in NEEDS and s not in VALUES and s not in ALSO]
+    if len(matches) != 1:
         return None, None
-    rows = [default(s, reg) for s in steps]
-    row = rows[0] if len({getattr(r, "id", None) for r in rows}) == 1 else None
+    step, = matches
+    if named := _saved(workspace).get(step):
+        return named, None
+    row = default(step, reg)
     return None, (row.id if row is not None and row.id in set(ready) and installed(row) else None)
 
 
@@ -561,9 +573,11 @@ def report() -> list:
     out = []
     for step, (op, _) in STEPS.items():
         p, why, _ = _pick(step)
-        d = default(step)
+        d, named = default(step), chosen(step)
+        if named and (not p or named != p.id):
+            why = not_used(step, named) or why
         out.append({"step": step, "op": op, "plugin": p.id if p else None, "default": d.id if d else None,
-                    "chosen": chosen(step), "why": why})
+                    "chosen": named, "why": why})
     return out
 
 

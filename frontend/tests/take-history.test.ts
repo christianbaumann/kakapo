@@ -2,10 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createContext, runInContext } from 'node:vm'
 import { expect, test, vi } from 'vitest'
 
-const editor = readFileSync(
-  new URL('../../src/kakapo/studio/editor/takes.js', import.meta.url),
-  'utf8',
-)
+const editor = readFileSync(new URL('../../src/kakapo/studio/editor/takes.js', import.meta.url), 'utf8')
 const line = (text: string, path: string) => ({
   text,
   voice: 'Nora',
@@ -22,7 +19,7 @@ async function recording() {
   })
   const state = {
     draft: [first],
-    api: vi.fn(() => delayed),
+    api: vi.fn((url: string) => (url === '/api/edit/info' ? Promise.resolve({}) : delayed)),
     playUrl: vi.fn(),
     toast: vi.fn(),
     render: vi.fn(),
@@ -44,13 +41,13 @@ async function recording() {
     editor +
       `
     const lines = () => draft;
-    EDINFO = {};
     edShow = () => { $('editsheet').hidden = false };
     edHide = () => { $('editsheet').hidden = true; if (!ED.busy) ED = null };
     edTitle = renderEdit = () => {};
     openEdit(0)
   `,
   )
+  state.api.mockClear()
   const finish = () =>
     reply({ target_text: 'Edited.', path: 'edited.wav', url: '/audio?path=edited.wav', dur: 1, secs: 1 })
   return { run, first, state, finish }

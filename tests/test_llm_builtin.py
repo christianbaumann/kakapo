@@ -71,7 +71,7 @@ class EveryStepTest(unittest.TestCase):
 
         def complete(prompt, schema, max_tokens=800, timeout=1200):
             answer = {"ranking": ["B", "A"], "why": "合适"} if "ranking" in schema["properties"] else \
-                {"gender": "男", "age": "中年", "identity": "船工", "personality": ["沉稳"], "speech": "平和", "summary": "老船工"}
+                {"gender": "男", "age": "中年", "identity": "船工", "personality": ["沉稳"], "speech": "平和", "voice": "", "stated": ["gender"]}
             return json.dumps(answer, ensure_ascii=False), {"prompt_tokens": 1, "completion_tokens": 1}
 
         with mock.patch.object(llm_builtin, "complete", complete):
@@ -95,13 +95,20 @@ class SettingsTest(WorkspaceCase):
         if "KAKAPO_LLM_PATH" not in extra:
             os.environ.pop("KAKAPO_LLM_PATH", None)
 
-    def test_the_model_is_the_last_by_name_of_the_folders_in_the_workspace(self):
+    def test_automatic_choice_survives_new_downloads_but_recovers_when_removed(self):
         self.env()
         self.assertEqual((config.llm_path(), config.llm_folders(), llm.ready()), (None, [], False))
         self.assertIn("no chat model in", llm_builtin.problem())
         old, new = model_folder(self.ws, "director-0.8b-ep6"), model_folder(self.ws, "director-0.8b-ep8")
         (Path(self.ws) / "work/models/chat/notes").mkdir()  # not a model
         self.assertEqual((config.llm_path(), config.llm_folders()), (new, [old, new]))
+        another = model_folder(self.ws, "z-new-model")
+        self.assertEqual(config.llm_path(), new)
+        self.assertIsNone(config.llm_chosen())
+        new.rename(Path(self.ws) / "moved")
+        self.assertEqual(config.llm_selection(), (another, "previous_unavailable"))
+        # A background status check must not consume the explanation before the user opens Models.
+        self.assertEqual(config.llm_selection(), (another, "previous_unavailable"))
 
     def test_the_model_chosen_in_the_studio_is_the_command_lines_too(self):
         self.env()
@@ -188,6 +195,42 @@ class QueueTest(WorkspaceCase):
             self.assertEqual(Director().ask("three", SCHEMA), {"a": "three"})
             self.assertEqual(model.loads, [a, b])
             self.assertEqual(reserve.call_count, 2)
+
+    def test_production_director_is_local_and_independent_of_both_global_choices(self):
+        from kakapo.studio.conversation import director
+
+        a, b = model_folder(self.ws, "regular"), model_folder(self.ws, "smaller")
+        model = StandIn(self)
+        env = {"KAKAPO_LLM_PATH": str(a), "KAKAPO_ASSISTANT": "endpoint:http://127.0.0.1:4321/v1#other"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(memory, "make_room"), \
+                mock.patch.object(llm_providers.Endpoint, "options", side_effect=AssertionError("server discovery")), \
+                mock.patch.object(llm, "assistant_completion", side_effect=AssertionError("assistant changed")):
+            rows = director.choices()
+            self.assertNotIn(str(self.ws), json.dumps(rows))
+            small = next(row for row in rows if row["label"] == config.llm_label(b))
+            self.assertEqual((small["kind"], small["memory_gb"]), ("folder", llm_builtin.need_gb(b)))
+            self.assertEqual(model.loads, [])
+            for target in (str(b), env["KAKAPO_ASSISTANT"], "gone"):
+                with self.assertRaisesRegex(ValueError, "available local Director"):
+                    director.Director(choice=target)
+            restricted = SimpleNamespace(policy="commercial-safe", extra={})
+            with self.assertRaisesRegex(ValueError, "available local Director"):
+                director.Director(restricted, choice=small["id"])
+            run = director.Director(choice=small["id"])
+            self.assertTrue(run.available)
+            self.assertFalse(run.conversing)
+            self.assertEqual(run.ask("one", SCHEMA), {"a": "one"})
+            self.assertEqual(config.llm_path(), a)
+            self.assertEqual(config.assistant_choice(), env["KAKAPO_ASSISTANT"])
+            self.assertEqual(model.loads, [b])
+            self.assertFalse(run.bind(restricted).available)
+            run.bind(SimpleNamespace(policy="personal"))
+            self.assertTrue(run.available)
+            (b / "tokenizer.json").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "suitable local Director"):
+                run.ask("two", SCHEMA)
+            with self.assertRaisesRegex(ValueError, "available local Director"):
+                director.Director(choice=small["id"])
 
     def test_replacing_weights_or_tokenizer_invalidates_the_loaded_model_and_pinned_request(self):
         folder = model_folder(self.ws, "director")
@@ -450,7 +493,7 @@ class StudioTest(WorkspaceCase):
         self.assertEqual(self.client.post("/api/parse", json={"text": "他说：“走吧。”"}).json()["method"], "rules")  # split by rules meanwhile
 
     def test_a_text_is_split_by_the_studios_own_model(self):
-        StandIn(self, lambda prompt, schema: {n: {"name": "阿明", "speaker": "C1", "mood": "neutral"} for n in schema["properties"]})
+        StandIn(self, lambda prompt, schema: {n: {"name": "阿明", "speaker": "C1", "mood": "neutral", "sure": "yes"} for n in schema["properties"]})
         self.assertFalse(self.client.get("/api/info").json()["llm"])  # nothing loaded yet
         r = self.client.post("/api/parse", json={"text": "夜里很冷。“你怎么才来？”阿明问。"}).json()
         self.assertEqual((r["method"], [l["voice"] for l in r["lines"] if l["label"] == "阿明"]), ("llm", ["阿明"]))
@@ -462,7 +505,7 @@ class StudioTest(WorkspaceCase):
     def test_cast_automatically_uses_it_too(self):
         self.write_json("clone/bank/voice_cards.json", {"阿明": {"profile": {"gender": "男", "age": "青年", "identity": "学生", "personality": ["急"], "speech": "快"}, "sound": {}}})
         model = StandIn(self, lambda prompt, schema: {"ranking": ["阿明"], "why": "唯一的声音"} if "ranking" in schema["properties"] else
-                        {"gender": "男", "age": "中年", "identity": "船工", "personality": ["沉稳"], "speech": "平和", "summary": "老船工"})
+                        {"gender": "男", "age": "中年", "identity": "船工", "personality": ["沉稳"], "speech": "平和", "voice": "", "stated": ["gender", "age"]})
         lines = [{"label": "NARRATOR", "voice": "NARRATOR", "text": "老周说："}, {"label": "老周", "voice": "NARRATOR", "text": "走吧。"}]
         r = self.client.post("/api/cast", json={"lines": lines})
         self.assertEqual((r.status_code, r.json()["voices"], model.loads), (200, ["NARRATOR", "阿明"], [self.folder]))

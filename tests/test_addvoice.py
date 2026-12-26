@@ -123,6 +123,7 @@ class ChooseTest(unittest.TestCase):
     def test_the_least_typical_fifth_is_not_chosen_from(self):
         cs = self.cands(20, {19: {"own_sim": 0.5}, 18: {"own_sim": 0.6}, 17: {"own_sim": 0.7}, 16: {"own_sim": 0.75}})
         self.assertEqual(addvoice.choose(cs, 4), [12, 13, 14, 15])  # 16-19 score best but sound least like the voice (applause, another speaker)
+        self.assertEqual(addvoice.choose(cs, 4, atypical=0), [16, 17, 18, 19])
         self.assertEqual(addvoice.choose(cs, 18), list(range(2, 20)))  # unless too few would be left: then the best of all
 
 

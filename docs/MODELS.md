@@ -297,6 +297,12 @@ both, from the same builds. Kakapo decides what to offer from what a build needs
 - **Without an NVIDIA GPU**, small models such as Kokoro run on the processor. Large ones can too, but slowly.
 - **Tested so far:** 18 models on Windows with an NVIDIA Tesla T4. GeForce cards are untested on Windows. [Results](VERIFIED.md#one-set-of-builds-for-linux-and-windows-2026-12-25)
 
+### Reserving memory for other applications
+
+Set `KAKAPO_MODEL_BUDGET_GB` to a positive number before starting Studio to lower the shared model budget.
+For example, `KAKAPO_MODEL_BUDGET_GB=6` caps the estimate at 6 GB. A smaller device estimate still wins.
+The model picker and idle worker unloading share this budget. Memory use can vary with input length and runtime.
+
 ## NVIDIA GPUs
 
 On Linux or Windows (x86-64) with an NVIDIA GPU, the speech and editing models are their makers' own PyTorch code and weights,

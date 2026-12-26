@@ -8,13 +8,13 @@ Environment variables (all optional):
   KAKAPO_WORKSPACE        the data folder
   KAKAPO_BACKEND          mlx | cuda: which builds of the speech and editing models run (default: mlx on a Mac with Apple
                                silicon, else cuda: PyTorch on the NVIDIA GPU, or on the CPU when there is none)
-  KAKAPO_DEVICE           mps | cuda | cpu for the audiobook steps' PyTorch libraries (default: the best one available)
+  KAKAPO_DEVICE           mps | cuda | cuda:N | cpu for the audiobook steps' PyTorch libraries (default: the best one available)
   KAKAPO_MODELS           the one folder every downloaded model is kept in (default <workspace>/work/models): the speech
                                weights (speech_mlx, speech_cuda), the chat models (chat), music removal (separator) and the
                                models libraries fetch from Hugging Face by name (hub: HF_HUB_CACHE is set to it)
   KAKAPO_LLM_PATH         folder of the chat model, which the studio runs itself (kakapo.llm_builtin: mlx-lm on Apple
                                silicon, PyTorch on an NVIDIA GPU or the CPU), in Hugging Face format (or MLX, on a Mac)
-                               (default: the last by name of the model folders in <models>/chat)
+                               (default: the workspace's first automatic choice in <models>/chat while it remains available)
   KAKAPO_ASSISTANT        what holds AI Kakapo's conversation and calls its tools: a model folder, plugin:<id>
                                or endpoint:<address of a model server on this computer>#<model> (kakapo.llm_providers)
                                (default: the chat model; the chat model keeps every other text step)
@@ -34,7 +34,7 @@ Environment variables (all optional):
   KAKAPO_FEEDBACK         off: keep no record of the takes made and kept (default on; studio/feedback/takes.jsonl, kakapo/feedback.py;
                                on this computer only)
   KAKAPO_IDLE_UNLOAD_S    unload the speech model after this many idle seconds (default 1800; 0 = never; Unload when idle under Models)
-  KAKAPO_REF_CLIPS        clips of a voice a speech model that hears several is given, the line's own first, 1-5 (default
+  KAKAPO_REF_CLIPS        clips of a voice a speech model that hears several is given, the line's own first (default
                                3; Voice clips under Models)
   KAKAPO_BATCH            lines of a chapter a speech model with a batch option makes at once, one of its choices
                                (default: the model's own; Batch under Models)
@@ -47,17 +47,14 @@ Environment variables (all optional):
                                KAKAPO_SPEECH_WEIGHTS/dots_edit (plugins/dots.tts-edit/dots_mlx/convert.py)
   KAKAPO_DOTS_MLX_DTYPE   float32 (default; matches the PyTorch worker) or bfloat16 for the MLX editor's compute
 """
-import functools
 import importlib.util
 import os
-import platform
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 from kakapo import portable
+from kakapo.runtime import hardware
 
 PACKAGE_PARENT = Path(__file__).resolve().parents[1]  # the folder that holds the `kakapo` package (for child processes)
 
@@ -134,75 +131,33 @@ def use_models_dir():
     os.environ.setdefault("TORCH_HOME", str(models_dir() / "torch"))
 
 
-BACKENDS = ("mlx", "cuda")
+# These probes are public for callers that inspect inventory independently of routing.
+apple_silicon = hardware.apple_silicon
+nvidia_gpus = hardware.nvidia_gpus
+BACKENDS = hardware.PACKAGES
 
 
-def apple_silicon() -> bool:
-    return sys.platform == "darwin" and platform.machine() == "arm64"
+def selected_gpu():
+    return hardware.selected_gpu(nvidia_gpus)
 
 
-@functools.lru_cache(maxsize=1)
-def nvidia_gpus() -> tuple:
-    """The NVIDIA GPUs nvidia-smi lists, as ({"name", "vram_gb", "driver"}, ...); () when there is no driver or GPU.
-    Asked once per process; PyTorch is not needed."""
-    smi = shutil.which("nvidia-smi")
-    if not smi:
-        return ()
-    try:
-        out = subprocess.run([smi, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=20).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ()
-    gpus = []
-    for line in out.strip().splitlines():
-        parts = [x.strip() for x in line.split(",")]
-        if len(parts) == 3:
-            try:
-                gpus.append({"name": parts[0], "vram_gb": round(float(parts[1]) / 1024, 1), "driver": parts[2]})
-            except ValueError:
-                pass
-    return tuple(gpus)
+def probes():
+    return hardware.Probes(apple_silicon, selected_gpu)
 
 
 def host_backends() -> tuple[str, ...]:
-    """Usable local compute backends in preference order. Plugin manifests specify the builds for each."""
-    forced = os.environ.get("KAKAPO_BACKEND", "").strip().lower()
-    if forced in BACKENDS:
-        return forced, "cpu"
-    if forced == "cpu":
-        return ("cpu",)
-    if apple_silicon():
-        return "mlx", "cpu"
-    return ("cuda", "cpu") if nvidia_gpus() else ("cpu",)
+    """Local compute targets, in preference order. No worker libraries are imported."""
+    return hardware.host_backends(probes())
 
 
 def backend() -> str:
-    """Which builds of the speech and editing models run here (KAKAPO_BACKEND): "mlx" on a Mac with Apple silicon
-    (the MLX ports: tts/mlx_backend, mlx-audio, dots-tts-mlx), "cuda" everywhere else (the makers' own PyTorch code: IndexTTS,
-    OpenBMB's voxcpm, dots.tts; on the NVIDIA GPU, or on the CPU, very slowly, when there is none). The Models sheet offers
-    the builds of this backend and the speech engine starts their workers."""
-    # The PyTorch distribution also contains the CPU fallback for the legacy speech workers.
-    b = (os.environ.get("KAKAPO_BACKEND") or host_backends()[0]).strip().lower()
-    if b == "cpu":
-        b = "cuda"
-    if b not in BACKENDS:
-        raise SystemExit(f"KAKAPO_BACKEND must be one of {', '.join(BACKENDS)}, not {b!r}")
-    return b
+    """The distribution to install. The CPU can share an accelerator's package."""
+    return hardware.package(host_backends)
 
 
 def device() -> str:
-    """The compute device for the audiobook steps' PyTorch libraries (FunASR, the quality scorer):
-    KAKAPO_DEVICE, else forced CPU, else Apple GPU, CUDA or CPU. The speech model does not use PyTorch."""
-    forced = os.environ.get("KAKAPO_DEVICE")
-    if forced:
-        return forced
-    if os.environ.get("KAKAPO_BACKEND", "").strip().lower() == "cpu":
-        return "cpu"
-    import torch
-
-    if torch.backends.mps.is_available():
-        return "mps"
-    return "cuda" if torch.cuda.is_available() else "cpu"
+    """The actual PyTorch device for audiobook steps. Only this probe imports torch."""
+    return hardware.torch_device()
 
 
 def llm_dir() -> Path:
@@ -314,13 +269,47 @@ def assistant_choice():
     return _chosen("KAKAPO_ASSISTANT", "assistant")
 
 
-def llm_path():
-    """The chat model's folder: the one chosen (llm_chosen), else the last by name of the model folders in llm_dir();
-    None when there is none."""
+def llm_selection():
+    """Remember the automatic choice across Studio and CLI launches, separate from a user's explicit pin.
+
+    Preserve the old ordering once when upgrading an existing workspace. A cached name is only a
+    tie-breaker among folders found by normal discovery. It can never introduce a new path.
+    """
+    from kakapo import storage
+
     if chosen := llm_chosen():
-        return chosen
-    have = [p for p in llm_folders() if p.parent == llm_dir().resolve()]
-    return have[-1] if have else None
+        return chosen, "chosen"
+    root = llm_dir().resolve()
+    have = {p.name: p for p in llm_folders() if p.parent == root}
+    if not have:
+        return None, "missing"
+    path = workspace() / "work" / "automatic-chat.json"
+    initial = next(reversed(have))
+
+    def lookup():
+        saved = storage.read_json(path, {})
+        if isinstance(saved, dict) and isinstance(saved.get("name"), str):
+            if saved["name"] in have:
+                return have[saved["name"]], "previous_unavailable" if saved.get("replaced") else "automatic"
+            return None, "previous_unavailable"
+        return None, "automatic"
+
+    try:
+        current, reason = lookup()
+        if current:
+            return current, reason
+        with storage.locked_update(path):
+            current, reason = lookup()
+            if current:
+                return current, reason
+            storage.write_json(path, {"name": initial, "replaced": reason == "previous_unavailable"})
+        return have[initial], reason
+    except (OSError, ValueError):  # read-only workspace or damaged cache
+        return have[initial], "unremembered"
+
+
+def llm_path():
+    return llm_selection()[0]
 
 
 STUDIO_PYTHON = "3.13"
@@ -452,14 +441,13 @@ def direction() -> float:
 
 
 REF_CLIPS = 3  # 2026-12-02: three clips (about 26 s) were nearer the voice than one, by CAM++ and by ear (docs/VERIFIED.md)
-REF_CLIPS_MAX = 5
 
 
 def ref_clips() -> int:
     """How many clips of a voice a speech model that hears several ([op.voice] refs max above 1) is given for a line, the
-    line's own clip first (KAKAPO_REF_CLIPS, 1-5; the studio's Voice clips under Models)."""
+    line's own clip first (KAKAPO_REF_CLIPS; the active plugin caps the effective value at render time)."""
     try:
-        return min(REF_CLIPS_MAX, max(1, int(_env("KAKAPO_REF_CLIPS", str(REF_CLIPS)))))
+        return max(1, int(_env("KAKAPO_REF_CLIPS", str(REF_CLIPS))))
     except ValueError:
         return REF_CLIPS
 

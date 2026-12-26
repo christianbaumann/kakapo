@@ -27,7 +27,6 @@ import hashlib
 import json
 import math
 import os
-import re
 import statistics
 import threading
 
@@ -57,10 +56,11 @@ def measure(path):
     return loudness.measure(path)
 
 
-def language(text):
-    """EN for a line of Latin-letter words without Chinese characters, else ZH. A Chinese line with an English name in it
-    stays ZH."""
-    return "EN" if re.search(r"[A-Za-z]", text) and not re.search(r"[⺀-鿿豈-﫿]", text) else "ZH"
+def language(text, hint=None):
+    """Primary language code for speech generation, or UND when there is no evidence."""
+    from kakapo.language import resolve
+
+    return resolve(text, hint, default="und").upper()
 
 
 class Cancelled(Exception):
@@ -207,7 +207,7 @@ class SpeechEngine(VoiceBank):
     # ---------------- lines
     def synth(self, text, voice, ref_id=None, emotion=None, speed=1.0, use_cache=True, delivery_id=None, delivery_alpha=None, job=None, mood_strength=None,
               gain_db=0.0, emotion2=None, mood_mix=0.0, energy=0.0, features=None, hold=1.0, offset=None, offset_relative=False, instruct=None, take=0, sound="none",
-              support_ref_id=None):
+              support_ref_id=None, lang=None):
         """One line, made by the model's plugin (services/speak.SpeakService.synth): {path, ref, delivery, cached, secs,
         energy, dur, pace, mood_by_model, continued, more_refs}. What the model takes of the arguments is its manifest's
         (services/speak.plan): emotion, mood_strength, emotion2, mood_mix (a mood and a second one mixed in); instruct
@@ -219,7 +219,7 @@ class SpeechEngine(VoiceBank):
         return self.speech.synth(self.plugin(), text, voice, ref_id=ref_id, emotion=emotion, speed=speed, use_cache=use_cache, delivery_id=delivery_id,
                                  delivery_alpha=delivery_alpha, job=job, mood_strength=mood_strength, gain_db=gain_db, emotion2=emotion2, mood_mix=mood_mix,
                                  energy=energy, features=features, hold=hold, offset=offset, offset_relative=offset_relative, instruct=instruct, take=take,
-                                 sound=sound, support_ref_id=support_ref_id)
+                                 sound=sound, support_ref_id=support_ref_id, lang=lang)
 
     def synth_many(self, items, use_cache=True, job=None):
         """synth() for several lines: items = [synth's arguments] (text and voice required). The lines not in the audio
@@ -235,6 +235,10 @@ class SpeechEngine(VoiceBank):
         ref = self.find_ref(ref_id)
         if ref is None:
             raise ValueError(f"no reference clip {ref_id!r}")
+        if lang not in USUAL_TEXTS:
+            # No calibration script in this language. Measure the actual source instead of
+            # asking a voice to speak sentences in a different language.
+            return measure(os.path.join(self.root, ref["audio"]))
         key = hashlib.sha1(json.dumps([self.version, self.seed, ref["audio"], lang, USUAL_TEXTS[lang]], sort_keys=True).encode()).hexdigest()[:16]
         path = os.path.join(self.cache, f"usual_{key}.json")
         self.remember(f"usual_{key}", ref["audio"])
@@ -264,7 +268,7 @@ class SpeechEngine(VoiceBank):
         if pitch is not None:
             raise ValueError(f"{self.model_name} has no pitch input: describe the line in words (a mood or the director's word) instead")
         r = self.synth(text, voice, ref_id=ref_id, job=job, **kw)
-        base = self.usual(voice, r["ref"]["id"], language(text))
+        base = self.usual(voice, r["ref"]["id"], language(text, kw.get("lang")))
         got = measure(r["path"])["level"]
         gain = round(min(GAIN_RANGE[1], max(GAIN_RANGE[0], base["level"] + volume - got)), 1)
         r = self.synth(text, voice, ref_id=ref_id, job=job, gain_db=gain, **kw)

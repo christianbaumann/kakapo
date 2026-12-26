@@ -20,6 +20,21 @@ def line_gaps(voices, pace):
     return [pace["gap_same"] if a == b else pace["gap_change"] for a, b in zip(voices, voices[1:])]
 
 
+def pauses_before(lines, gaps):
+    """Silence before each line, including the optional lead-in before the first voice."""
+    pauses = []
+    for i, line in enumerate(lines):
+        gap = line.get("production_gap_s")
+        if type(gap) not in (int, float) or not 0 <= gap <= 60:
+            gap = gaps[i - 1] if 0 < i <= len(gaps) else 0.
+        pauses.append(gap)
+    return pauses
+
+
+def chapter_pauses(lines, pace):
+    return pauses_before(lines, line_gaps([x.get("voice") or "" for x in lines], pace))
+
+
 def _derived(path, cache_dir, operation):
     # Basenames and the fractional part of a timestamp can coincide across
     # chapters. Keep the source stem first so forgetting a voice removes copies.
@@ -95,20 +110,24 @@ def gained(path, gain_db, cache_dir):
     return out
 
 
-def write_concat_list(files, gaps, list_path, cache_dir, gains=None):
-    """Write an ffmpeg concat list of the line files with silence files between them (at the first line's sample rate;
+def write_concat_list(files, gaps, list_path, cache_dir, gains=None, *, lead_in_s=0.):
+    """Write an ffmpeg concat list with optional lead-in and pauses between lines (at the first line's sample rate;
     a line at another rate is resampled to it; gains: dB per line, from level_gains)."""
     sr = sf.info(files[0]).samplerate
     with open(list_path, "w") as f:
-        for i, x in enumerate(files):
-            f.write(f"file '{at_rate(gained(x, gains[i], cache_dir) if gains else x, sr, cache_dir)}'\n")
-            if i < len(gaps) and gaps[i] > 0:
-                frames = int(sr * gaps[i])
+        def silence(seconds):
+            if seconds > 0 and (frames := int(sr * seconds)):
                 g = os.path.join(cache_dir, f"silence_{frames}_{sr}.wav")
                 if not os.path.exists(g):
                     with atomic_output(g) as tmp:
                         sf.write(tmp, np.zeros(frames, dtype=np.int16), sr)
                 f.write(f"file '{g}'\n")
+
+        silence(lead_in_s)
+        for i, x in enumerate(files):
+            f.write(f"file '{at_rate(gained(x, gains[i], cache_dir) if gains else x, sr, cache_dir)}'\n")
+            if i < len(gaps):
+                silence(gaps[i])
     return list_path
 
 

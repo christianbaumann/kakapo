@@ -23,11 +23,12 @@ def cast_chapter(r, engine, shelf, ensure_llm, *, save=False):
     say, narr = lambda m: print(m, flush=True), engine.narrator()
     if r.book is not None:
         books_api.require_book(shelf, r.book)
+    opts = {"opts": o} if r.book and (o := shelf.get(r.book).get("casting_options")) else {}  # how the user wants this book cast
     map_path = None if r.book or not save else engine.cast_map  # a book keeps its own characters; the bank's file is for texts outside books
     if r.everyone:
         if not ensure_llm():
             raise HTTPException(503, llm.why_not())
-        cast_info, unknown = script.cast_unknown(lines, engine.bank, engine.card_files(), map_path, log=say, narrator=narr, pool=r.voices, recast=True, book=r.book)
+        cast_info, unknown = script.cast_unknown(lines, engine.bank, engine.card_files(), map_path, log=say, narrator=narr, pool=r.voices, recast=True, book=r.book, **opts)
         if save and r.book and cast_info:  # asked for in so many words: what casting chose now is the book's, also where the chapter's voice did not change
             shelf.update(r.book, characters={c: m["voice"] for c, m in cast_info.items()})
         return {"voices": [x["voice"] for x in lines], "unknown": unknown, "cast": cast_info, "kept": {},
@@ -54,7 +55,7 @@ def cast_chapter(r, engine, shelf, ensure_llm, *, save=False):
     if todo and ensure_llm():
         have = {**{c: v for c, v in known.items() if v in voices}, **{c: v for c, v in mine.items() if v}, **kept,
                 **{c: m["voice"] for c, m in cast_info.items()}}
-        got, unknown = script.cast_unknown(lines, engine.bank, engine.card_files(), map_path, log=say, narrator=narr, pool=r.voices, only=todo, have=have, book=r.book)
+        got, unknown = script.cast_unknown(lines, engine.bank, engine.card_files(), map_path, log=say, narrator=narr, pool=r.voices, only=todo, have=have, book=r.book, **opts)
         cast_info = {**cast_info, **got}
     elif todo and not kept and not described:
         raise HTTPException(503, llm.why_not())

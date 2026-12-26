@@ -72,6 +72,18 @@ class Case(WorkspaceCase):
 
 
 class ThroughThePoolTest(Case):
+    def test_minimal_contract_is_usable_without_sampler_or_instructions(self):
+        op = self.plugin.manifest.op(service.OP)
+        op.options.clear()
+        editor = self.editor()
+        self.assertEqual(editor.capabilities()["controls"], [])
+        ops = [{"kind": "delete", "start": 0, "end": 2}]
+        with mock.patch.object(editor, "_run", return_value=({"audio": {"dur": 1}}, .1)) as run:
+            editor.edit(self.src, EN, ops, opts={"num_steps": 2})
+            self.assertEqual(run.call_args.args[2], {})
+            with self.assertRaisesRegex(ValueError, "cleanup"):
+                editor.edit(self.src, EN, ops, enhance=True)
+
     def test_an_edit_is_one_edit_speech_run_of_the_plugins_worker(self):
         pool = self.pool()
         ed = self.editor(pool)
@@ -205,7 +217,7 @@ class NotThereTest(Case):
         self.assertFalse(ed.available)
         with self.assertRaises(service.NotInstalled) as cm:
             ed.edit(self.src, EN, [{"kind": "emotion", "start": 0, "end": 2, "type": "sad"}])
-        self.assertEqual(str(cm.exception), "the editing model (dots.tts.edit) is not installed: set KAKAPO_DOTS_PYTHON")
+        self.assertEqual(str(cm.exception), "Set up a local speech editing model in Models.")
         from kakapo.runtime import registry as rg
 
         empty = service.EditService(self.ws, pool=self.pool(), registry=rg.load(backend="mlx", bundled=Path(self.folder) / "none", installed=False))
@@ -368,7 +380,7 @@ class StudioTest(Case):
         body = {"path": take["path"], "text": "你好，我是阿明。", "ops": [{"kind": "emotion", "start": 0, "end": 2, "type": "sad"}]}
         with mock.patch.object(service.EditService, "installed", lambda self, p: False):
             r = self.client.post("/api/edit", json=body)
-        self.assertEqual((r.status_code, r.json()["detail"]), (400, "the editing model (dots.tts.edit) is not installed: set KAKAPO_DOTS_PYTHON"))
+        self.assertEqual((r.status_code, r.json()["detail"]), (400, "Set up a local speech editing model in Models."))
         with mock.patch.dict(os.environ, {"VS_STANDIN_LOAD_FAIL": "1"}):
             r = self.client.post("/api/edit", json=body)
         self.assertEqual((r.status_code, r.json()["detail"]), (500, f"editing failed: the editing model did not start, see {self.shared.log_path}"))

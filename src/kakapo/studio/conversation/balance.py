@@ -92,6 +92,14 @@ def settle(store, project, clips, under_db=UNDER_DB, *, verify=None):
         clip = clips[i]
         sound_db = source(store, clip)
         speech_db = speech(store, project, clip) if sound_db > SILENT_DB else None
+        # An intentionally isolated cue can be entirely inside a pause. Measure its
+        # anchor line instead of leaving an arbitrary worker output gain in place.
+        if (speech_db is None or speech_db <= SILENT_DB) and sound_db > SILENT_DB:
+            anchor = getattr(clip, "placement", {}).get("anchor")
+            if anchor and anchor in project.clips:
+                line = project.clip(anchor)
+                if line.kind == "speech" and line.take and not line.mute and not project.track(line.track).mute:
+                    speech_db = source(store, line) + line.gain_db + project.track(line.track).gain_db
         if speech_db is not None and speech_db > SILENT_DB:
             pairs.append((sound_db, speech_db))
     if not pairs:

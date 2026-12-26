@@ -78,7 +78,7 @@ class DirectorWordsTest(unittest.TestCase):
         self.assertEqual((out["2"]["sheet"]["words"], out["2"]["sheet"]["why"], out["2"]["reason"]), ("带着歉意，声音低沉", "a quiet apology", "words"))
         self.assertIn("[2] 阿明 (Chinese): 对不起，是我错了。", asked[0])  # each line is shown with its language
         self.assertIn("Never the voice itself", asked[0])
-        self.assertEqual((director.lang_of("I am sorry."), director.lang_of("对不起 OK")), ("English", "Chinese"))
+        self.assertEqual((director.lang_of("I am sorry."), director.lang_of("对不起 OK")), ("Latin script", "Chinese"))
         self.assertEqual([director.tidy_words(x) for x in ("none", "（slightly slower, soft voice）", "x" * 300)], ["", "slightly slower, soft voice", "x" * director.WORDS_MAX])
         self.assertEqual([director.tidy_words(x) for x in ("slowly, stressing 'love'", "重音在“伴儿”", '"fast, loud"')], ["slowly, stressing 'love'", "重音在“伴儿”", "fast, loud"])
 

@@ -825,6 +825,7 @@ class AudioCppRuntime(unittest.TestCase):
         self.assertEqual([(v.name, v.backend, v.platforms, v.lock, v.preview) for v in m.variants],
                          [("metal", "cpu", (MAC,), "locks/all.txt", False),
                           ("vulkan", "cuda", ("linux-x86_64", "windows-x86_64"), "locks/all.txt", True), ("cpu", "cpu", ("linux-x86_64", "windows-x86_64"), "locks/all.txt", True)])
+        self.assertEqual([v.compute_api for v in m.variants], ["metal", "vulkan", ""])
         self.assertTrue(all(f"/v{m.version}/" in v.weights[0].files[0].url for v in m.variants))  # one version everywhere
         for kind in ("speak", "transcribe", "music", "sfx"):
             fams = self.rt.families(f"{kind}/1")
@@ -859,6 +860,7 @@ class AudioCppRuntime(unittest.TestCase):
         ws = self.tmp / "ws"
         shutil.copytree(self.tmp / "kokoro", self.tmp / "plugins" / f["id"])
         p = rg.Registry(backend="mlx", platform=MAC, installed=self.tmp / "plugins").get(f["id"])
+        self.assertEqual(p.variant.compute_api, "metal")
         self.assertEqual([w.name for w in p.variant.weights], ["main", "program"])
         paths = su.weights_paths(p, ws)
         self.assertTrue(paths["program"].endswith(f"plugins/{AC}/program"))  # one copy, whichever model of it is set up

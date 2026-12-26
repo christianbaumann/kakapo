@@ -2,22 +2,14 @@
 
 from __future__ import annotations
 
-import math
 from collections import OrderedDict
 from pathlib import Path
 
 from kakapo import audio_review
-from kakapo.reviewer import identity, listener, manuscript, performance, speech, wording
+from kakapo.reviewer import identity, listener, manuscript, performance, speech, speech_profiles, wording
 from kakapo.runtime import protocol
 
-
-def match(a, b):
-    if not a or not b or len(a) != len(b):
-        return None
-    scale = math.hypot(*a) * math.hypot(*b)
-    if not scale or not math.isfinite(scale):
-        return None
-    return sum(x * y for x, y in zip(a, b, strict=True)) / scale
+match = speech_profiles.match
 
 
 def voice_clips(engine, line):
@@ -97,6 +89,7 @@ class ListeningPass:
         self.project = project
         self.ready = None
         self.references = OrderedDict()
+        self.profiles = {}
 
     def run(self, models, missing, op, paths, needs=(), *, exclude=None, step=None, **options):
         if self.ready is None:
@@ -113,6 +106,14 @@ class ListeningPass:
         plugin = choice.plugin.using(choice.variant)
         if plugin.id == exclude:
             return []
+        # A cosine or a mood label alone does not identify its measurement scale.
+        if op in {"embed_speaker/1", "emotion/1"}:
+            key, resolve = ("speaker_profile", speech_profiles.speaker) if op == "embed_speaker/1" else ("emotion_profile", speech_profiles.emotion)
+            profile = resolve(plugin)
+            if profile is None:
+                missing[op] = "uncalibrated_model"
+                return []
+            self.profiles[key] = profile
         try:
             # Position zero is always the take. Resolve the other positions
             # again if any backing file was replaced during this pass.
@@ -135,6 +136,10 @@ class ListeningPass:
                 models[op] = plugin.id
                 missing[op] = "shorter_clip_needed"
                 return []
+            if (op == "embed_speaker/1" and any(len(v.get("vector") or []) != profile.dim for v in fresh)
+                    or op == "emotion/1" and any(not profile.accepts(v.get("scores")) for v in fresh)):
+                missing[op] = "incomplete"
+                return []
             values = [self.references.get(k) for k in keys]
             for i, value in zip(request, fresh, strict=True):
                 values[i] = value
@@ -147,17 +152,21 @@ class ListeningPass:
         except Exception as ex:
             missing[op] = type(ex).__name__
             return []
+        if op == "transcribe/1" and not exclude:
+            self.profiles["recognition_profile"] = speech_profiles.recognition(plugin.id)
         models[op] = plugin.id
         return values
 
-    def confirmation(self, path, seconds, primary, *, language="zh", source=None):
+    def confirmation(self, path, seconds, primary, *, language=None, source=None):
         """A missing second recognizer must never suppress the first recognizer's finding."""
         if not primary or seconds > 30 or (source and source.seconds > 30):
             return None
         models = {}
         paths = [path, source.path] if source else [path]
         try:
-            rows = self.run(models, {}, "transcribe/1", paths, ["lang:" + language], exclude=primary, times=False, lang=language)
+            from kakapo.runtime.select import DETECT
+
+            rows = self.run(models, {}, "transcribe/1", paths, ["lang:" + language if language else DETECT], exclude=primary, times=False, lang=language)
             if not rows:
                 return None
             result = {"model": models["transcribe/1"]}
@@ -208,7 +217,9 @@ def inspect_line(executor, engine, line, project, *, chapter=(), include_emotion
     requested = speech.requests_whisper((line.get("req") or line).get("words"))
     whisper = requested or bool(cue and cue.kind == "whisper")
     text = (line.get("req") or line)["text"]
-    language = "zh" if any("\u4e00" <= c <= "\u9fff" for c in text) else "en"
+    from kakapo.language import resolve
+
+    language = resolve(text, (line.get("req") or {}).get("lang"), line.get("lang"))
     info = {"language": language}
     models = {}
     missing = {}
@@ -233,10 +244,13 @@ def inspect_line(executor, engine, line, project, *, chapter=(), include_emotion
         def run(op, paths, needs=(), **options):
             return session.run(models, missing, op, paths, needs, **options)
 
-        rows = run("transcribe/1", [path], ["lang:" + language], words=True)
+        from kakapo.runtime.select import DETECT
+
+        rows = run("transcribe/1", [path], ["lang:" + language if language else DETECT], words=True, lang=language)
         if rows:
             try:
                 info["heard"], info["words"] = transcription(rows[0], signal["seconds"])
+                language = info["language"] = resolve(text, rows[0].get("lang"), language)
             except OverflowError:
                 missing["transcribe/1"] = "shorter_clip_needed"
             except (ValueError, KeyError, TypeError):
@@ -246,7 +260,7 @@ def inspect_line(executor, engine, line, project, *, chapter=(), include_emotion
         scores = run("emotion/1", pair) if include_emotion else []
         if scores:
             info.update(mood=mood, scores=scores[0]["scores"], baseline=scores[1]["scores"] if ref else None)
-            if mood and mood not in info["scores"]:
+            if mood and session.profiles.get("emotion_profile", speech_profiles.DEFAULT_EMOTION).target(mood) not in info["scores"]:
                 missing["emotion/1"] = "mood_or_model_unavailable"
         if ref:
             others = _other_voices(engine, line, chapter, ref, pos)
@@ -271,11 +285,12 @@ def inspect_line(executor, engine, line, project, *, chapter=(), include_emotion
                 if (cast and len(cast) == len(others) and "cast" not in missing
                         and models.get("embed_speaker/1") == identity.EMBEDDER and len(take or []) == identity.DIMENSION):
                     voice_evidence = identity.describe(info["similarity"], cast.values(), whisper=whisper)
+        info.update(session.profiles)
     result = audio_review.review(signal, text, **info)
     if session and info.get("heard"):
         wording.triage(
             result, text, info["heard"], language,
-            lambda: session.confirmation(path, signal["seconds"], models.get("transcribe/1")),
+            lambda: session.confirmation(path, signal["seconds"], models.get("transcribe/1"), language=language),
             narrated_laugh=bool(cue and cue.kind == "laughter"),
         )
     speech.acoustic_checks(path, signal, result, models, whisper=whisper)
@@ -304,6 +319,7 @@ def inspect_line(executor, engine, line, project, *, chapter=(), include_emotion
         "models": models,
         "missing": missing,
         "heard": info.get("heard"),
+        "language": language,
         "similarity": info.get("similarity"),
         "scores": info.get("scores"),
         "emotion_deferred": not include_emotion and not signal.get("fault"),

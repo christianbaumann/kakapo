@@ -109,7 +109,9 @@ async function gen(i, force) {
 function ttsBody(l) {  // what generates a line: the same request whether the page or a book job (server) makes it
   // Older saved requests can use null for Auto. Rewriting that value changes the recording's key.
   const mood = l.mood || (l.req?.mood === null ? null : "auto");
-  return {text: l.text, voice: l.voice, ref_id: l.ref_id || DEFAULT_REF[l.voice] || null, mood, delivery_id: fact("delivery") ? l.delivery_id || null : null,
+  const lang = l.req?.lang || l.lang;
+  const render_id = l.direction?.render_id || l.req?.render_id;
+  return {text: l.text, voice: l.voice, ...(lang ? {lang} : {}), ...(render_id ? {render_id} : {}), ref_id: l.ref_id || DEFAULT_REF[l.voice] || null, mood, delivery_id: fact("delivery") ? l.delivery_id || null : null,
           ...(l.support_ref_id ? {ref_id: l.ref_id || null, support_ref_id: l.support_ref_id} : {}),
           speed: l.speed ?? 1, delivery_strength: l.delivery_id ? l.dstr ?? null : null, mood_strength: l.mstr ?? null, gain_db: l.gain ?? 0,
           mood2: mixed(l) ? l.mood2 : null, mood_mix: mixed(l) ? l.mix ?? 0.3 : 0,
@@ -235,6 +237,7 @@ async function pickModel(kind, value) {
     await api("/api/model", {[kind]: value});
     if (kind === "speech") {  // other model, other audio: every line is generated again on demand
       await refreshSpeech();
+      renderPlugins();
       const name = `${INFO.engine}${INFO.version ? " " + INFO.version : ""}`;  // as the header names it
       toast(t("Speech model: {name}. It loads on the next line (about a minute).", {name: vox() ? t("{model} (directed by the director's words)", {model: name}) : name}), 4000);
     } else toast(t("Model saved. It loads on next use."), 2500);

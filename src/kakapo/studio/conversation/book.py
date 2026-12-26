@@ -48,6 +48,8 @@ def sound(studio, ctx, previous, proposal, evidence=(), *, model=None, overrides
                            sound_model=model, sound_options=overrides)
         else:
             req = Scope.of(ctx, "ambience", prior, bed=proposal.source)
+        req.sound_duration, req.sound_gain = proposal.dur_s, proposal.gain_db
+        req.sound_fade, req.allow_loop = proposal.fade_out_s, proposal.loop
         if isinstance(proposal, agent.LocatedSound) and proposal.passage:
             try:
                 _locate(req, proposal.passage, evidence)

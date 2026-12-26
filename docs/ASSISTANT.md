@@ -75,6 +75,8 @@ claude mcp get kakapo_audio
 
 If your library lives elsewhere, set `KAKAPO_WORKSPACE` to its absolute path. Ask “List the ready models, then make a two-second bell sound.” The tool list reflects installed plugins. Inputs and outputs stay under `mcp-audio/<session>` unless you grant extra folders with `--allow`. Remote models require an allowed host and an explicit model choice. Review the client’s own data policy separately.
 
+Standalone audio tools prefer your workspace’s saved models among compatible, ready local workers. Automatic selection observes the workspace memory budget. The default licence policy is personal use. Add `--project ID` to use that project’s licence rules, remote restrictions and model options. This grants no access to project files. An explicit model name never switches to a different worker.
+
 ### Limit an agent to proposals for a selection
 
 For editing, pass a fixed selection in `--context`. Replace the example project and clip IDs

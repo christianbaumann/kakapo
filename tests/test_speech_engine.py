@@ -100,7 +100,7 @@ class SpeechEngineTest(WorkspaceCase):
         self.assertEqual((eng.status()["generations"], [m["cached"] for m in many]), (n, [True, True]))
 
     def test_english_lines_are_marked_as_english(self):
-        self.assertEqual([te.language(t) for t in ("Hello there, Dora.", "你好。", "Alice 王来了。", "12345", "")], ["EN", "ZH", "ZH", "ZH", "ZH"])
+        self.assertEqual([te.language(t) for t in ("Hello there, Dora.", "你好。", "Alice 王来了。", "12345", "")], ["EN", "ZH", "ZH", "UND", "UND"])
         eng = self.engine()
         self.assertNotEqual(eng.synth("Hello there.", "V")["path"], eng.synth("你好。", "V")["path"])
 

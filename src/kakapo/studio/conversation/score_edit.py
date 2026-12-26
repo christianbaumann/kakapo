@@ -4,6 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 
+from kakapo import book_project
 from kakapo.project import mixdown
 from kakapo.project.model import ProjectError, duration
 from kakapo.project.store import hidden
@@ -45,6 +46,10 @@ def _merge(current, staged):
             if cid in target.clips:
                 raise TakeChanged
             target.clips[cid] = deepcopy(staged.clip(cid))
+    if "production_gaps" in staged.extra:
+        target.extra["production_gaps"] = deepcopy(staged.extra["production_gaps"])
+    else:
+        target.extra.pop("production_gaps", None)
     if "voice_pan" in staged.extra:
         target.extra["voice_pan"] = deepcopy(staged.extra["voice_pan"])
     else:
@@ -74,8 +79,10 @@ def _preview_clock(bound, ch, view):
     """Restore omitted placeholders when a sparse listening view becomes a saved flow."""
     joined = view
     if chapter_strip.narration_track(view).layout != "flow":
-        lay = chapter_strip.layout(bound.root, ch.lines, bound.engine.pace, bound.book.get("lang"))
-        joined = chapter_strip.narrate(bound.store, bound.bid, ch.n, ch.lines, lay, bound.engine.pace, persist=False)
+        lines = [book_project.line_with_pause(view, clip, line)
+                 for line, clip in zip(ch.lines, ch.clips, strict=True)]
+        lay = chapter_strip.layout(bound.root, lines, bound.engine.pace, bound.book.get("lang"))
+        joined = chapter_strip.narrate(bound.store, bound.bid, ch.n, lines, lay, bound.engine.pace, persist=False)
     if not joined or joined.id != ch.project.id:
         raise TakeChanged
     if chapter_strip.narration_track(joined).clips != chapter_strip.narration_track(ch.project).clips:
@@ -144,7 +151,10 @@ class Change:
         return [cid for cid, pan in (self.after.extra.get("voice_pan") or {}).items() if previous.get(cid) != pan]
 
     def has_changes(self):
-        return bool(self.pending_ids() or self.pan_changes())
+        muted = {track.id: track.mute for track in self.before.tracks}
+        return bool(self.pending_ids() or self.pan_changes() or
+                    any(track.id in muted and muted[track.id] != track.mute for track in self.after.tracks) or
+                    self.after.extra.get("production_gaps") != self.before.extra.get("production_gaps"))
 
     def verify(self, bound):
         # A removed or replaced take is still required by the comparison and Undo.

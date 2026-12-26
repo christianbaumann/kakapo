@@ -194,7 +194,7 @@ def _load_torch(path):
     device = config.device()
     # bfloat16 on the GPU, as the fine-tune was trained and scored; the CPU computes in float32
     model = AutoModelForCausalLM.from_pretrained(path, local_files_only=True, trust_remote_code=False, use_safetensors=True,
-                                                dtype=torch.bfloat16 if device == "cuda" else torch.float32).to(device).eval()
+                                                dtype=torch.bfloat16 if device.partition(":")[0] == "cuda" else torch.float32).to(device).eval()
     tokenizer = _tokenizer(path, None, "torch")
     ends = model.generation_config.eos_token_id
     eos = sorted({tokenizer.eos_token_id, *(ends if isinstance(ends, (list, tuple)) else [ends])} - {None})
@@ -220,7 +220,7 @@ def _read_model(path, *, mlx_loader=None, bundled=False, worker_runtime=None):
 
     folder, overlay, fitted = _fitted(path)
     try:
-        model, tokenizer, hf_tokenizer, eos, vocab, note = _load_mlx(folder, mlx_loader) if eng == "mlx" else _load_torch(folder)
+        model, tokenizer, hf_tokenizer, eos, vocab, note = chat_runtimes.profile(eng).load(folder, mlx_loader)
         info = xgrammar.TokenizerInfo.from_huggingface(hf_tokenizer, vocab_size=vocab, stop_token_ids=list(eos))
         # every request has a schema of its own (keyed by line number), so compiled grammars are not kept
         compiler = xgrammar.GrammarCompiler(info, cache_enabled=False)
@@ -517,7 +517,7 @@ def _answer_torch(prompt, schema, max_tokens, deadline):
 
 
 def _answer(prompt, schema, max_tokens, deadline):
-    return (_answer_mlx if _STATE["engine"] == "mlx" else _answer_torch)(prompt, schema, max_tokens, deadline)
+    return chat_runtimes.profile(_STATE["engine"]).answer(prompt, schema, max_tokens, deadline)
 
 
 def features(path, prepare, *, expected=None):

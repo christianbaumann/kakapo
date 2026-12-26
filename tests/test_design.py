@@ -13,12 +13,17 @@ import numpy as np
 from kakapo import books
 from kakapo.casting import cast as casting
 from kakapo.casting import design
+from kakapo.tts import degree
 from tests.helpers import WorkspaceCase, clip, speech_engine
 from tests.test_books import Stand, epub
 
 HAVE_WEB = bool(importlib.util.find_spec("fastapi") and importlib.util.find_spec("httpx"))
 CARDS = {"A": {"profile": {"gender": "男", "age": "青年"}, "sound": {}}, "B": {"profile": {"gender": "男", "age": "中年"}, "sound": {}},
          "C": {"profile": {"gender": "女", "age": "青年"}, "sound": {}}}
+
+
+BREEZE = degree.declared(os.path.join(os.path.dirname(design.__file__), "..", "plugins", "breezeblue.breeze-tts2"), "design_voice/1")
+BANDS = {"policy": "bands"}
 
 
 def fake_ask(profiles):
@@ -45,7 +50,7 @@ class FitRulesTest(unittest.TestCase):
 
     def cast(self, lines, profiles, **kw):
         with mock.patch.object(casting.llm, "ask", fake_ask(profiles)):
-            return casting.cast(lines, CARDS, log=lambda m: None, **kw)
+            return casting.cast(lines, CARDS, log=lambda m: None, opts=BANDS, **kw)
 
     def test_nothing_fits_a_main_character_is_designed_a_minor_one_gets_the_extra(self):
         lines = [{"label": "老王", "voice": "N", "text": f"第{k}句。"} for k in range(3)] + [{"label": "小妹", "voice": "N", "text": "哥哥！"}]
@@ -67,7 +72,7 @@ class FitRulesTest(unittest.TestCase):
         lines = [{"label": "小妹", "voice": "N", "text": "哥哥！"}]
         res = self.cast(lines, {"小妹": {"gender": "女", "age": "儿童"}}, rules=True, design=False)
         self.assertIn(res["小妹"]["voice"], CARDS)
-        self.assertIn("Breeze TTS 2", res["小妹"]["note"])
+        self.assertIn("voice design model", res["小妹"]["note"])
         # without the rules (a book cast from the bank's voices), as before
         self.assertNotIn("design", self.cast(lines, {"小妹": {"gender": "女", "age": "儿童"}})["小妹"])
 
@@ -101,7 +106,7 @@ class FitRulesTest(unittest.TestCase):
             return fake_ask({"老王": {"gender": "男", "age": "中年"}})(prompt, schema, max_tokens)
 
         with mock.patch.object(casting.llm, "ask", ask):
-            casting.cast([{"label": "老王", "voice": "N", "text": "走吧。"}], CARDS, log=lambda m: None, rules=True, design=True,
+            casting.cast([{"label": "老王", "voice": "N", "text": "走吧。"}], CARDS, log=lambda m: None, rules=True, design=True, opts=BANDS,
                          evidence={"老王": (["第一章的话。", "第九章的话。"], ["老王是个船工。"])})
         self.assertIn("第九章的话", asked[0])
         self.assertIn("老王是个船工", asked[0])
@@ -111,22 +116,17 @@ class DescriptionTest(unittest.TestCase):
     def test_a_description_says_only_the_voice(self):
         p = {"gender": "男", "age": "老年"}
         v = {"pitch": "偏低", "timbre": ["沙哑", "浑厚", "不在表里"], "pace": "慢"}
-        self.assertEqual(design.sentence(p, v, "zh"), "一位老年男性的声音，音调偏低，嗓音沙哑、浑厚，语速慢。")
-        self.assertEqual(design.sentence(p, v, "en"), "An elderly man's voice: low-pitched, raspy, rich and resonant, slow pace.")
+        self.assertEqual(design.sentence(p, v, "zh", BREEZE["voice"]), "一位老年男性的声音，音调偏低，嗓音沙哑、浑厚，语速慢。")
+        self.assertEqual(design.sentence(p, v, "en", BREEZE["voice"]), "An elderly man's voice: low-pitched, raspy, rich and resonant, slow pace.")
         self.assertEqual(design.template({"gender": "女", "age": "儿童"}, "en"), "A young girl's voice.")
         self.assertEqual(design.template({}, "zh"), "一个成年人的声音。")
         with mock.patch.object(design, "sentence", side_effect=RuntimeError):  # (never reached: the chat model fails first)
             pass
         failing = mock.Mock(side_effect=RuntimeError("no chat model"))
-        self.assertEqual(design.describe("老王", p, [], "zh", ask=failing), "一位老年男性的声音。")
+        self.assertEqual(design.describe("老王", p, [], "zh", ask=failing, words=BREEZE), "一位老年男性的声音。")
 
     def test_a_failed_check_adds_fixed_words(self):
-        import os
-
-        from kakapo.tts import degree
-        # The words Breeze TTS 2's manifest declares as pulling its voice up or down.
-        breeze = degree.declared(os.path.join(os.path.dirname(design.__file__), "..", "plugins", "breezeblue.breeze-tts2"), "design_voice/1")
-        revise = lambda d, problems, lang, k: design.revise(d, problems, lang, k, breeze)  # noqa: E731
+        revise = lambda d, problems, lang, k: design.revise(d, problems, lang, k, BREEZE)  # noqa: E731
         d = "A man's voice."
         self.assertEqual(revise(d, ["pitch high"], "en", 0), "A man's voice. Very low-pitched and deep.")
         self.assertEqual(revise(d, ["like 林小安"], "en", 0), "A man's voice. A husky, slightly raspy timbre.")
@@ -143,13 +143,40 @@ class DescriptionTest(unittest.TestCase):
         self.assertEqual(revise("一位青年女性的声音，音调很低，嗓音低沉、柔和。", ["pitch low"], "zh", 0), "一位青年女性的声音，音调偏高，嗓音柔和。")
         self.assertEqual(revise("An old man's voice: high-pitched, booming, raspy, quick pace.", ["pitch high"], "en", 0),
                          "An old man's voice: very low-pitched, raspy, unhurried pace.")
-        # A design model that names no such words keeps them: only the pitch word changes.
-        self.assertEqual(design.revise("一位老年男性的声音，音调偏低，嗓音洪亮，语速快。", ["pitch high"], "zh", 0),
-                         "一位老年男性的声音，音调很低，嗓音洪亮，语速快。")
-        self.assertEqual(design.pitch_problem(230, "男", "中年"), "high")
-        self.assertEqual(design.pitch_problem(120, "女", "青年"), "low")
-        self.assertEqual(design.pitch_problem(200, "男", "儿童"), "low")
-        self.assertIsNone(design.pitch_problem(150, "不明", "中年"))
+        # A design model that declares none keeps its description, and no pitch is expected of anyone.
+        d = "一位老年男性的声音，音调偏低，嗓音洪亮，语速快。"
+        self.assertEqual(design.revise(d, ["pitch high", "words", "like 林小安"], "zh", 0), d)
+        self.assertIsNone(design.pitch_problem(230, "男", "中年", design.limits({})))
+        bars = design.limits(BREEZE)
+        self.assertEqual(design.pitch_problem(230, "男", "中年", bars), "high")
+        self.assertEqual(design.pitch_problem(120, "女", "青年", bars), "low")
+        self.assertEqual(design.pitch_problem(200, "男", "儿童", bars), "low")
+        self.assertIsNone(design.pitch_problem(150, "不明", "中年", bars))
+
+    def test_a_model_without_words_of_its_own_gets_a_free_description(self):
+        asked = []
+
+        def ask(prompt, schema, max_tokens=0):
+            asked.append((prompt, schema))
+            return {"description": " A dry, unhurried  voice. "}
+
+        prof = {"gender": "男", "age": "老年", "identity": "a lighthouse keeper", "stated": ["age"]}
+        self.assertEqual(design.describe("Zoe", prof, ["Aye."], "fr", ask=ask, words={}, wish="like gravel"), "A dry, unhurried voice.")
+        prompt, schema = asked[0]
+        self.assertEqual(list(schema["properties"]), ["description"])
+        self.assertTrue("lighthouse" in prompt and "like gravel" in prompt and "age: old" in prompt)
+        self.assertNotIn("gender: male", prompt)  # only guessed: not told as known
+        failing = mock.Mock(side_effect=RuntimeError("no chat model"))
+        got = design.describe("Zoe", prof, [], "en", ask=failing, words={}, wish="like gravel")
+        self.assertTrue("lighthouse" in got and "male" not in got and got.endswith("like gravel"), got)
+
+    def test_sentences_are_written_only_for_a_language_the_studio_has_none_for(self):
+        made = {"anchor": "Un.", **{k: ["Deux.", " "] for k in ("neutral", *design.MOODS)}}
+        plugin = lambda *langs: mock.Mock(spec=["plugin"], plugin=lambda: mock.Mock(manifest=mock.Mock(op=lambda n: mock.Mock(languages=langs, vocabulary={}))))  # noqa: E731
+        got = design.write_samples("fr", ask=lambda *a, **k: made, breeze=plugin("fr"))
+        self.assertEqual((got["anchor"], got["happy"]), (["Un."], ["Deux."]))
+        never = mock.Mock(side_effect=AssertionError("asked"))
+        self.assertEqual((design.write_samples("en", ask=never, breeze=plugin("en")), design.write_samples("fr", ask=never, breeze=plugin("en"))), ({}, {}))
 
     def test_clip_texts_are_the_characters_own_when_they_take_5_to_9_seconds(self):
         own = [{"text": "这句话的长度刚好能说上六七秒钟，用来做参考片段正合适。", "mood": "auto"},
@@ -164,7 +191,7 @@ class DescriptionTest(unittest.TestCase):
         self.assertEqual((design.lang_of(["Hello there."]), design.lang_of(["你好。"])), ("en", "zh"))
 
     def test_the_page_words_build_the_designers_sentence(self):  # the studio's form builds it as dsSentence does from these
-        w = design.page_words()
+        w = design.page_words(BREEZE)
         gs, ages = {"male": "男", "female": "女", "": "不明"}, {"child": "儿童", "young": "青年", "middle": "中年", "old": "老年", "": "不明"}
         voice = {"pitch": "偏低", "timbre": ["沙哑", "苍老"], "pace": "慢"}
         for g in gs:
@@ -172,8 +199,8 @@ class DescriptionTest(unittest.TestCase):
                 prof, z = {"gender": gs[g], "age": ages[a]}, w["zh"]
                 zh = z["sep"].join([z["voice"].replace("{who}", w["who"]["zh"][f"{g}|{a}"]), z["pitch"].replace("{w}", voice["pitch"]),
                                     z["timbre"].replace("{w}", z["and"].join(voice["timbre"])), z["pace"].replace("{w}", voice["pace"])]) + z["end"]
-                self.assertEqual(zh, design.sentence(prof, voice, "zh"))
-                self.assertTrue(design.sentence(prof, voice, "en").startswith(w["who"]["en"][f"{g}|{a}"] + "'s voice: "))
+                self.assertEqual(zh, design.sentence(prof, voice, "zh", BREEZE["voice"]))
+                self.assertTrue(design.sentence(prof, voice, "en", BREEZE["voice"]).startswith(w["who"]["en"][f"{g}|{a}"] + "'s voice: "))
                 if g:
                     self.assertTrue(re.search(z["gender"][g], zh))
                 if a:
@@ -190,15 +217,19 @@ class FeelingTest(unittest.TestCase):
 
 
 class FakeBreeze:
-    """Breeze TTS 2's worker: every take is made, and heard as written."""
+    """A design model's worker: every take is made, and heard as written. words: the vocabulary its manifest declares
+    (Breeze TTS 2's; {}: a model that takes any description)."""
 
-    def __init__(self):
-        self.takes = []
+    def __init__(self, words=BREEZE):
+        self.takes, self.words = [], words
 
-    def take(self, text, out, instruct=None, ref=None, ref_text=None, hear=True, description=None, lang=None):
+    def plugin(self):
+        return mock.Mock(id="breezeblue.breeze-tts2", manifest=mock.Mock(op=lambda name: mock.Mock(languages=("zh", "en"), vocabulary=self.words)))
+
+    def take(self, text, out, instruct=None, ref=None, ref_text=None, hear=True, description=None, lang=None, seed=None):
         # the one instruction the model is given: a new voice's description, then how the take is said
         instruct = (description or "") + (instruct or "") if description is not None else instruct
-        self.takes.append({"text": text, "out": os.path.basename(out), "instruct": instruct, "ref": ref})
+        self.takes.append({"text": text, "out": os.path.basename(out), "instruct": instruct, "ref": ref, "seed": seed})
         open(out, "wb").close()
         return {"ok": True, "dur": 6.0, "heard": text}
 
@@ -234,8 +265,8 @@ class DesignVoiceTest(WorkspaceCase):
             made = design.design_voice(self.spec(), b, FakeScorer(), {"林小安": np.array([0.3, 0.95, 0.0])}, self.ws)
         anchors = [t for t in b.takes if t["out"].startswith("anchor")]
         self.assertEqual(len(anchors), 2)
-        self.assertIn(design.LOWER["zh"], anchors[1]["instruct"])  # revised, not re-rolled
-        self.assertEqual((made["flag"], made["description"]), ([], "一位中年男性的声音。 " + design.LOWER["zh"]))
+        self.assertIn(BREEZE["revise"]["lower"]["zh"], anchors[1]["instruct"])  # revised, not re-rolled
+        self.assertEqual((made["flag"], made["description"]), ([], "一位中年男性的声音。 " + BREEZE["revise"]["lower"]["zh"]))
         self.assertEqual(made["anchor"]["path"], os.path.join(self.ws, "anchor_1.wav"))
         kinds = [c["kind"] for c in made["clips"]]
         self.assertEqual(kinds.count("clone"), design.NEUTRAL_CLIPS)
@@ -250,6 +281,18 @@ class DesignVoiceTest(WorkspaceCase):
             made = design.design_voice(self.spec(moods=[]), FakeBreeze(), FakeScorer(), {}, self.ws)
         self.assertEqual(made["flag"], ["pitch high"])
         self.assertEqual(made["anchor"]["path"], os.path.join(self.ws, "anchor_0.wav"))  # none better: the first
+
+    def test_a_model_without_words_of_its_own_is_tried_with_other_seeds(self):
+        """No pitch is expected of it, and its description is never changed."""
+        class Alike(FakeScorer):  # the first two anchors sound like someone else in the book
+            def emb(self, path):
+                return np.array([0.0, 1.0, 0.0]) if os.path.basename(path) in ("anchor_0.wav", "anchor_1.wav") else super().emb(path)
+
+        b, spec = FakeBreeze({}), self.spec(moods=[])
+        with mock.patch.object(design, "pitch", return_value=260.0):
+            made = design.design_voice(spec, b, Alike(), {"林小安": np.array([0.0, 1.0, 0.0])}, self.ws)
+        self.assertEqual((made["flag"], made["description"], made["seed"]), ([], spec["description"], design.SEED + 2))
+        self.assertEqual([t["seed"] for t in b.takes[:3]], [None, design.SEED + 1, design.SEED + 2])
 
     def test_an_anchor_is_not_made_again_from_the_same_description(self):
         b = FakeBreeze()
@@ -278,6 +321,16 @@ class DesignVoiceTest(WorkspaceCase):
         with mock.patch.object(design, "pitch", return_value=150.0):
             made = design.design_voice(self.spec(moods=[]), FakeBreeze(), FakeScorer(), {"林小安": np.array([0.9, 0.43, 0.0])}, self.ws)
         self.assertEqual(made["flag"], ["like 林小安"])
+
+    def test_design_records_the_worker_that_generated_the_voice(self):
+        worker = FakeBreeze()
+        worker.plugin = lambda: mock.Mock(id="test.alternative")
+        with mock.patch.object(design, "pitch", return_value=150.0):
+            made = design.design_voice(self.spec(moods=[]), worker, FakeScorer(), {}, self.ws)
+        self.assertEqual(made["model"], "test.alternative")
+        self.assertTrue(design.made_clip({"made": made["model"], "made_for": "mood"}))
+        self.assertFalse(design.made_clip({"made": made["model"]}))
+        self.assertTrue(design.made_clip({"made": "breeze-tts-2"}))
 
     def test_a_name_taken_by_another_voice_gets_the_books_title(self):
         bank = mock.Mock(bank={"老王": [], "小李": []})
@@ -416,6 +469,9 @@ class StudioDesignTest(WorkspaceCase):
         self.engine = speech_engine(self, start=True)
         self.ready = mock.patch.multiple(models, env_ready=lambda env: True, env_state=lambda m: (True, True), weights_ready=lambda m: True)
         self.ready.start()
+        installed = mock.patch("kakapo.services.steps.installed", side_effect=lambda p: p.manifest.serves("design_voice/1"))
+        installed.start()
+        self.addCleanup(installed.stop)
         self.no_llm = mock.patch.multiple(server.llm, ready=lambda: False, ensure=mock.Mock(side_effect=RuntimeError("no LLM")), unload=mock.Mock())
         self.no_llm.start()
         self.room = mock.patch.object(server.memory, "make_room", return_value=[])
@@ -463,6 +519,17 @@ class StudioDesignTest(WorkspaceCase):
             script.cast_unknown([{"label": "某人", "voice": "N", "text": "x"}], self.engine.bank, self.engine.card_files(), None, book="other")
         self.assertNotIn("老王", cards)
 
+    def test_design_distinguishes_characters_marked_main_in_the_book(self):
+        with mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"voice": "New"}]}) as run:
+            r = self.client.patch(f"/api/books/{self.bid}", json={
+                "characters": {"Guest": "阿明", "Reader": "NARRATOR"},
+                "casting_options": {"importance": {"Guest": "main", "Reader": "minor"}},
+            })
+            self.assertEqual(r.status_code, 200, r.text)
+            job = self.client.post("/api/voices/design", json={"book": self.bid, "character": "New", "description": "a new voice"})
+            self.assertEqual(self.wait(job.json()["job"])["state"], "done")
+            self.assertEqual(run.call_args.args[0][0]["avoid"], ["阿明"])
+
     def test_a_recorded_voice_gets_mood_clips(self):
         r = self.client.post("/api/voices/moods", json={"voice": "阿明"})
         self.assertEqual(r.status_code, 200, r.text)
@@ -482,7 +549,7 @@ class StudioDesignTest(WorkspaceCase):
         self.assertEqual(self.client.post("/api/voices/design", json={"book": self.bid, "description": "一位青年男性的声音。"}).status_code, 400)
         st = self.wait(self.client.post("/api/voices/design", json={"name": "新声音", "description": "fail on purpose"}).json()["job"])
         self.assertEqual(st["state"], "failed")
-        with mock.patch("kakapo.models.weights_ready", lambda m: False):  # its weights not downloaded: not ready
+        with mock.patch("kakapo.services.steps.installed", return_value=False):  # its weights not downloaded: not ready
             self.assertEqual(self.client.post("/api/voices/design", json={"name": "新声音", "description": "一位青年男性的声音。"}).status_code, 400)
 
     def test_a_book_job_designs_a_character_and_the_shared_extra_together(self):

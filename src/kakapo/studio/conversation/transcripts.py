@@ -198,8 +198,9 @@ def propose(studio, project, context, t, *, operation, target=None, segment=None
         needs = [f"lang:{code}" for code in (source_lang, target) if code]
         op, title = "translate/1", t("Translate transcript", "翻译转写稿")
         unit = "segment" if len(rows) == 1 else "segments"
-        detail = t(f"{len(rows)} {unit} into {LANGS[target][0]}. Text preview only.",
-                   f"将 {len(rows)} 句转写文字翻译成{LANGS[target][1]}，仅预览文字。")
+        labels = LANGS.get(target, (target, target))
+        detail = t(f"{len(rows)} {unit} into {labels[0]}. Text preview only.",
+                   f"将 {len(rows)} 句转写文字翻译成{labels[1]}，仅预览文字。")
     else:
         if rows and all(row["speaker"] for row in rows):
             return dict(action="speakers", title=t("Saved speaker labels", "已有说话人标签"),
@@ -241,7 +242,7 @@ def propose(studio, project, context, t, *, operation, target=None, segment=None
                 for seg, row in zip(item["segments"], rows, strict=True):
                     seg["dur_s"] = round(row["end"] - row["start"], 3)
                 try:
-                    result = shared.run(item, cancel, t)
+                    result = shared.run(item, cancel, t, speakers=[r.get("speaker") for r in rows])
                 except shared_translate.Unusable:
                     unchanged(cancel)
                     return shared_translate.recovery(t, state, shared)

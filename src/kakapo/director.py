@@ -19,6 +19,10 @@ Modes (how a direction reaches the speech model):
   from the markers the model can make (sounds_for: Drama 3 has point tags for some). No clip, no network.
   Checked on Drama 3 (2026-11-30, two seeds): whisper, loud and high pitch are followed strongly in English and Chinese
   words, slow and low pitch moderately, "very fast" barely; Chinese words for a Chinese line work as well as English.
+- "mood" (a model that takes no words and copies no clip, but takes a mood by name): one LLM call per passage (direct_moods)
+  for each line's mood and how strong it is, a second mood where the model mixes them. In mode "clips" a line whose voice
+  has no clip to copy takes its sheet's mood the same way, when the caller says the model takes one (facts).
+A model with none of these controls is not directed: its lines are made as they are (services/speak.facts `direct`).
 (Three earlier modes were removed on 2026-11-13: "settings" and "auto", which applied the sheet as the model's own
 mood, speed, pitch and loudness settings, and "manner", the first composed delivery from six answers. They are in the
 repository's history. "manner2", a manner word for a retrained IndexTTS 2.0 network, was removed on 2026-11-15:
@@ -29,7 +33,6 @@ Writes deliverables/<name>_director.json: {line number: {sheet, delivery_id, rea
 import argparse
 import json
 import os
-import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -58,7 +61,10 @@ PITCH_RANGE, VOLUME_RANGE = (-40, 100), (-12, 12)  # what a sheet may ask for
 PACE_RANGE = (40, 160)  # a phrase's pace, % of the line's
 HOLD = {"none": 1.0, "long": 2.0, "very long": 3.5}  # times the last syllable's steady sound is held
 MOOD_MIX = {"none": 0.0, "some": 0.3, "half": 0.5}  # the second mood's share of the strength (the speech model mixes its emotions by weight)
-MODES = ("clips", "words")
+MODES = ("clips", "words", "mood")
+# how strongly a mood is asked for (speak/1 mood intensity): medium is the engine's own default (tts/engine.MOOD_STRENGTH);
+# the other two have not been judged by ear
+MOOD_LEVELS = {"light": 0.4, "medium": 0.7, "strong": 0.9}
 
 
 # ---- the whole story, read once before directing: who is who and where the story goes, so a passage is not directed blind
@@ -70,23 +76,24 @@ STORY_ASK = ("summary：按顺序写主要情节和情绪走向（哪里紧张�
              "characters：主要人物（不含旁白，最多8个），name 用文中称呼，about 写身份、性格和说话方式，不超过25字。只输出JSON。")
 
 
-def summarize(L, log=print):
+def summarize(L, log=print, *, ask=None):
     """What the director should know before directing any passage: the story's course and emotional arc (at most about 150
     characters), its overall tone, and the main characters with how they speak (about 25 characters each). That adds a few
     hundred tokens to each passage's prompt, against the 8 lines before and 3 after it sees otherwise.
     L: [{label, voice, text}]. Returns {summary, tone, characters: [{name, about}]}, or None when the LLM fails."""
+    ask = llm.ask if ask is None else ask
     text = "\n".join(f"{name(l.get('label') or l['voice'])}：{l['text']}" for l in L)
     if not text.strip():
         return None
     try:
         parts = [text[i:i + STORY_CHUNK] for i in range(0, len(text), STORY_CHUNK)]
-        read = [llm.ask("下面是有声书的文本" + (f"（全文第{k + 1}/{len(parts)}部分）" if len(parts) > 1 else "")
+        read = [ask("下面是有声书的文本" + (f"（全文第{k + 1}/{len(parts)}部分）" if len(parts) > 1 else "")
                         + "，每行为“说话人：内容”。请为配音导演写出背景。\n"
                         + STORY_ASK + "\n\n【文本】\n" + part, STORY, max_tokens=1200) for k, part in enumerate(parts)]
         if len(read) == 1:
             return read[0] if story_text(read[0]) else None
         joined = "\n\n".join(f"【第{k + 1}部分】\n{story_text(r)}" for k, r in enumerate(read))
-        merged = llm.ask("下面是有声书按顺序各部分的梗概、基调和人物。请合并成全文的背景，供配音导演使用。\n"
+        merged = ask("下面是有声书按顺序各部分的梗概、基调和人物。请合并成全文的背景，供配音导演使用。\n"
                          + STORY_ASK + "\n\n" + joined, STORY, max_tokens=1200)
         return merged if story_text(merged) else None
     except Exception as ex:  # directing goes on without it
@@ -139,6 +146,22 @@ def moods_of(sheet):
     if mood == "neutral":
         return mood2, None, 0.0, mix
     return mood, mood2, mix, 1.0
+
+
+def mood_fields(sheet, facts):
+    """A sheet's mood as a line's request takes it: {mood ("auto": the voice's usual delivery), mood2, mood_mix,
+    mood_strength (None: the engine's default)}, with only what the speech model can do (facts: services/speak.facts).
+    A mood that cannot be turned down is not put on a line that asks for a touch of it."""
+    usual_ = {"mood": "auto", "mood2": None, "mood_mix": 0.0, "mood_strength": None}
+    contract = lambda m: "sad" if m == "melancholic" else m  # speak/1 names no melancholic: a plugin may drop it
+    mood, mood2, mix, factor = moods_of(sheet)
+    mood, mood2 = contract(mood), contract(mood2)
+    strength = sheet.get("strength") if sheet.get("strength") in MOOD_LEVELS else "medium"
+    if mood == "neutral" or (not facts.get("strength") and (factor < 1 or strength == "light")):
+        return usual_
+    mixed = bool(facts.get("mix") and mood2 and mood2 != mood)
+    return {"mood": mood, "mood2": mood2 if mixed else None, "mood_mix": mix if mixed else 0.0,
+            "mood_strength": round(MOOD_LEVELS[strength] * factor, 2) if facts.get("strength") else None}
 
 
 def mood_words(sheet):
@@ -207,7 +230,34 @@ LABEL_STORY = """
 
 Background of the whole story, for context only:
 {story}"""
+# Added when the lines are a script's and carry its stage directions (script.script_split)
+CUES = """
+
+A line's "script:" note is the script's own stage direction for it. Follow what it says of the voice; the rest tells what happens around the line."""
+
+
+def cue_of(line):
+    """A line's stage directions as they stand beside it in a prompt, "" for none."""
+    said = [str(line[k]).strip() for k in ("stage_direction", "stage_direction_after") if line.get(k)]
+    return " / ".join(said)
+
+
 LABEL_CONTEXT = 300  # characters of the text before the line shown to the director as its situation
+# Added when the user says how the whole performance should feel (direct's brief)
+BRIEF = """
+
+The producer's creative brief for the whole performance. What it asks for goes before the habits described above, also where the text leaves the feeling open. It adds no event to the story, and never changes the form of the answer:
+{brief}"""
+BRIEF_MAX = 1000  # characters of it shown: it is sent again with every passage
+
+
+def brief_text(brief, log=print):
+    """The creative brief as it is added to a prompt, "" for none."""
+    brief = str(brief or "").strip()
+    if len(brief) > BRIEF_MAX:
+        log(f"director: only the first {BRIEF_MAX} characters of the brief are used")
+        brief = brief[:BRIEF_MAX].rstrip()
+    return BRIEF.format(brief=brief) if brief else ""
 
 
 # ---- mode "words": free words for VoxCPM2. Its makers' format (voxcpm.readthedocs.io usage guide and cookbook; the
@@ -222,6 +272,19 @@ SOUND_TAGS = {"laughing": "(laughs, or says the line laughing)", "sigh": "(a sig
               "Surprise-wa": "(a surprised wa)", "Surprise-yo": "(a surprised yo)", "Dissatisfaction-hnn": "(a displeased hnn)",
               "Question-ah": "(a questioning ah)", "Question-ei": "(a questioning ei)", "Question-en": "(a questioning en)", "Question-oh": "(a questioning oh)"}
 WORDS_FORM = """two to four short phrases separated by commas, in the line's language (Chinese separated by "，"): the feeling first (remorseful, 带着歉意, 紧张), then, only where it differs from the speaker's usual voice, loudness, pitch or pace (soft voice, 压低声音, slightly faster, 语速稍慢); "slightly"/"very" ("稍微"/"非常") for how strongly. Never the voice itself (gender, age, timbre, accent), pauses, timings, numbers, quotation marks or a word to stress: the model may read them aloud. E.g. "remorseful, soft voice"; "excited, loud, slightly faster"; "带着歉意，声音低沉"; "紧张，压低声音，语速稍快"."""
+OPEN_FORM = "described in your own words, briefly, in the line's language: only how this line is said, not who says it or what happens"
+
+
+def words_form(prompting):
+    """How a speech model wants a delivery described: its manifest's [op.direction.prompting] (form, avoid, examples). {}:
+    it declares nothing, so the chat model describes it freely. None: not known here, the form above."""
+    if prompting is None:
+        return WORDS_FORM
+    listed = lambda k: [str(x) for x in prompting.get(k) or [] if str(x).strip()]  # noqa: E731
+    return (str(prompting.get("form") or "").strip() or OPEN_FORM) + "." + (f" Leave out {', '.join(listed('avoid'))}." if listed("avoid") else "") \
+        + (f" E.g. {'; '.join(chr(34) + x + chr(34) for x in listed('examples'))}." if listed("examples") else "")
+
+
 PASSAGE_WORDS_PROMPT = """You direct an audiobook read by one reader: the narrator and every character. Decide how each listed line of the passage is said. A line shows its number, speaker and, in brackets, its language.
 
 The text before:
@@ -233,8 +296,7 @@ The passage:
 Answer with:
 - situation: one short sentence on what happens and how the feelings move, in the passage's language.
 - for each listed line:
-  words: "none" or how it is said, """ + WORDS_FORM + """
-  sound: "none" or a sound the speaker makes at the start of the line, one of: {sounds}. Only when the text shows that sound; never for narration.
+  words: "none" or how it is said, {form}{sound}
 Most lines of a story are said in the speaker's ordinary way: "none"; where the manner only colours a line, keep it slight.
 Narration is told to a listener, not acted: it takes the mood of what it tells (a death sadly, a danger with dread, a reunion gladly), lightly, in one or two phrases; plain telling and speech tags ("he said sadly") are "none". The narrator never whispers, shouts or laughs because a character does.
 Let the words follow how the feeling changes from line to line; the same words twice only when the feeling stays.
@@ -242,6 +304,10 @@ A line marked "goes on with line N" is the same speech, cut off by a short tag (
 For such a line also answer manner: "same" when it is said as line N was, "changes" when the tag between them or its own text changes how it is said.
 
 Lines to decide: {numbers}"""
+# asked only of a speech model that can make sounds
+SOUND_ASK = """
+  sound: "none" or a sound the speaker makes at the start of the line, one of: {sounds}. Only when the text shows that sound. A narrator does not make a sound a character makes.
+  whose (narration only): "narrator" when the sound is the narrator's own way of telling this line, else "character"."""
 WORDS_LINE = llm.obj({"words": {"type": "string"}, "sound": {"type": "string", "enum": ["none"] + list(SOUND_TAGS)}})
 
 
@@ -257,10 +323,41 @@ def sounds_for(model):
     return [k for k in SOUND_TAGS if k in model]
 
 
-def words_line(sounds=None, *, continues=False):
-    """The answer for one line, with the sounds the speech model can make (default: all of SOUND_TAGS).
-    continues: the line goes on with an earlier part of the same speech; the model says whether its manner changes."""
-    fields = {"words": {"type": "string"}, "sound": {"type": "string", "enum": ["none"] + [k for k in (sounds or SOUND_TAGS) if k in SOUND_TAGS]}}
+def known_sounds(sounds=None):
+    """The markers to offer: all of SOUND_TAGS when the caller names none (None), else those of the list, which may be empty."""
+    return [k for k in (SOUND_TAGS if sounds is None else sounds) if k in SOUND_TAGS]
+
+
+def sound_field(sounds=None):
+    """The answer's field for a sound, {} for a model that makes none."""
+    kinds = known_sounds(sounds)
+    return {"sound": {"type": "string", "enum": ["none"] + kinds}} if kinds else {}
+
+
+def sound_ask(sounds=None):
+    return SOUND_ASK.format(sounds=sound_menu(sounds)) if known_sounds(sounds) else ""
+
+
+def whose_field(line, sounds=None):
+    """For narration, whose the answered sound is; {} for a character's line."""
+    narrator = (line.get("label") or line.get("voice")) == "NARRATOR"
+    return {"whose": {"type": "string", "enum": ["narrator", "character"]}} if narrator and known_sounds(sounds) else {}
+
+
+def sound_of(answer, line, sounds=None):
+    """The sound an answer gives a line. The narration keeps only the narrator's own: it does not sigh or laugh because a
+    character does."""
+    sound = answer.get("sound") if answer.get("sound") in known_sounds(sounds) else "none"
+    narrator = (line.get("label") or line.get("voice")) == "NARRATOR"
+    return "none" if narrator and answer.get("whose") != "narrator" else sound
+
+
+def words_line(sounds=None, *, continues=False, line=None):
+    """The answer for one line, with the sounds the speech model can make (default: all of SOUND_TAGS; none of them: no
+    question about a sound).
+    continues: the line goes on with an earlier part of the same speech; the model says whether its manner changes.
+    line: the line itself (narration is also asked whose a sound is)."""
+    fields = {"words": {"type": "string"}, **sound_field(sounds), **whose_field(line or {}, sounds)}
     if continues:
         fields["manner"] = {"type": "string", "enum": ["same", "changes"]}
     return llm.obj(fields)
@@ -268,7 +365,9 @@ def words_line(sounds=None, *, continues=False):
 
 def sound_menu(sounds=None):
     """The sounds as the prompt lists them: '"sigh" (a sigh); ...'."""
-    return "; ".join(f'"{k}" {SOUND_TAGS[k]}' for k in (sounds or SOUND_TAGS) if k in SOUND_TAGS)
+    return "; ".join(f'"{k}" {SOUND_TAGS[k]}' for k in known_sounds(sounds))
+
+
 WORDS_PASSAGE = 8  # lines decided in one request: the director sees how the feeling moves through them
 WORDS_MAX = 100  # characters kept of a description (the makers' examples are 10 to 60)
 
@@ -309,16 +408,24 @@ def copies_dialogue(words, text):
     return bool(prefix) and prefix == spoken(tidy_words(text))
 
 
-def lang_of(text):
-    """"English" for a line of Latin letters without Chinese characters, else "Chinese" (as tts/engine.py language)."""
-    return "English" if re.search(r"[A-Za-z]", text) and not re.search(r"[\u2e80-\u9fff\uf900-\ufaff]", text) else "Chinese"
+def lang_of(text, hint=None):
+    """Describe available evidence, without guessing a spoken language for a shared alphabet."""
+    from kakapo.language import script, tag
+
+    if code := tag(hint):
+        return f"language {code} (BCP 47)"
+    writing = script(text)
+    if not writing:
+        return "use the surrounding passage's language"
+    return {"CJK": "Chinese", "HANGUL": "Korean", "KANA": "Japanese"}.get(writing, f"{writing.capitalize()} script")
 
 
 def same_language(words, text):
-    """A description fits its line: Chinese words (some Chinese characters) for a Chinese line, words without Chinese
-    characters for an English one."""
-    has_zh = bool(re.search(r"[\u2e80-\u9fff\uf900-\ufaff]", words))
-    return has_zh if lang_of(text) == "Chinese" else not has_zh
+    """Only reject an observable script mismatch. Japanese can use Han and kana together."""
+    from kakapo.language import script
+
+    expected, received = script(text), script(words)
+    return not expected or expected == received or {expected, received} == {"CJK", "KANA"}
 
 
 TAG_MAX = 30  # characters of narration that can stand between two parts of one speech ("想了想，又补上一句：")
@@ -339,19 +446,10 @@ def goes_on(L, n):
     return None
 
 
-def direct_words(L, nums, on_progress=None, log=print, parallel=None, should_stop=None, story=None, sounds=None):
-    """Mode "words" (VoxCPM2, Drama 3): for each line a short description of its delivery in the model's own form, or "" (none).
-    sounds: the markers the speech model can make (default: all of SOUND_TAGS, VoxCPM2's; Drama 3 has tags for some,
-    plugins/fishaudio.drama3/drama3_text.py POINT_TAGS): only these are offered, so the director never picks a sound that would be dropped.
-    Returns {line number (str): {sheet, words, reason}}. The lines are decided a passage at a time (WORDS_PASSAGE
-    consecutive lines, shown with the lines around them and the story's background), so the words can follow how the
-    feeling moves from line to line; each line is told its language."""
-    background = story_text(story)
-    asked = set(nums)
-    stopped = should_stop or (lambda: False)
-    t0 = time.time()
+def passages(L, nums):
+    """Consecutive runs of at most WORDS_PASSAGE lines; one speech broken up is not cut between runs."""
     runs, cur = [], []
-    for n in sorted(nums):  # consecutive runs of at most WORDS_PASSAGE lines; one speech broken up is not cut between runs
+    for n in sorted(nums):
         full = len(cur) >= WORDS_PASSAGE and not (goes_on(L, n) in cur and len(cur) < WORDS_PASSAGE + 3)
         if cur and (n != cur[-1] + 1 or full):
             runs.append(cur)
@@ -359,6 +457,95 @@ def direct_words(L, nums, on_progress=None, log=print, parallel=None, should_sto
         cur.append(n)
     if cur:
         runs.append(cur)
+    return runs
+
+
+# ---- mode "mood": the mood of each line by name, for a model that takes neither words nor a clip
+MOOD_NAMES = [m for m in MOODS if m != "melancholic"]  # speak/1's names (mood_fields)
+PASSAGE_MOOD_PROMPT = """You direct an audiobook read by one reader: the narrator and every character. Decide the mood each listed line of the passage is said in. A line shows its number and speaker.
+
+The text before:
+{context}
+
+The passage:
+{passage}
+
+Answer with:
+- situation: one short sentence on what happens and how the feelings move, in the passage's language.
+- for each listed line:
+  mood: the speaker's feeling as this line is said. "neutral" unless the text shows one: urgency, warning, seriousness or emphasis alone is "neutral"; "angry" is real anger and "disgusted" real disgust.
+  strength: "light", "medium" or "strong"; "light" for "neutral".{mix}{sound}
+Most lines of a story are "neutral".
+Narration is told to a listener, not acted: at most the mood of what it tells, and then "light". Plain telling and speech tags ("he said sadly") are "neutral".
+Let the mood follow how the feeling changes from line to line. A line marked "goes on with line N" is the same speech cut off by a short tag: give it line N's mood unless its own text turns.
+
+Lines to decide: {numbers}"""
+MIX_ASK = """
+  mood2 and mix: a second feeling heard in the same line, and how much of it: "some" or "half". One feeling: mood2 "neutral" and mix "none"."""
+
+
+def direct_moods(L, nums, on_progress=None, log=print, parallel=None, should_stop=None, story=None, sounds=None, facts=None, brief="", *, ask=None):
+    """Mode "mood": {line number (str): {sheet, mood, mood2, mood_mix, mood_strength, sound, reason}} (mood_fields). A line
+    the LLM gives no answer for is left out, so it keeps the mood it has. sounds: as direct_words. facts: what the speech
+    model takes (services/speak.facts); a second mood is asked for only when it mixes them."""
+    ask = llm.ask if ask is None else ask
+    facts = facts or {}
+    extra = (LABEL_STORY.format(story=story_text(story)) if story_text(story) else "") + brief_text(brief, log)
+    line = {"mood": {"type": "string", "enum": MOOD_NAMES}, "strength": {"type": "string", "enum": STRENGTHS}}
+    if facts.get("mix"):
+        line.update(mood2={"type": "string", "enum": MOOD_NAMES}, mix={"type": "string", "enum": MIXES})
+    line.update(sound_field(sounds))
+    stopped, t0, out, done = should_stop or (lambda: False), time.time(), {}, 0
+
+    def passage(ns):
+        if stopped():
+            return ns, None
+        a, b = max(1, ns[0] - 3), min(len(L), ns[-1] + 2)
+        mark = lambda m: (f" (goes on with line {goes_on(L, m)})" if goes_on(L, m) else "") + (f" (script: {cue_of(L[m - 1])})" if cue_of(L[m - 1]) else "")
+        cues = CUES if any(cue_of(L[m - 1]) for m in range(a, b + 1)) else ""
+        shown = "\n".join(f"[{m}] {name(L[m - 1].get('label') or L[m - 1]['voice'])}{mark(m)}: {L[m - 1]['text']}" for m in range(a, b + 1))
+        prompt = PASSAGE_MOOD_PROMPT.format(context="".join(x["text"] for x in L[:a - 1])[-LABEL_CONTEXT:] or "(none)", passage=shown,
+                                            numbers=", ".join(str(m) for m in ns), mix=MIX_ASK if facts.get("mix") else "", sound=sound_ask(sounds))
+        try:
+            return ns, ask(prompt + cues + extra, llm.obj({"situation": {"type": "string"}, **{str(m): llm.obj({**line, **whose_field(L[m - 1], sounds)}) for m in ns}}),
+                           max_tokens=200 + 60 * len(ns))
+        except Exception as ex_:
+            log(f"director: no answer for lines {ns[0]}-{ns[-1]} ({ex_}); they keep the mood they have")
+            return ns, {}
+
+    with ThreadPoolExecutor(max(1, parallel or llm.slots())) as pool:
+        for ns, res in pool.map(passage, passages(L, nums)):
+            if res is None:
+                continue
+            for n in ns:
+                done += 1
+                a = res.get(str(n)) if isinstance(res, dict) else None
+                if not isinstance(a, dict) or a.get("mood") not in MOODS:
+                    continue
+                sheet = dict(PLAIN, why=str(res.get("situation") or ""), **{k: a[k] for k in ("mood", "mood2", "mix", "strength") if isinstance(a.get(k), str)})
+                sound = sound_of(a, L[n - 1], sounds)
+                out[str(n)] = {"sheet": dict(sheet, sound=sound), **mood_fields(sheet, facts), "sound": sound, "reason": "mood"}
+                msg = f"#{n} {name(L[n - 1]['voice'])}: {mood_words(sheet)}" + (f" · [{sound}]" if sound != "none" else "")
+                log(msg)
+                if on_progress:
+                    on_progress("direct", done / len(nums), (time.time() - t0) / done * (len(nums) - done), msg)
+    return out
+
+
+def direct_words(L, nums, on_progress=None, log=print, parallel=None, should_stop=None, story=None, sounds=None, brief="", *, ask=None, prompting=None):
+    """Mode "words" (VoxCPM2, Drama 3): for each line a short description of its delivery in the model's own form, or "" (none).
+    sounds: the markers the speech model can make (default: all of SOUND_TAGS, VoxCPM2's; Drama 3 has tags for some,
+    plugins/fishaudio.drama3/drama3_text.py POINT_TAGS): only these are offered, so the director never picks a sound that would be dropped.
+    prompting: how the model wants to be told (words_form).
+    Returns {line number (str): {sheet, words, reason}}, with `outcome` "failed" and `why` where the model gave no answer
+    that could be used (its words are then ""). The lines are decided a passage at a time (WORDS_PASSAGE
+    consecutive lines, shown with the lines around them and the story's background), so the words can follow how the
+    feeling moves from line to line; each line is told its language."""
+    ask = llm.ask if ask is None else ask
+    background, wishes = story_text(story), brief_text(brief, log)
+    asked = set(nums)
+    stopped = should_stop or (lambda: False)
+    t0 = time.time()
 
     def passage(ns, note=""):
         if stopped():
@@ -370,28 +557,30 @@ def direct_words(L, nums, on_progress=None, log=print, parallel=None, should_sto
                 return ""
             said = tidy_words(L[k - 1].get("words")) if k not in asked else ""  # line k decided anew in this request: its old words do not count
             return f", goes on with line {k}" + (f": {said}" if said else "")
-        shown = "\n".join(f"[{m}] {name(L[m - 1].get('label') or L[m - 1]['voice'])} ({lang_of(L[m - 1]['text'])}{mark(m)}): {L[m - 1]['text']}" for m in range(a, b + 1))
+        script = lambda m: f", script: {cue_of(L[m - 1])}" if cue_of(L[m - 1]) else ""  # noqa: E731
+        cues = CUES if any(cue_of(L[m - 1]) for m in range(a, b + 1)) else ""
+        shown = "\n".join(f"[{m}] {name(L[m - 1].get('label') or L[m - 1]['voice'])} ({lang_of(L[m - 1]['text'], L[m - 1].get('lang'))}{mark(m)}{script(m)}): {L[m - 1]['text']}" for m in range(a, b + 1))
         prompt = PASSAGE_WORDS_PROMPT.format(context="".join(x["text"] for x in L[:a - 1])[-LABEL_CONTEXT:] or "(none)", passage=shown, numbers=", ".join(str(m) for m in ns),
-                                             sounds=sound_menu(sounds))
+                                             sound=sound_ask(sounds), form=words_form(prompting))
         try:
-            return ns, llm.ask(prompt + (LABEL_STORY.format(story=background) if background else "") + note,
+            return ns, ask(prompt + cues + (LABEL_STORY.format(story=background) if background else "") + wishes + note,
                                llm.obj({"situation": {"type": "string"},
-                                        **{str(m): words_line(sounds, continues=goes_on(L, m) is not None) for m in ns}}), max_tokens=200 + 90 * len(ns))
+                                        **{str(m): words_line(sounds, continues=goes_on(L, m) is not None, line=L[m - 1]) for m in ns}}), max_tokens=200 + 90 * len(ns))
         except Exception as ex_:
             log(f"director: no answer for lines {ns[0]}-{ns[-1]} ({ex_}); using the usual delivery")
-            return ns, {}
+            return ns, {"error": f"the chat model gave no answer ({ex_})"}
 
     def answer(res, n):
         a = res.get(str(n)) if isinstance(res.get(str(n)), dict) else {"words": res.get(str(n))}
         return a, tidy_words(a.get("words"))
 
     with ThreadPoolExecutor(max(1, parallel or llm.slots())) as pool:
-        answers = [(ns, res) for ns, res in pool.map(passage, runs) if res is not None]
+        answers = [(ns, res) for ns, res in pool.map(passage, passages(L, nums)) if res is not None]
     # the speech model takes a description in the line's own language: lines described in another (the 27B once wrote a
     # Chinese passage's directions in English) are asked once more, told which language each needs; still wrong: none
     wrong = [n for ns, res in answers for n in ns if answer(res, n)[1] and not same_language(answer(res, n)[1], L[n - 1]["text"])]
     if wrong and not stopped():
-        note = "\n\nWrite the words of " + "; ".join(f"line {n} in {lang_of(L[n - 1]['text'])}" for n in wrong) + ": each line's words in that line's own language."
+        note = "\n\nWrite the words of " + "; ".join(f"line {n} in {lang_of(L[n - 1]['text'], L[n - 1].get('lang'))}" for n in wrong) + ": each line's words in that line's own language."
         _, again = passage(wrong, note)
         for ns, res in answers:
             for n in ns:
@@ -404,16 +593,17 @@ def direct_words(L, nums, on_progress=None, log=print, parallel=None, should_sto
         why = str(res.get("situation") or "no direction: the voice's usual delivery")
         for n in ns:
             a, words = answer(res, n)
+            failed = "" if str(n) in res else res.get("error") or "the chat model left the line out"
             if words and not same_language(words, L[n - 1]["text"]):
+                why += " (Delivery note omitted after retry because its script did not match the line.)"
                 log(f"director: line {n}'s words are not in its language ({words!r}), also when asked again; using none")
-                words = ""
+                words, failed = "", "the delivery was written in another script than the line's"
             if words and copies_dialogue(words, L[n - 1]["text"]):
                 log(f"director: line {n} copied its dialogue into the delivery, using the voice's usual delivery")
-                words = ""
-            how = {"sound": a.get("sound") if a.get("sound") in SOUND_TAGS and (sounds is None or a.get("sound") in sounds) else "none"}
-            if (L[n - 1].get("label") or L[n - 1]["voice"]) == "NARRATOR":
-                how["sound"] = "none"  # a narrator does not sigh or laugh because a character does
-            out[str(n)] = {"sheet": dict(PLAIN, why=why, words=words, **how), "words": words, **how, "reason": "words"}
+                words, failed = "", "the delivery only repeated the line"
+            how = {"sound": sound_of(a, L[n - 1], sounds)}
+            out[str(n)] = {"sheet": dict(PLAIN, why=why, words=words, **how), "words": words, **how, "reason": "words",
+                           **({"outcome": "failed", "why": failed} if failed else {})}
             done += 1
             msg = f"#{n} {name(L[n - 1]['voice'])}: {words or 'none'}" + (f" · [{how['sound']}]" if how["sound"] != "none" else "")
             log(msg)
@@ -423,7 +613,7 @@ def direct_words(L, nums, on_progress=None, log=print, parallel=None, should_sto
     # before and sent with the lines). Small chat models may give the two halves different directions.
     for n in sorted(int(x) for x in out):
         k = goes_on(L, n)  # only across a narration tag: two lines in a row ("什么？" / "唉，算了。") can be two turns of feeling
-        if k != n - 2 or n in changes:
+        if k != n - 2 or n in changes or (out.get(str(k)) or {}).get("outcome") == "failed":
             continue
         head = out[str(k)]["words"] if str(k) in out else tidy_words(L[k - 1].get("words"))
         if head and copies_dialogue(head, L[n - 1]["text"]):
@@ -431,26 +621,37 @@ def direct_words(L, nums, on_progress=None, log=print, parallel=None, should_sto
         if (str(k) in out or head) and head != out[str(n)]["words"] and (not head or same_language(head, L[n - 1]["text"])):
             log(f"director: line {n} goes on with line {k}'s speech: {head or 'none'} (was {out[str(n)]['words'] or 'none'})")
             out[str(n)]["words"] = out[str(n)]["sheet"]["words"] = head
+            if head:  # said as the part before it: that is its direction
+                out[str(n)].pop("outcome", None)
+                out[str(n)].pop("why", None)
     return out
 
 
 def direct(L, groups, bank, before=8, after=3, shortlist=10, on_progress=None, log=print, parallel=None, explain=False, should_stop=None, mode="clips",
-           story=None, sounds=None):
+           story=None, sounds=None, facts=None, brief="", *, ask=None):
     """L: all lines of the text [{voice, label, text}]; groups: lists of 1-based line numbers to direct (each list = one passage).
     parallel: LLM requests in flight at once (None: as many as the model was loaded to take, llm.slots()). explain: also ask for a one-sentence
     reason for each clip choice; the choice is generated before the reason, so leaving it out saves time without changing the choice.
     should_stop: a function asked before every LLM request; once it says yes no further request is made, and what was
     decided so far is returned (lines without a choice have no delivery_id).
-    mode: "clips" or "words" (see the module text). story: summarize()'s result for the whole text, shown with every passage.
-    sounds: in mode "words", the sound markers the speech model can make (direct_words).
+    mode: "clips", "words" or "mood" (see the module text; services/speak.facts `direct` says which a model takes). story: summarize()'s result for the whole text, shown with every passage.
+    sounds: in modes "words" and "mood", the sound markers the speech model can make (direct_words).
+    facts: what the speech model takes (services/speak.facts), for its moods: mode "mood", and in mode "clips" the lines
+    whose voice has no clip to copy, which then get mood_fields. brief: how the user wants the whole performance to feel.
     Returns {line number (str): {sheet, delivery_id, delivery_text, delivery_was, reason, shortlist}} in mode "clips" (a line
-    whose voice has no clip to copy keeps its sheet and gets no delivery_id); in mode "words" see direct_words."""
+    whose voice has no clip to copy keeps its sheet and gets no delivery_id; one without an answer, or stopped before its
+    clip was chosen, has `outcome` "failed" and `why`); for the others see direct_words, direct_moods."""
+    ask = llm.ask if ask is None else ask
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     if mode == "words":
-        return direct_words(L, [n for g in groups for n in g], on_progress, log, parallel, should_stop, story, sounds)
+        return direct_words(L, [n for g in groups for n in g], on_progress, log, parallel, should_stop, story, sounds, brief, ask=ask,
+                            prompting=(facts or {}).get("prompting"))
+    if mode == "mood":
+        return direct_moods(L, [n for g in groups for n in g], on_progress, log, parallel, should_stop, story, sounds, facts, brief, ask=ask)
+    wishes, answered = brief_text(brief, log), set()
     stopped = should_stop or (lambda: False)
-    show = lambda n: f"[{n}] {name(L[n - 1].get('label') or L[n - 1]['voice'])}：{L[n - 1]['text']}"
+    show = lambda n: f"[{n}] {name(L[n - 1].get('label') or L[n - 1]['voice'])}" + (f"（剧本提示：{cue_of(L[n - 1])}）" if cue_of(L[n - 1]) else "") + f"：{L[n - 1]['text']}"
     nums = [n for g in groups for n in g]
     out, t0 = {}, time.time()
 
@@ -483,17 +684,20 @@ def direct(L, groups, bank, before=8, after=3, shortlist=10, on_progress=None, l
                   "hold：整句末字是否拖长（如“来人啊——”、叫卖），一般 none；有 phrases 时 none。\n"
                   "why：一句理由，不超过20字，用台词的语言写。\n"
                   + (f"\n全文的背景，仅供参考：\n{story_text(story)}\n\n" if story else "")
+                  + (f"{wishes}\n\n" if wishes else "")
                   + "这位播讲人真实演播的例子（各角色语速、音调、音量两端），用来了解他的习惯：\n" + ex
                   + (f"\n【前文】\n{ctx_b}\n" if ctx_b else "") + "\n【正文】\n" + "\n".join(show(n) for n in g) + (f"\n\n【后文】\n{ctx_a}" if ctx_a else "")
                   + "\n\n只输出JSON，键为正文各句的编号。"
                   # said in Chinese above, but a prompt in Chinese still gets Chinese reasons: for English lines say it in English too
                   + ("\nThe lines are in English: write every \"why\" in English." if english(" ".join(L[n - 1]["text"] for n in g)) else ""))
         try:
-            res = llm.ask(prompt, llm.obj({str(n): SHEET for n in g}), max_tokens=260 * len(g) + 300)
+            res = ask(prompt, llm.obj({str(n): SHEET for n in g}), max_tokens=260 * len(g) + 300)
         except Exception as ex_:  # a chapter must not stop for one passage: these lines keep their voice's usual delivery
             log(f"director: no sheet for lines {g[0]}-{g[-1]} ({ex_}); using the usual delivery")
             res = {}
-        return {str(n): {"sheet": tidy(res.get(str(n)), L[n - 1]["text"])} for n in g}
+        answered.update(n for n in g if isinstance(res.get(str(n)), dict))
+        return {str(n): {"sheet": tidy(res.get(str(n)), L[n - 1]["text"]),
+                         **({} if n in answered else {"outcome": "failed", "why": "the chat model gave no answer for the line"})} for n in g}
 
     def choose(n):
         if stopped() or str(n) not in out:
@@ -517,7 +721,7 @@ def direct(L, groups, bank, before=8, after=3, shortlist=10, on_progress=None, l
         if explain:
             answer["why"] = {"type": "string"}
         try:
-            res = llm.ask(prompt, llm.obj(answer), max_tokens=300 if explain else 40)
+            res = ask(prompt, llm.obj(answer), max_tokens=300 if explain else 40)
             return n, cands[min(max(res["choice"], 1), len(cands)) - 1], res.get("why", ""), cands
         except Exception as ex_:  # the candidates are sorted by how close their measured delivery is to the sheet: take the closest
             log(f"director: no choice for line {n} ({ex_}); using the clip whose delivery is closest to the sheet")
@@ -530,7 +734,11 @@ def direct(L, groups, bank, before=8, after=3, shortlist=10, on_progress=None, l
                 on_progress("direct", (gi + 1) / len(groups), (time.time() - t0) / (gi + 1) * (len(groups) - gi - 1), f"passage {gi + 1}/{len(groups)}")
         t1 = time.time()
         for k, (n, c, why, cands) in enumerate(pool.map(choose, nums)):
-            if c is None:
+            if c is None:  # no clip to copy: the mood by name, when the model takes one (a line without an answer keeps its own)
+                if (facts or {}).get("mood") and n in answered and not stopped():
+                    out[str(n)].update(mood_fields(out[str(n)]["sheet"], facts), reason="mood")
+                elif stopped() and str(n) in out:
+                    out[str(n)].update(outcome="failed", why="stopped before its clip was chosen")
                 continue
             sheet = out[str(n)]["sheet"]
             out[str(n)].update(delivery_id=c["id"], delivery_text=c["text"], delivery_was=delivery(c), reason=why, shortlist=[r["id"] for r in cands])

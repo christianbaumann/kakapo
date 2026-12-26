@@ -105,7 +105,7 @@ def test_a_loop_must_lengthen_a_background_layer(desk, model, clip, length):
     assert not card.get("token") and stamp(desk) == before
     assert log[-1][0]["rejected"][-1]["status"] == "refused"
     with pytest.raises(ValidationError):
-        layer_tools.Loop(length_s=layer_tools.MAX_LOOP_S + 1)
+        layer_tools.Loop(length_s=layer_tools.MAX_S + 1)
 
 
 @pytest.mark.parametrize("op", [dict(op="loop_layer", length_s=12),

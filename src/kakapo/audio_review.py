@@ -11,6 +11,8 @@ import math
 import re
 from difflib import SequenceMatcher
 
+from kakapo.language import resolve
+from kakapo.reviewer import speech_profiles
 from kakapo.spoken_words import review_tokens as tokens
 
 
@@ -66,13 +68,13 @@ def differences(text, heard):
     return [{"kind": op, "expected": a[i:j], "heard": b[k:l], "index": i} for op, i, j, k, l in SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != "equal"]
 
 
-def speaker_issue(similarity, alternative=None):
+def speaker_issue(similarity, alternative=None, profile=speech_profiles.DEFAULT_SPEAKER):
     """A competing chapter voice is evidence for a listen, never grounds for recasting."""
     if similarity is None:
         return None
-    if alternative is not None and alternative >= 0.3 and alternative - similarity >= 0.05:
+    if alternative is not None and alternative >= profile.weak and alternative - similarity >= profile.separation:
         return "cast"
-    if similarity < 0.3:
+    if similarity < profile.weak:
         return "voice"
     return None
 
@@ -150,6 +152,9 @@ def review(
     observation=None,
     max_gap_s=1.2,
     pace_reference=None,
+    speaker_profile=speech_profiles.DEFAULT_SPEAKER,
+    emotion_profile=speech_profiles.DEFAULT_EMOTION,
+    recognition_profile=speech_profiles.STANDARD,
 ):
     """Review a single line. Pass previous_db only within a continuous passage by one speaker in the same style."""
     issues = []
@@ -204,21 +209,24 @@ def review(
     if words:
         coverage.append("timing")
         window = words[-1][2] - words[0][1]
-        if not any(row["code"] == "rushed" for row in issues) and len(words) >= 5 and window > 0 and len(words) / window > (7 if re.search(r"[\u3400-\u9fff]", text) else 4.5):
+        limit = recognition_profile.units_per_second.get(resolve(text, language))
+        if limit and not any(row["code"] == "rushed" for row in issues) and len(words) >= 5 and window > 0 and len(words) / window > limit:
             issue("rushed", "Try a slower reading, keeping the same emotion.", at=words[0][1])
     if similarity is not None:
         coverage.append("speaker")
         if alternative is not None:
             coverage.append("cast")
-        finding = speaker_issue(similarity, alternative)
+        finding = speaker_issue(similarity, alternative, speaker_profile)
         if finding == "cast":
             issue("cast", "Listen for a possible switch to another voice in this chapter.")
         elif finding == "voice":
             issue("voice", "Compare with a longer reference in the same style. A shout or whisper can change the score.")
+    mood = emotion_profile.target(mood)
     if scores and mood in scores:
         coverage.append("emotion")
         strongest = max(scores, key=scores.get)
-        if strongest != mood and scores[strongest] >= 0.7 and scores[mood] < 0.15 and scores[strongest] - (baseline or {}).get(strongest, 0) >= 0.2:
+        if (strongest != mood and scores[strongest] >= emotion_profile.strong and scores[mood] < emotion_profile.weak
+                and scores[strongest] - (baseline or {}).get(strongest, 0) >= emotion_profile.contrast):
             issue("delivery", f"Listen for {mood}. The emotion model leaned toward {strongest}.")
     if observation:
         coverage.append("listening_note")

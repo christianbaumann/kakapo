@@ -38,7 +38,7 @@ class LinePlayer extends EventTarget {
   set currentTime(v) { const run = this.run; this.halt(); this.off = Math.max(0, +v || 0); this.end = false; if (run) this.play().catch(() => {}); }
   get endsAt() { return this.t0 + this.duration; }  // when the file ends, or ended, on the audio clock
   wake() { const c = pjCtx(); if (c.state === "suspended") c.resume(); }  // in the click or key that asked, before anything is awaited
-  async play(when) {  // when: the audio clock's time to start at (the end of Play All's pause); at once when it has passed
+  async play(when, lead = 0) {  // when: the audio clock's time to start at (the end of Play All's pause); at once when it has passed
     const gen = ++this.gen, url = this.url; this.wake();
     if (!url) throw new DOMException("Nothing to play", "NotSupportedError");
     const buf = this.buf || await lineBuffer(url);
@@ -52,7 +52,10 @@ class LinePlayer extends EventTarget {
     if (this.pan != null) amp.gain.value *= Math.SQRT1_2;  // same total power across two channels
     src.buffer = buf; src.connect(amp);
     this.sides = pjOutput(ctx, amp, buf.numberOfChannels, this.pan);
-    const at = Math.max(ctx.currentTime + 0.02, +when || 0);
+    // Before the first voice, the backing plays on the same clock as any later pause.
+    // Count the delay after decoding, and preserve what remains across Pause.
+    if (this.off < 0) { lead = -this.off; this.off = 0; }
+    const at = Math.max(ctx.currentTime + 0.02, +when || 0) + lead;
     src.start(at, this.off); Object.assign(this, {node: src, t0: at - this.off, run: true, end: false});
     src.onended = () => {
       if (this.node !== src) return;  // stopped: pause() or another file
@@ -75,7 +78,7 @@ class LinePlayer extends EventTarget {
     fade(this.amp.gain, target?.track ? 0 : level);
     this.sides?.forEach((gain, i) => fade(gain, Math.sqrt(i ? 1 + pan : 1 - pan)));
   }
-  pause() { this.gen++; if (!this.run) return; this.off = this.currentTime; this.halt(); this.emit("pause"); }
+  pause() { this.gen++; if (!this.run) return; this.off = Math.min(this.position, this.duration); this.halt(); this.emit("pause"); }
   halt() { const n = this.node; Object.assign(this, {node: null, run: false}); clearInterval(this.tick); if (n) try { n.stop(); } catch (e) { /* not started */ } }
   emit(type) { const e = new Event(type); this.dispatchEvent(e); if (typeof this["on" + type] === "function") this["on" + type](e); }
 }
@@ -116,7 +119,7 @@ function playUrl(url, i, at, how = {}) {  // a second press on the button of wha
   p.src = url;  // decoded already when Play All asked for it during the line before (lineBuffer)
   p.gainDb = how.db || 0;
   if (at != null) p.currentTime = at;  // where it starts
-  const r = p.play(how.when); markPlaying();
+  const r = p.play(how.when, at < 0 ? -at : 0); markPlaying();
   r.catch(err => { if (err.name !== "AbortError") { toast(t("This recording could not be played: its file is missing or unreadable"), 5000); markPlaying(); } });
   return r;
 }

@@ -33,6 +33,8 @@ class ChatEngine:
     loaders: tuple[str, ...]
     match: Callable
     packages: tuple[str, ...]
+    load: Callable
+    answer: Callable
     native_tools: bool = False
     listening: bool = False
     hidden_states: bool = False
@@ -86,12 +88,37 @@ def _mlx_options(cfg, managed, inspect_managed):
     return found
 
 
+def _load_mlx(folder, loader):
+    from kakapo import llm_builtin
+
+    return llm_builtin._load_mlx(folder, loader)
+
+
+def _load_torch(folder, loader):
+    from kakapo import llm_builtin
+
+    return llm_builtin._load_torch(folder)
+
+
+def _answer_mlx(prompt, schema, max_tokens, deadline):
+    from kakapo import llm_builtin
+
+    return llm_builtin._answer_mlx(prompt, schema, max_tokens, deadline)
+
+
+def _answer_torch(prompt, schema, max_tokens, deadline):
+    from kakapo import llm_builtin
+
+    return llm_builtin._answer_torch(prompt, schema, max_tokens, deadline)
+
+
 # An engine is implemented by Studio. Hub metadata may select one of its
 # compatible loaders but cannot introduce a new engine or enable capabilities.
 ENGINES = {
-    "mlx": ChatEngine(("mlx",), "mlx", ("mlx-lm", "mlx-vlm"), _mlx_options, ("mlx_lm", "xgrammar"),
+    "mlx": ChatEngine(("mlx",), "mlx", ("mlx-lm", "mlx-vlm"), _mlx_options, ("mlx_lm", "xgrammar"), _load_mlx, _answer_mlx,
                       native_tools=True, listening=True, hidden_states=True, managed_versions=True),
-    TORCH: ChatEngine(("cuda", "cpu"), "transformers", (TORCH,), _torch_options, ("torch", "transformers", "xgrammar")),
+    TORCH: ChatEngine(("cuda", "cpu"), "transformers", (TORCH,), _torch_options, ("torch", "transformers", "xgrammar"),
+                      _load_torch, _answer_torch),
 }
 
 

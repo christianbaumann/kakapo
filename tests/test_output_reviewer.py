@@ -19,6 +19,7 @@ from kakapo.reviewer.report import Review
 from kakapo.studio import projects_api
 from kakapo.studio.recording_session import RecordingReview
 from kakapo.studio.review_session import Reviewer
+from tests.review_speech_worker import vector, worker
 from tests.test_projects_api import wav_bytes
 from tests.test_review_approach import stems
 
@@ -45,17 +46,17 @@ class Scene:
         assert project.id == self.pid and project.policy == "commercial-safe"
         assert ready == {"stub"}
         self.calls.append(op)
-        return SimpleNamespace(plugin=SimpleNamespace(using=lambda _: SimpleNamespace(id=op + "/stub")), variant=None)
+        return SimpleNamespace(plugin=SimpleNamespace(using=lambda _: worker("astar.meralion-ser" if op == "emotion/1" else op + "/stub")), variant=None)
 
     def run(self, plugin, op, items):
-        assert plugin.id == op + "/stub"
+        assert plugin.id == ("astar.meralion-ser" if op == "emotion/1" else op + "/stub")
         values = []
         for n, obj in enumerate(items):
             assert "audio" in obj
             fields = {
                 "transcribe/1": dict(segments=[dict(start=0, end=2, text=self.heard if n == 0 else "Meet me tomorrow.")]),
-                "emotion/1": dict(scores=dict(happy=0.911 if n == 0 else 0.1, sad=0.02)),
-                "embed_speaker/1": dict(vector=[1.0, 0.0] if n == 0 else [0.0, 1.0]),
+                "emotion/1": dict(scores=dict(dict.fromkeys(plugin.op(op).labels, 0.), happy=0.911 if n == 0 else 0.1, sad=0.02, neutral=0.069 if n == 0 else 0.88)),
+                "embed_speaker/1": dict(vector=vector(1, 0) if n == 0 else vector(0, 1)),
                 "score_quality/1": dict(score=3.8, flags=[]),
             }[op]
             values.append(dict(key=obj["key"], ok=True, **fields))
@@ -111,7 +112,7 @@ def test_conversion_compares_same_anchor_on_both_sides_in_one_pass(scene, before
         if op != "embed_speaker/1":
             return scene.run(plugin, op, items)
         assert len(items) == 3
-        return dict(items=[dict(key=item["key"], ok=True, vector=[s, (1 - s ** 2) ** .5])
+        return dict(items=[dict(key=item["key"], ok=True, vector=vector(s, (1 - s ** 2) ** .5))
                            for s, item in zip((after, 1., before), items, strict=True)])
 
     scene.service.executor.pool.run = run

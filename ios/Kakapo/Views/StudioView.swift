@@ -46,8 +46,11 @@ struct StudioView: View {
 
                 Section {
                     Toggle("Generate Ahead as You Listen", isOn: $studio.generateAhead)
+                    if studio.generateAhead {
+                        Stepper("Chapters ahead · \(studio.aheadCount)", value: $studio.aheadCount, in: 1...Int.max)
+                    }
                 } footer: {
-                    Text("When fewer than two chapters are ready after the one you're hearing, the studio makes the next three.")
+                    Text("Generate Ahead uses standard narration and Studio casting settings. Run plugin workflows in Studio.")
                 }
 
                 Section {

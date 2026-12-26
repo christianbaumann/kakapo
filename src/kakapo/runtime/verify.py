@@ -19,7 +19,6 @@ with the studio" for everyone (hub.Runtime.families)."""
 from __future__ import annotations
 
 import json
-import re
 import sys
 import tempfile
 import time
@@ -157,18 +156,13 @@ def faults(a, text=None, lang=None, dur=None) -> list:
     return out
 
 
-def words(text, lang) -> list:
-    """The units an error rate counts: Chinese characters, or lower-case words without punctuation."""
-    if lang == "zh":
-        return re.findall(r"[一-鿿]", text)
-    return re.findall(r"[a-z0-9']+", text.lower().replace("’", "'"))
-
-
 def error_rate(ref, hyp, lang) -> float:
-    """Word (en) or character (zh) error rate: edits to turn what was heard into the words, over the words."""
+    """The same speech units and missing-evidence protection as Studio verification."""
     from kakapo.speech_models import edit_rate
+    from kakapo.spoken_words import comparison
 
-    return round(edit_rate(words(ref, lang), words(hyp, lang)), 3)
+    a, b, _ = comparison(ref, hyp, lang)
+    return round(edit_rate(a, b), 3) if a else 1.0
 
 
 def apart(vectors, voices) -> dict:

@@ -175,16 +175,18 @@ class StudioTest(WorkspaceCase):
 
     def test_the_studio_shows_sets_and_remembers_the_voice_clips(self):
         info = self.client.get("/api/info").json()
-        self.assertEqual((info["ref_clips"], info["ref_clips_default"], info["ref_clips_max"]), (3, 3, 5))
+        self.assertEqual((info["ref_clips"], info["ref_clips_default"], info["ref_clips_max"]), (3, 3, info["facts"]["refs"]))
         self.assertEqual(self.client.post("/api/ref_clips", json={"n": 1}).json(), {"ref_clips": 1})
         self.assertEqual((self.engine.ref_clips, os.environ["KAKAPO_REF_CLIPS"]), (1, "1"))
-        for bad in (0, 6):
+        for bad in (0, info["ref_clips_max"] + 1):
             self.assertEqual(self.client.post("/api/ref_clips", json={"n": bad}).status_code, 400)
         with open(os.path.join(self.ws, "studio/custom/settings.json")) as f:
             self.assertEqual(json.load(f)["ref_clips"], 1)  # where `kakapo studio` reads it when it starts
         self.assertEqual(self.client.get("/api/info").json()["ref_clips"], 1)
         os.environ["KAKAPO_REF_CLIPS"] = "9"
-        self.assertEqual(config.ref_clips(), 5)  # kept within 1-5
+        self.assertEqual(config.ref_clips(), 9)  # preference is independent of the current plugin
+        with mock.patch.object(self.engine.speech, "facts", return_value={**info["facts"], "refs": 9}):
+            self.assertEqual(self.client.post("/api/ref_clips", json={"n": 9}).json(), {"ref_clips": 9})
 
     def test_the_studio_shows_sets_and_remembers_the_batch(self):
         info = self.client.get("/api/info").json()

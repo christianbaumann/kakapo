@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@": {
+      "shouldTranslate": false
+    },
     "%@ is being made on your Mac…": {
       "localizations": {
         "zh-Hans": {
@@ -40,6 +43,9 @@
           }
         }
       }
+    },
+    "%lld": {
+      "shouldTranslate": false
     },
     "%lld chapters": {
       "localizations": {
@@ -136,6 +142,9 @@
           }
         }
       }
+    },
+    "-%@": {
+      "shouldTranslate": false
     },
     "About %@ of audio, made one after another in the background. Lines already made are kept as they are.": {
       "localizations": {
@@ -303,6 +312,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "章节"
+          }
+        }
+      }
+    },
+    "Chapters ahead · %lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预生成章数 · %lld"
           }
         }
       }
@@ -561,6 +580,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "边听边提前生成"
+          }
+        }
+      }
+    },
+    "Generate Ahead uses standard narration and Studio casting settings. Run plugin workflows in Studio.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提前生成使用标准旁白和工作室的选角设置。请在工作室中运行插件工作流。"
           }
         }
       }
@@ -923,6 +952,16 @@
         }
       }
     },
+    "Resume this workflow in Studio to keep its settings and chapter range.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在工作室中恢复此工作流，以保留配置和章节范围。"
+          }
+        }
+      }
+    },
     "Set Up": {
       "localizations": {
         "zh-Hans": {
@@ -1133,16 +1172,6 @@
         }
       }
     },
-    "When fewer than two chapters are ready after the one you're hearing, the studio makes the next three.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当正在听的这一章之后就绪的章节少于两章时，工作室会生成接下来的三章。"
-          }
-        }
-      }
-    },
     "about %@ left": {
       "localizations": {
         "zh-Hans": {
@@ -1163,6 +1192,9 @@
         }
       }
     },
+    "http://your-mac.local:8770": {
+      "shouldTranslate": false
+    },
     "~%lld min": {
       "localizations": {
         "zh-Hans": {
@@ -1172,18 +1204,6 @@
           }
         }
       }
-    },
-    "%lld": {
-      "shouldTranslate": false
-    },
-    "http://your-mac.local:8770": {
-      "shouldTranslate": false
-    },
-    "-%@": {
-      "shouldTranslate": false
-    },
-    "%@": {
-      "shouldTranslate": false
     }
   },
   "version": "1.0"

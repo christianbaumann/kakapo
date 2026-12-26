@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from kakapo.runtime import protocol
 from kakapo.studio import chapter_review, listening, server
 from tests.helpers import WorkspaceCase, clip, speech_engine
+from tests.review_speech_worker import vector, worker
 
 
 def audio(path, value=0.1):
@@ -36,11 +37,11 @@ def fixture(folder):
         if op == "transcribe/1":
             return dict(items=[dict(ok=True, segments=[dict(text="Hello." if n != "two" else "I am in the studio.")]) for n in names])
         if op == "embed_speaker/1":
-            return dict(items=[dict(ok=True, vector=[0, 1] if n in {"guest", "two", "three"} else [1, 0]) for n in names])
+            return dict(items=[dict(ok=True, vector=vector(0, 1) if n in {"guest", "two", "three"} else vector(1, 0)) for n in names])
         raise AssertionError(op)
 
     installed = []
-    plugin = SimpleNamespace(id="local")
+    plugin = worker("local")
     engine = SimpleNamespace(root=folder, bank=bank)
     project = object()
 
@@ -105,7 +106,7 @@ def test_invalid_cast_vector_is_incomplete_and_not_cached(tmp_path):
     def zero_once(plugin, op, items):
         reply = run(plugin, op, items)
         if op == "embed_speaker/1" and len(items) == 3:
-            reply["items"][-1]["vector"] = [0, 0]
+            reply["items"][-1]["vector"] = vector(0, 0)
         return reply
 
     ex.pool.run = zero_once
@@ -149,7 +150,7 @@ def test_one_good_alternate_cannot_clear_the_other_missing_comparison(tmp_path):
     def incomplete(plugin, op, items):
         reply = run(plugin, op, items)
         if op == "embed_speaker/1":
-            reply["items"][-1]["vector"] = [0, 0]
+            reply["items"][-1]["vector"] = vector(0, 0)
         return reply
 
     ex.pool.run = incomplete

@@ -262,12 +262,13 @@ class AppSourceTest(unittest.TestCase):
         page = read_page()
         body = page[page.index("async function playAll()"):page.index("async function exportMp3()")]
         self.assertIn("if (made[i + 1] && made[i + 1].url) lineBuffer(made[i + 1].url);  // the next line is decoded while this one plays", body)
-        self.assertIn("due = p.endsAt + (nx.voice === lines()[i].voice ? INFO.gap_same : INFO.gap_change);", body)
+        self.assertIn("due = p.endsAt + linePause(layout, i + 1);", body)
+        self.assertIn("const cue = cursor ?? (i === 0 ? -linePause(layout, i) : undefined);", body)
         self.assertLess(body.index("await wait(Math.max(0, (due - pjCtx().currentTime) * 1000 - 150));"), body.index("} finally {"))
         self.assertLess(body.index('select(i, false, "playhead"); followRow(i);'), body.index("await playUrl(r.url, i, i === from ? cue : undefined, {when: due, db, pan});"))
         self.assertNotIn("performance.now()", body)
         player = page[page.index("class LinePlayer extends EventTarget {"):page.index("const PLAYER = new LinePlayer();")]
-        self.assertIn("const at = Math.max(ctx.currentTime + 0.02, +when || 0);", player)
+        self.assertIn("const at = Math.max(ctx.currentTime + 0.02, +when || 0) + lead;", player)
         self.assertIn("get endsAt() { return this.t0 + this.duration; }", player)
         self.assertIn("if (u) lineBuffer(u);", player, "a file is decoded as soon as it is the player's")
 

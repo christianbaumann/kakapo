@@ -21,6 +21,22 @@ def sound(role="ambience", source="generate", **timing):
         **timing))
 
 
+def test_continuous_ambience_and_explicit_level_survive_render(desk, sfx, local):
+    source = desk.store.artifacts.put_bytes(wav_bytes(34, sr=16000, freq=500), "wav")
+    _, clip = desk.store.attach_media(desk.p.id, "Long clip.wav", source)
+    local[0].append(sound(dur_s=33, loop=False, gain_db=-18., fade_out_s=.7))
+    card = ask(desk, "33 seconds of continuous rustling", clip=clip.id, direct=True)
+    assert "without looping" in str(card["details"])
+    assert "-18 dB" in str(card["details"])
+    draft = act(desk, card)
+    act(desk, draft)
+    result = desk.store.load(desk.p.id)
+    made, = [c for c in result.clips.values() if c.id not in desk.p.clips and c.id != clip.id]
+    assert made.gain_db == -18. and made.trim["fade_out_s"] == .7
+    assert desk.store.artifacts.record(made.take)["op"] == "sfx/1"
+    assert desk.store.take_dur(made.take) == pytest.approx(33.)
+
+
 def test_reusable_source_must_fit_even_after_looping(desk, sfx, local):
     source = desk.store.artifacts.put_bytes(wav_bytes(34, sr=16000, freq=500), "wav")
     _, clip = desk.store.attach_media(desk.p.id, "Long clip.wav", source)

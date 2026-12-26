@@ -36,6 +36,16 @@ DIRECT = (
     "suggest a different emotion. Consider the emotional tone only, not the choice of words, volume or "
     "pace. A = matches, B = conflicts, C = unclear or no specific emotion. Reply with one letter.\n"
 )
+# These response labels are calibrated for the multiple-choice questions above.
+# Keep the answer order beside the corresponding prompts, never in the generic reviewer.
+DELIVERY = (("joyful", "喜悦"), ("sad", "悲伤"), ("angry", "愤怒"), ("neutral", "平静"))
+BACKGROUND = (("neither half", "未听到"), ("first half", "前半段"), ("second half", "后半段"), ("both halves", "前后两段"))
+QUESTIONS = {
+    "delivery": (QUESTION, tuple(dict(DELIVERY))),
+    "words": (MATCH, ("consistent", "possible_difference")),
+    "fit": (DIRECT, ("consistent", "possible_conflict", "unclear")),
+    "background": (BED, tuple(dict(BACKGROUND))),
+}
 BOS, AUDIO, EOS = 151669, 151654, 151670
 MAX_SEC = 30
 

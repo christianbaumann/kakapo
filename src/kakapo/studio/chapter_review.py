@@ -135,7 +135,7 @@ def line_event(event):
         complete=not partial,
         heard=r.get("heard"),
         confirmation=r.get("confirmation"),
-        differences=(r.get("differences") or [])[:4],
+        differences=r.get("differences") or [],
         pace=r.get("review", {}).get("evidence", {}).get("pace"),
         issues=[dict(code=x["code"], at_s=x.get("at_s")) for x in r["issues"]],
         closer_voice=r["closer_voice"],

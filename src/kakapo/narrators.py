@@ -107,8 +107,8 @@ def computer(room) -> str:
         return _say(f"{room['name']}: {total} GB of graphics memory, about {use} GB for models.",
                     f"{room['name']}：显存 {total} GB，模型约可用 {use} GB。")
     if room["where"] == "cpu":
-        return _say(f"No NVIDIA GPU was found. Models run on the processor, which is slower, with about {use} of {total} GB of memory.",
-                    f"未找到 NVIDIA 显卡。模型将在处理器上运行，速度较慢，内存 {total} GB，约可用 {use} GB。")
+        return _say(f"Models run on the processor, which is slower, with about {use} of {total} GB of memory.",
+                    f"模型将在处理器上运行，速度较慢，内存 {total} GB，约可用 {use} GB。")
     return _say(f"This Mac has {total} GB of memory, about {use} GB for models.", f"这台 Mac 有 {total} GB 内存，模型约可用 {use} GB。")
 
 
@@ -146,6 +146,10 @@ def _uses(row) -> str:
 
 def listing(rows, room, current=None) -> str:
     lines = [computer(room), ""]
+    local = [row for row in rows if row["way"] != SERVER]
+    if local and all(row["fit"] in ("tight", "too_large") for row in local):
+        lines.append(_say("All listed local narrators exceed the estimated memory budget. Try a smaller model.",
+                          "列出的本地旁白模型均超出预计内存预算，请尝试更小的模型。"))
     for n, r in enumerate(rows, 1):
         mark = _say("  (in use)", "（使用中）") if current and r["speech"] == current["speech"] else ""
         lines += [f"  {n}. {r['name']}{mark}", _wrap(way(r)), _wrap(needs(r)),

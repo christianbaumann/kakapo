@@ -42,6 +42,32 @@ def made_again(case, i):
 
 @unittest.skipUnless(HAVE_FFMPEG, "needs ffmpeg")
 class LayoutTest(BuiltBook):
+    def test_preview_refresh_replaces_the_lead_in_with_missing_takes(self):
+        from types import SimpleNamespace
+
+        from kakapo.studio import chapter_strip
+        from kakapo.studio.conversation import score_edit
+
+        chapter_strip.chapter_layout(self.ws, BID, 1, PACE, self.store)
+        project = chapter_strip.find_companion(self.store, BID, 1)
+        clips = book_project.narration_clips(project)
+        opening = clips[0].id
+        project.extra["production_gaps"] = {opening: 1.5}
+        self.store.save(project)
+        _, _, _, lines = chapter_strip.chapter_lines(self.ws, BID, 1)
+        lay = chapter_strip.layout(self.ws, lines, PACE)
+        self.assertTrue(lay["estimated"])
+        self.assertEqual(lay["lines"][0]["start_s"], 1.5)
+        view = score_edit.listening_view(project, lay)
+        ch = SimpleNamespace(n=1, project=project, lines=lines, clips=clips)
+        bound = SimpleNamespace(root=self.ws, store=self.store, bid=BID, book={}, engine=SimpleNamespace(pace=PACE))
+        for gap in [2., 2., 0.]:
+            view.extra["production_gaps"] = {opening: gap} if gap else {}
+            _, clock = score_edit._preview_clock(bound, ch, view)
+            self.assertEqual(clock[opening][0], gap)
+        self.assertEqual(self.store.load(project.id).extra["production_gaps"], {opening: 1.5})
+        self.assertEqual(lines[0]["production_gap_s"], 1.5)
+
     def test_a_missing_line_is_estimated_and_the_rest_sit_where_the_export_puts_them(self):
         from kakapo import books
         from kakapo.studio import chapter_strip
@@ -706,6 +732,14 @@ class RoutesTest(BuiltBook):
         self.assertEqual(r.json()["detail"], book_project.NARRATION_LOCKED, "the page shows the sentence")
         self.assertEqual(self.client.post(f"/api/books/{BID}/chapters/9/open").status_code, 404)
 
+    def test_chapter_mp3_profiles_and_measurement(self):
+        url = f"/api/books/{BID}/chapters/1/export"
+        fill_line_3(self)
+        self.assertEqual(self.client.post(url, json={"profile": "bad"}).status_code, 422)
+        data = self.client.post(url, json={"profile": "high"}).json()["audio"]
+        self.assertEqual((data["bitrate_kbps"], data["narration_target_lufs"]), (256, -20))
+        self.assertIsInstance(data["measured_lufs"], float)
+
     def test_export_without_extra_clips_is_the_narration_alone(self):
         r = self.client.post(f"/api/books/{BID}/chapters/1/export")
         self.assertEqual((r.status_code, r.json()["detail"]), (409, "1 lines have no audio yet (first: line 3)"))
@@ -729,6 +763,33 @@ class RoutesTest(BuiltBook):
         self.assertEqual(alone, again)
         self.assertEqual(read_json(self, f"studio/books/{BID}/export/.1.json"), note)
         self.assertEqual(self.client.post(f"/api/books/{BID}/chapters/1/timeline/export").status_code, 404, "there is one export route")
+
+    def test_lead_in_survives_export_and_reopening_without_accumulating(self):
+        from kakapo.studio import book_bridge, chapter_strip
+
+        fill_line_3(self)
+        unedited, _ = self.plain_export()
+        project = chapter_strip.find_companion(self.store, BID, 1)
+        first, second, *_ = book_project.narration_clips(project)
+        project.extra["production_gaps"] = {first.id: 1.25, second.id: .75}
+        self.store.save(project)
+        for _ in range(2):
+            lay = chapter_strip.chapter_layout(self.ws, BID, 1, self.engine.pace, self.store)
+            self.assertEqual([x["start_s"] for x in lay["lines"][:2]], [1.25, 3.])
+            times = self.store.times(self.store.load(project.id))
+            self.assertEqual((times[first.id][0], times[second.id][0]), (1.25, 3.))
+        _, path = self.plain_export()
+        audio = decode(path)
+        self.assertLess(np.abs(audio[:44100]).max(), .001)
+        self.assertGreater(np.abs(audio[round(1.3 * 44100):2 * 44100]).max(), .01)
+        note = read_json(self, f"studio/books/{BID}/export/.1.json")
+        self.assertEqual([x["start"] for x in note["lines"][:2]], [1.25, 3.])
+        copied = book_bridge.chapter_to_project(self.ws, BID, 1, self.store, self.artifacts)
+        self.assertEqual(min(t[0] for t in self.store.times(self.store.load(copied)).values()), 1.25)
+        cleared = self.store.load(project.id)
+        cleared.extra.pop("production_gaps")
+        self.store.save(cleared)
+        self.assertEqual(self.plain_export()[0], unedited)
 
     def test_export_status_follows_audible_edits_and_undo_without_opening_audio(self):
         from unittest.mock import patch

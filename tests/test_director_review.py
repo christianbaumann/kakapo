@@ -10,6 +10,7 @@ import soundfile as sf
 from kakapo import audio_review as ar
 from kakapo import book_memory, director, feedback
 from kakapo.studio.listening import inspect_line, match
+from tests.review_speech_worker import vector, worker
 
 
 def audio(path, samples):
@@ -135,7 +136,7 @@ def test_review_catches_a_second_reference_only_when_used_by_this_actor(tmp_path
     words = "I hope the lake is still frozen."
     engine = SimpleNamespace(root=tmp_path, bank={"host": [dict(id="a", text="Welcome"), dict(id="b", text=words)]}, narrator=lambda: "host")
     line = dict(voice="NARRATOR", text="You were right.", res=dict(path="line.wav", ref_id="a"))
-    plugin = SimpleNamespace(id="local")
+    plugin = worker("local")
     choice = SimpleNamespace(plugin=SimpleNamespace(using=lambda _: plugin), variant="test")
     pool = SimpleNamespace(run=lambda *_: {"items": [dict(ok=True, segments=[dict(text=words)])]})
     executor = SimpleNamespace(refresh=lambda: None, ready=lambda: set(), local_choice=lambda op, *_: choice if op == "transcribe/1" else None, pool=pool)
@@ -156,14 +157,14 @@ def test_review_compares_active_chapter_voices_without_switching_the_take(tmp_pa
     line = dict(voice="host", text="Welcome.", res=dict(path="line.wav", ref_id="host"))
     guest = dict(voice="guest", res=dict(ref_id="guest"))
     chapter = [guest, line, dict(voice="unrelated"), guest]
-    plugin = SimpleNamespace(id="local")
+    plugin = worker("local")
     choice = SimpleNamespace(plugin=SimpleNamespace(using=lambda _: plugin), variant="test")
     calls = []
 
     def compare(_, op, items):
         assert op == "embed_speaker/1"
         calls.append([x["audio"] for x in items])
-        return {"items": [dict(ok=True, vector=v) for v in [[1, 0], [0.6, 0.8], [1, 0]]]}
+        return {"items": [dict(ok=True, vector=vector(*v)) for v in [[1, 0], [0.6, 0.8], [1, 0]]]}
 
     executor = SimpleNamespace(refresh=lambda: None, ready=lambda: set(), local_choice=lambda op, *_: choice if op == "embed_speaker/1" else None, pool=SimpleNamespace(run=compare))
     review = inspect_line(executor, engine, line, None, chapter=chapter)
@@ -177,7 +178,7 @@ def test_review_compares_active_chapter_voices_without_switching_the_take(tmp_pa
     assert ar.speaker_issue(None, 0.82) is None
 
     def broken(_, op, items):
-        return {"items": [dict(ok=len(items) == 2, vector=[0, 1]) for _ in items]}
+        return {"items": [dict(ok=len(items) == 2, vector=vector(0, 1)) for _ in items]}
 
     executor.pool.run = broken
     partial = inspect_line(executor, engine, line, None, chapter=chapter)

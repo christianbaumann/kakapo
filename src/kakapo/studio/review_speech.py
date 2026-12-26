@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -69,11 +68,11 @@ class Specialists:
                 rows.append(transcription(value, take.seconds))
             except OverflowError:
                 self.review.missing["transcribe/1"] = "shorter_clip_needed"
-                return []
+                return [], None
             except (ValueError, KeyError, TypeError):
                 self.review.missing["transcribe/1"] = "incomplete"
-                return []
-        return rows
+                return [], None
+        return rows, values[0].get("lang") if values else None
 
     def quality(self, audio, source):
         # Scores have a plugin-specific scale. A before/after pair is measured by one local model in the same call.
@@ -107,7 +106,7 @@ class Specialists:
         if intent.mood:
             pair = [audio, reference] if reference else [audio]
             estimates = self.run("emotion/1", pair)
-            if estimates and intent.mood in (estimates[0].get("scores") or {}):
+            if estimates and self.session.profiles["emotion_profile"].target(intent.mood) in (estimates[0].get("scores") or {}):
                 info.update(mood=intent.mood, scores=estimates[0]["scores"],
                             baseline=estimates[1].get("scores") if reference else None)
             else:
@@ -131,7 +130,7 @@ class Specialists:
                 elif len(samples) == len(pair) == 3:
                     original = match(pair[2].get("vector"), pair[1].get("vector"))
                     if original is not None:
-                        speech.conversion(self.review, original, info["similarity"])
+                        speech.conversion(self.review, original, info["similarity"], self.session.profiles["speaker_profile"])
             if len(samples) == 3:
                 self.review.require("voice_change", "incomplete")
 
@@ -157,13 +156,9 @@ class Specialists:
             elif pair.aligned:
                 default = saved[0]
         text = intent.expected_text or default
-        language = intent.language
-        if not language:
-            hint = audio.language or (pair.language if pair else None)
-            if hint and re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]+)*", hint):
-                language = hint.split("-")[0].lower()
-        if language is None and text:
-            language = "zh" if re.search(r"[\u3400-\u9fff]", text) else "en"
+        from kakapo.language import resolve
+
+        language = resolve(text, intent.language, audio.language, pair.language if pair else None)
         readings = None
         if preserve and not source:
             review.require("preservation", "source_needed")
@@ -175,9 +170,10 @@ class Specialists:
                 elif text and len(audio_review.tokens(text)) > 3000:
                     review.require("transcript", "shorter_clip_needed")
                 else:
-                    rows = self.recognize([audio, source] if preserve and source else [audio], language)
+                    rows, detected = self.recognize([audio, source] if preserve and source else [audio], language)
                     if rows:
                         heard, words = rows[0]
+                        language = resolve(text, detected, language)
                         info.update(language=language, heard=heard, words=words)
                         if pair:
                             readings = rows
@@ -201,6 +197,8 @@ class Specialists:
         if "transcript" in checks and "heard" not in info:
             review.require("transcript", "recognition_unavailable")
         # Natural gaps in music, long recordings and final mixes are not performance faults.
+        if self.session:
+            info.update(self.session.profiles)
         result = audio_review.review(signal, text or "", max_gap_s=1.2 if "performance" in checks else math.inf, **info)
         if (self.session and readings and pair.aligned and language and max(audio.seconds, pair.seconds) <= 30
                 and cleanup.disputed_word(readings)):
@@ -211,11 +209,11 @@ class Specialists:
             cleanup.corroborate(review, readings, second)
         elif self.session and "performance" in checks and info.get("heard") and text:
             wording.triage(result, text, info["heard"], language,
-                           lambda: self.session.confirmation(audio.path, audio.seconds, review.models.get("transcribe/1")))
+                           lambda: self.session.confirmation(audio.path, audio.seconds, review.models.get("transcribe/1"), language=language))
         if "artifacts" in checks and audio.take:
             recording = request.workflow in {"recording", "cleanup", "transcript_edit", "podcast"}
             speech.acoustic_checks(audio.path, signal, result, review.models, whisper=intent.whisper, recording=recording)
-        report = dict(result, signal=signal, heard=info.get("heard"), similarity=info.get("similarity"), scores=info.get("scores"))
+        report = dict(result, signal=signal, heard=info.get("heard"), language=language, similarity=info.get("similarity"), scores=info.get("scores"))
         speech.add_speech(review, report, generated=audio.generated)
         if readings:
             cleanup.compare(review, pair, readings, saved, text)

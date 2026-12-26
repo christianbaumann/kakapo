@@ -52,7 +52,7 @@ struct BookView: View {
                             .confirmationDialog(c.name, isPresented: Binding(get: { asking == c.n }, set: { if !$0 { asking = nil } }),
                                                 titleVisibility: .visible) {
                                 Button("Generate This Chapter") { generate(book, [c.n]) }
-                                Button("Generate 5 Chapters From Here") { generate(book, book.unmade(after: c.n - 1, count: 5)) }
+                                Button("Generate 5 Chapters From Here") { generate(book, book.unmade(from: c.n, count: 5)) }
                                 Button("Cancel", role: .cancel) {}
                             } message: {
                                 Text("This chapter is not made yet. The studio on your Mac makes it in the background; lines already made are kept as they are.")
@@ -195,7 +195,7 @@ struct BookView: View {
         if !c.isMade || c.progress.failed > 0 {
             Button("Generate This Chapter", systemImage: "waveform") { generate(book, [c.n]) }
         }
-        Button("Generate 5 Chapters From Here", systemImage: "waveform.badge.plus") { generate(book, book.unmade(after: c.n - 1, count: 5)) }
+        Button("Generate 5 Chapters From Here", systemImage: "waveform.badge.plus") { generate(book, book.unmade(from: c.n, count: 5)) }
     }
 
     private func tap(_ book: Book, _ c: Chapter) {

@@ -6,7 +6,7 @@ chapter_to_project(workspace, book_id, chapter, store, artifacts) copies a book'
 of kind `audiobook` at the chapter's sample rate (its first line's, as the chapter export joins at), with one `dialogue`
 track of layout `flow`: one `speech` clip per line that has audio, in order. A clip's take is the line's audio put into
 the artifact store as a copy (origin `legacy`); its gain is the level gain the chapter export gives the line
-(joining.level_gains) and the gap before it is the pause the export puts there (joining.line_gaps, in whole samples as
+(joining.level_gains) and the gap before it is the pause the export puts there (joining.chapter_pauses, in whole samples as
 joining.write_concat_list writes it), so the track's mixdown is the export's joining. Lines without audio are skipped
 and counted. The book's own files are only read; opening the same chapter again makes another project."""
 from __future__ import annotations
@@ -86,13 +86,12 @@ def lines_to_project(workspace, lines, store: ProjectStore, artifacts: ArtifactS
     if not said:
         raise BridgeError("This chapter has no lines with audio yet; generate some lines first.", 409)
     files = [str(p) for _, _, _, p in said]
-    voices = [line.get("voice") or "" for _, line, _, _ in said]
     try:
         sr = int(sf.info(files[0]).samplerate)
     except RuntimeError:
         raise BridgeError("The audio of the chapter's first line cannot be read.", 409) from None
-    gaps = joining.line_gaps(voices, pace)  # the export's pauses, in the whole samples write_concat_list writes
-    gaps = [int(sr * g) / sr for g in gaps]
+    pauses = joining.chapter_pauses([line for _, line, _, _ in said], pace)  # the export's pauses, in the whole samples write_concat_list writes
+    pauses = [int(sr * g) / sr for g in pauses]
     gains = joining.level_gains(files, [_asked(line) for _, line, _, _ in said])
 
     clips = []
@@ -105,7 +104,7 @@ def lines_to_project(workspace, lines, store: ProjectStore, artifacts: ArtifactS
                    "speaker": line.get("label") or line.get("voice") or "", "voice": {"name": line.get("voice") or "", "refs": []},
                    "direction": _direction(line), "source": {**source, "line": i, "key": line.get("key")}}
         clips.append(NarrationClip(name=f"{i}. {text[:40]}", take=key, payload=payload,
-                                   gap_s=gaps[j - 1] if j else 0.0, gain_db=gains[j]))
+                                   gap_s=pauses[j], gain_db=gains[j]))
     p = store.create_narration(name, track or name, sr, clips)
     return Opened(p.id, len(said), skipped)
 

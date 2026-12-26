@@ -8,6 +8,7 @@ from kakapo import audio_review
 from kakapo.reviewer import content, wording
 from kakapo.studio import listening
 from kakapo.studio.chapter_review import inspect_chapter, line_event
+from tests.review_speech_worker import vector, worker
 from tests.test_director_review import audio
 
 
@@ -88,12 +89,12 @@ def language_trial(tmp_path, text, heard, other=None, label="NARRATOR"):
         picked = primary if primary in ready else secondary
         if picked == secondary:
             assert ready == {secondary} and op == "transcribe/1" and needs == ["lang:zh"]
-        return SimpleNamespace(plugin=SimpleNamespace(using=lambda _: SimpleNamespace(id=picked)), variant=None)
+        return SimpleNamespace(plugin=SimpleNamespace(using=lambda _: worker(picked)), variant=None)
 
     def run(plugin, op, items):
         calls.append((plugin.id, op))
         if op == "embed_speaker/1":
-            return dict(items=[dict(ok=True, vector=[1,0]) for _ in items])
+            return dict(items=[dict(ok=True, vector=vector(1, 0)) for _ in items])
         if plugin.id == primary:
             return dict(items=[dict(ok=True, segments=[dict(text=heard)])])
         assert items[0]["times"] is False

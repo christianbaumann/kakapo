@@ -9,11 +9,7 @@ defineProps<{ v: Recording | null }>()
 </script>
 <template>
   <div v-if="!v" class="ed-off">
-    {{
-      tr(
-        'The editing model, dots.tts.edit, is not installed on this computer. It runs in its own Python environment (KAKAPO_DOTS_PYTHON, default work/venv-dots).',
-      )
-    }}
+    {{ tr('Set up a local speech editing model in Models.') }}
     <button class="btn" @click="edit.setup">{{ tr('Models…') }}</button>
   </div>
   <template v-else>
@@ -119,7 +115,7 @@ defineProps<{ v: Recording | null }>()
           {{ tr('Clear All') }}
         </button>
         <span
-          v-if="!v.clip"
+          v-if="!v.clip && v.info.controls?.includes('instructions')"
           class="segctl"
           role="group"
           :aria-label="tr('Edits as marks or as the model\'s code')"
@@ -198,7 +194,7 @@ defineProps<{ v: Recording | null }>()
             </button></span
           >
         </div>
-        <div v-if="!v.clip" class="ed-clean k-enhance">
+        <div v-if="!v.clip && v.info.controls?.includes('enhance')" class="ed-clean k-enhance">
           <label for="edenh"
             >{{ tr('Clean up the sound')
             }}<span class="hint">{{
@@ -226,11 +222,12 @@ defineProps<{ v: Recording | null }>()
           <Icon name="play" />
         </button>
         <span class="t"
-          ><b>{{ tr('Preview') }}</b> · {{ tr('{n} steps', { n: v.preview.steps }) }},
+          ><b>{{ tr('Preview') }}</b> ·
+          <template v-if="v.sampler">{{ tr('{n} steps', { n: v.preview.steps }) }}, </template>
           {{ v.preview.length }} · {{ tr('Apply keeps it as it is') }}</span
         >
         <button
-          v-if="v.opts.num_steps > v.preview.steps"
+          v-if="v.sampler && v.opts.num_steps > v.preview.steps"
           class="linkbtn"
           @click="edit.remake"
           :disabled="v.busy"
@@ -242,9 +239,9 @@ defineProps<{ v: Recording | null }>()
         </button>
       </div>
     </div>
-    <Settings v-if="!v.clip" :v="v" />
+    <Settings v-if="!v.clip && v.sampler" :v="v" />
     <details
-      v-if="v.prev && v.mode !== 'code'"
+      v-if="v.info.controls?.includes('instructions') && v.prev && v.mode !== 'code'"
       class="ed-more"
       :open="v.showIns"
       @toggle="edit.expand('showIns', $event)"

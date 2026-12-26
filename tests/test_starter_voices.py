@@ -113,6 +113,7 @@ class MakeTest(WorkspaceCase):
         self.engine = speech_engine(self)
         self.plugin = mock.Mock(id=VOX)
         self.plugin.name = "VoxCPM2"
+        self.plugin.manifest.op.return_value.vocabulary = rg.load(backend="mlx", installed=False).get(VOX).manifest.op("design_voice/1").vocabulary
         self.said = []
 
     def make(self, run, lang="en"):
@@ -164,6 +165,11 @@ class MakeTest(WorkspaceCase):
         self.assertEqual([(v["name"], v["seed"], v["flag"]) for v in r["voices"]],
                          [("Narrator", starter.SEED + 7919, None), ("Emma", starter.SEED + 7919, None), ("James", starter.SEED, None)])
         self.assertEqual(len(run.items), 5)
+
+    def test_a_model_without_limits_of_its_own_is_not_held_to_a_pitch(self):
+        self.plugin.manifest.op.return_value.vocabulary = {}
+        r = self.make(Designer(lambda item, n: 230.0))
+        self.assertEqual([(v["seed"], v["flag"]) for v in r["voices"]], [(starter.SEED, None)] * 3)
 
     def test_after_the_tries_the_last_take_is_kept_and_flagged(self):
         r = self.make(Designer(lambda item, n: 230.0))  # every take sounds like a woman

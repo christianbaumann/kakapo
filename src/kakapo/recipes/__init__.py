@@ -36,6 +36,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from kakapo.language import TAG
 from kakapo.runtime import registry as rg
 
 FOLDER = Path(__file__).resolve().parent
@@ -44,7 +45,7 @@ NEEDS = ("clip", "none")
 PARAM_TYPES = ("text", "longtext", "lang", "number", "voice", "choice")
 PREFILLS = ("words",)  # what a text parameter may start with: "words", what the selected clip says (its "value" in for_project)
 CLIP_KINDS = ("audio", "speech", "music", "effect")
-LANG_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
+LANG_RE = re.compile(rf"^{TAG}$")
 PLUGIN_FOLDER = "recipes"       # a plugin's own intents: <plugin folder>/recipes/*.toml
 PLUGIN_MAX = 12                 # intents one plugin may bring
 TITLE_MAX, ABOUT_MAX = 60, 300  # characters of a plugin's title and about, in each language (they are shown in menus)

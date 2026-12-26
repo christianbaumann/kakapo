@@ -77,12 +77,16 @@ export const rowFlags = computed(() => {
   )
 })
 export const recordings = shallowRef(new Map<string, { title: string; issues: ClipIssue[] }>())
-const maxReports = 20
+export const maxReports = 20
+export const olderResults = shallowRef(false)
 function replace<T>(map: Map<string, T>, id: string, value: T) {
   const copy = new Map(map)
   copy.delete(id)
   copy.set(id, value)
-  if (copy.size > maxReports) copy.delete(copy.keys().next().value!)
+  if (copy.size > maxReports) {
+    olderResults.value = true
+    copy.delete(copy.keys().next().value!)
+  }
   return copy
 }
 export function recordProject(id: string, title: string, issues: ClipIssue[]) {
@@ -244,7 +248,7 @@ export function reviewed(url: string, index: number, key: string | null, path: s
       issues: result.issues,
       heard: result.heard,
       confirmation: result.confirmation,
-      differences: result.differences?.slice(0, 4),
+      differences: result.differences,
       pace: result.review?.evidence?.pace,
       closer_voice: result.closer_voice,
       missing,

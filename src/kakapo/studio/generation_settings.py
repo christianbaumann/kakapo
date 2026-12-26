@@ -13,7 +13,6 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 
-from kakapo import config
 from kakapo.settings import WorkspaceSettings
 from kakapo.tts import degree
 
@@ -52,7 +51,12 @@ class Controls:
     default_batch: int | None
 
     def effective(self, live):
-        return {k: _batch(v, self.batches, self.default_batch) if k == "batch" else v for k, v in live.items()}
+        values = dict(live)
+        if "batch" in values:
+            values["batch"] = _batch(values["batch"], self.batches, self.default_batch)
+        if values.get("ref_clips") is not None:
+            values["ref_clips"] = min(self.refs, values["ref_clips"])
+        return values
 
 
 @lru_cache(maxsize=32)
@@ -79,16 +83,15 @@ def fields(spec, base=_Preferences):
 def controls(engine, *, visible=True):
     """Offer only the controls that the current speech plugin shows in Models.
 
-    Existing single-setting endpoints also accept stored defaults for options
-    that a different model can use (e.g. references on a single-clip model).
+    A preference remains stored when switching to a model with a lower clip limit.
     """
     facts = engine.speech.facts()
     batch = facts.get("batch") or {}
-    refs = min(config.REF_CLIPS_MAX, facts.get("refs") or 1)
+    refs = facts.get("refs") or 1
     keys = {"direction": True, "idle_unload_s": True, "ref_clips": refs > 1, "batch": bool(batch)}
     shown = tuple(k for k in keys if keys[k] and (hasattr(engine, "batch") if k == "batch" else getattr(engine, k, None) is not None))
     return Controls(getattr(engine, "version", ""), shown if visible else tuple(keys),
-                    refs if visible else config.REF_CLIPS_MAX, tuple(batch.get("choices") or ()), batch.get("default"))
+                    refs, tuple(batch.get("choices") or ()), batch.get("default"))
 
 
 def values(engine):

@@ -40,4 +40,5 @@ size_mb = 168.01
 [[op]]
 contract = "separate/1"
 batch = 1
+stem_roles = { vocals = "dialogue" }
 stems = ["drums", "bass", "other", "vocals"]

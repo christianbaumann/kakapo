@@ -27,7 +27,7 @@ from kakapo.storage import read_json, write_json
 from kakapo.studio.books_api import require_book
 from kakapo.studio.narration import TakeChanged
 from kakapo.studio.voice_audition import AuditionReq, audition, supports_audition
-from kakapo.studio.voice_jobs import VoiceJobs, breeze_ready, why_failed
+from kakapo.studio.voice_jobs import VoiceJobs, breeze_ready, design_plugin, why_failed
 from kakapo.tts import banks
 
 GENDERS = {"male": "男", "female": "女"}  # the form's values -> a voice card's
@@ -90,7 +90,7 @@ class ClipReq(BaseModel):
 
 
 class DesignReq(BaseModel):
-    description: str  # the voice, in words (Breeze TTS 2's instruction)
+    description: str  # the voice, in words (the design worker's instruction)
     book: str | None = None  # the book and character the voice is for: it becomes the character's voice in the book
     character: str | None = None
     name: str | None = None  # default: the character's name
@@ -149,6 +149,8 @@ def starter_view(engine):
 
 def voice_summary(engine, report, url_of):
     """Describe the active bank at request time, since users can switch banks without restarting."""
+    from kakapo.casting import design
+
     P = engine.root
     minutes = {r["label"]: r["consistent_minutes"] for r in report.get("report", [])}
     cards = script.read_cards(engine.card_files())  # voices automatic casting can choose
@@ -162,22 +164,24 @@ def voice_summary(engine, report, url_of):
         voices.append({"name": v, "refs": len(refs), "minutes": minutes.get(v), "custom": v in engine.custom_voices and v not in engine.built_voices,
                        "added": len(engine.custom_voices.get(v, [])),
                        "castable": v in cards, "rights": rights[v],
-                       # a voice Breeze TTS 2 designed (casting/design.py): what it was made from, for whom, and its checks
+                       # a voice the design worker designed (casting/design.py): what it was made from, for whom, and its checks
                        "designed": {k: made.get(k) for k in ("model", "description", "book", "title", "character", "extra", "flag", "lang")} if made else None,
                        "moods": sorted({r.get("emotion", "neutral") for r in refs}, key=lambda m: MOODS.index(m) if m in MOODS else 99),
-                       # mood clips Breeze TTS 2 made for it (casting/design.voice_moods): {mood: clips}
-                       "made_moods": dict(collections.Counter(r.get("emotion") for r in refs if r.get("made") == config.BREEZE)),
+                       # mood clips the design worker made for it (casting/design.voice_moods): {mood: clips}
+                       "made_moods": dict(collections.Counter(r.get("emotion") for r in refs if design.made_clip(r))),
                        "default_ref": d["id"] if d else None, "sample": url_of(d["audio"]) if d else None, "preset": own.get(v)})
     voices.sort(key=lambda x: (x["name"] != narrator, x["custom"], -(x["minutes"] or 0)))
-    offered = config.BREEZE in catalog.BY_ID
-    words = None
-    if offered:
-        from kakapo.casting import design
-
-        words = design.page_words()
+    provider = design_plugin()
+    designer = None
+    if provider:
+        terms = provider.manifest.licence
+        designer = dict(id=provider.id, name=provider.name, terms=terms.weights,
+                        restricted=terms.commercial_use == "no" or terms.outputs == "non-commercial",
+                        short=provider.manifest.catalogue.get("id") if provider.source == "bundled" else None)
     return {"voices": voices, "narrator": narrator, "bank": bank_info(engine), "starter": starter_view(engine),
             "can_audition": supports_audition(engine.speech.find()),
-            "can_design": breeze_ready(), "design_offered": offered, "design_words": words}
+            "can_design": breeze_ready(), "design_offered": bool(provider), "designer": designer,
+            "design_words": design.page_words(design.vocabulary(provider)) if provider else None}
 
 
 def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, narration, plans, builder=None, splitter=None, bank_builder=None):
@@ -317,8 +321,17 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         st.update(end, secs=round(time.time() - st["started"], 1))
         print(f"voice upload {st['voice']}: {st['state']} in {st['secs']} s" + (f" ({st.get('error')})" if st["state"] == "failed" else ""), flush=True)
 
+    def ingest_options(clean, keep_all, preserve_level):
+        options = ["--clean"] if clean else []
+        if clean and keep_all:
+            options.append("--clean_clips=0")
+        if preserve_level:
+            options.append("--preserve-level")
+        return options
+
     @app.post("/api/voices/upload")
     async def upload_voice(name: str = Form(...), files: list[UploadFile] = File(...), clean: bool = Form(False),
+                           keep_all: bool = Form(False), preserve_level: bool = Form(False),
                            gender: str = Form(""), age: str = Form(""), about: str = Form(""),
                            basis: str = Form("unknown"), note: str = Form("")):
         """Recordings of one speaker -> clips of a new voice (or more clips for a voice added before). Runs in the background:
@@ -338,7 +351,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         folder = os.path.join(engine.custom, "uploads", job)  # uploaded files while their voice is being built
         os.makedirs(folder)
         paths = save_uploads(files, folder)
-        cmd = [*run, *paths, f"--name={name}"] + (["--clean"] if clean else []) + ([f"--gender={gender}"] if gender else []) \
+        cmd = [*run, *paths, f"--name={name}"] + ingest_options(clean, keep_all, preserve_level) + ([f"--gender={gender}"] if gender else []) \
             + ([f"--age={age}"] if gender and age else []) + ([f"--about={about.strip()}"] if gender and about.strip() else [])  # "=": a value may start with "-"
         builds[job] = {"job": job, "voice": name, "state": "running", "stage": "starting", "frac": 0.0, "msg": "", "log": [],
                        "files": len(paths), "clean": clean, "started": time.time(), "bank": engine.bank_name, "basis": basis, "note": note}
@@ -359,6 +372,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         the sentences that name them) and the voice's pitch, timbre and pace chosen for it (chat model). A character whose
         voice was designed before gets that voice's description, to edit."""
         from kakapo.casting import design
+        from kakapo.casting.cast import options as casting_options
         from kakapo.casting.cast import profile_of
 
         b = require_book(shelf, book)
@@ -369,7 +383,11 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         made = (cards.get(voice) or {}).get("designed") if voice else None
         if not ensure_llm():
             raise HTTPException(503, llm.why_not())
-        prof = profile_of(character, [x["text"] for x in own], mentions)
+        options = casting_options(b.get("casting_options"), saved=True)
+        saved = options["profiles"].get(character, {})
+        prof = {**profile_of(character, [x["text"] for x in own], mentions, policy=options["policy"]), **saved}
+        if saved:
+            prof["stated"] = sorted(set(prof.get("stated") or ()) | (saved.keys() & {"age", "gender"}))
         desc = made["description"] if made and made.get("character") == character else design.describe(character, prof, [x["text"] for x in own], lang)
         keys = {v: k for k, v in GENDERS.items()}
         return {"description": desc, "profile": prof, "lang": lang, "lines": len(own), "mentions": len(mentions), "voice": voice if made else None,
@@ -378,6 +396,10 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
     def run_design_job(job, spec):
         st = builds[job]
         try:
+            from kakapo.casting import design
+
+            if spec["spoken"] not in design.ANCHOR_TEXT and llm.ready():
+                spec["samples"] = design.write_samples(spec["spoken"])
             res = jobs.run_design([spec], st)
             v = (res.get("voices") or [{}])[0]
             if not v.get("voice"):
@@ -393,14 +415,14 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
 
     @app.post("/api/voices/design")
     def design_voice(r: DesignReq):
-        """Design a voice from a description (Breeze TTS 2), in the background: poll /api/voices/upload/{job}, as for an
+        """Design a voice from a description (the design worker), in the background: poll /api/voices/upload/{job}, as for an
         upload. For a book's character the voice becomes theirs in the book; designing for them again replaces the voice
         designed before (lines made with it are made again)."""
         from kakapo.casting import design
-        from kakapo.casting.cast import MAIN_LINES
+        from kakapo.language import book_hint, resolve, tag
 
         if not breeze_ready():
-            raise HTTPException(400, "Breeze TTS 2 is not installed: install it under Models (Mac only; research and non-commercial use)")
+            raise HTTPException(400, "Set up a compatible voice design model in Models.")
         desc = re.sub(r"\s+", " ", r.description or "").strip()
         if len(desc) < 4 or len(desc) > 400:
             raise HTTPException(400, "describe the voice in a few words (at most 400 characters)")
@@ -416,17 +438,22 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             if not character:
                 raise HTTPException(400, "say which character of the book the voice is for")
             own, mentions = design.book_evidence(shelf, r.book, character)
-            lang = r.lang or design.lang_of([x["text"] for x in own] + mentions[:10] or [desc])
-            counts = shelf.character_counts(r.book)
-            mains = [v for c, v in b.get("characters", {}).items() if counts.get(c, 0) >= MAIN_LINES and c != character]
+            text = " ".join([x["text"] for x in own] + mentions[:10]) or desc
+            lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([text])
+            spoken = resolve(text, book_hint(text, b.get("lang")), r.lang, default=lang)
+            mains = design.main_voices(b, shelf.character_counts(r.book), character)
             name = (r.name or "").strip() or design.voice_name(engine, cards, character, b["title"], r.book)
             spec = {"character": character, "name": name, "description": desc, "profile": prof, "lines": own, "lang": lang,
                     "moods": design.moods_of(own) if own else None, "book": r.book, "title": b["title"], "avoid": mains}
         else:
             name = (r.name or "").strip()
             character = name
-            lang = r.lang or design.lang_of([desc])
+            lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([desc])
+            spoken = resolve(desc, r.lang, default=lang)
             spec = {"character": name, "name": name, "description": desc, "profile": prof, "lines": [], "lang": lang}
+        if r.lang and not tag(r.lang):
+            raise HTTPException(400, "Choose a valid language tag for voice design.")
+        spec["spoken"] = spoken
         check_voice_name(name)
         if name in engine.bank and not (cards.get(name) or {}).get("designed"):
             raise HTTPException(400, f"there is a voice named {name} that was not designed; choose another name")
@@ -452,11 +479,11 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
 
     @app.post("/api/voices/moods")
     def make_moods(r: MoodsReq):
-        """Mood clips for a voice of the bank, made by Breeze TTS 2 from its standing clip for the moods it has too few of
+        """Mood clips for a voice of the bank, made by the design worker from its standing clip for the moods it has too few of
         its own clips of, in the background (poll /api/voices/upload/{job}). Lines with a mood are then spoken from them
         (VoiceBank.mood_ref). Made again, the old ones go."""
         if not breeze_ready():
-            raise HTTPException(400, "Breeze TTS 2 is not installed: install it under Models (Mac only; research and non-commercial use)")
+            raise HTTPException(400, "Set up a compatible voice design model in Models.")
         if r.voice not in engine.bank:
             raise HTTPException(404, f"no voice {r.voice} in this bank")
         busy_or_409()
@@ -501,7 +528,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
                     json.dump({st["audio"]: st["spans"][sid]}, f)
                 card = (st.get("cards") or {}).get(sid) or {}
                 about = [f"--{k}={card[k]}" for k in ("gender", "age", "about") if card.get(k)] if card.get("gender") else []
-                code = jobs.follow([*run, st["audio"], f"--name={name}", f"--spans={spans}", *about] + (["--clean"] if st["clean"] else []), part, env, key=job)
+                code = jobs.follow([*run, st["audio"], f"--name={name}", f"--spans={spans}", *about] + st["ingest_options"], part, env, key=job)
                 if code == 0 and part.get("result"):
                     added.append({"voice": name, "clips": part["result"]["clips"]})
                     state_rights(st["bank"], [name], *st["rights"].get(sid, (st["basis"], st["note"])))
@@ -517,6 +544,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
 
     @app.post("/api/voices/split")
     async def split_voices(files: list[UploadFile] = File(...), clean: bool = Form(False), speakers: int = Form(0),
+                           keep_all: bool = Form(False), preserve_level: bool = Form(False),
                            basis: str = Form("unknown"), note: str = Form("")):
         """Recordings of one conversation -> the speakers in it, each with a sample (poll /api/voices/split/{job}); then
         POST the names of the ones to keep to /api/voices/split/{job}. speakers: how many there are, when known (0 = estimate).
@@ -533,6 +561,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         os.makedirs(folder)
         paths = save_uploads(files, folder)
         splits[job] = {"job": job, "state": "running", "stage": "starting", "frac": 0.0, "msg": "", "log": [], "folder": folder, "clean": clean,
+                       "ingest_options": ingest_options(clean, keep_all, preserve_level),
                        "bank": engine.bank_name, "started": time.time(), "basis": basis, "note": note, "rights": {}}
         cmd = [*SPLITTER, *paths, f"--out={os.path.join(folder, 'out')}"] + ([f"--speakers={speakers}"] if speakers > 0 else [])
         threading.Thread(target=run_split, args=(job, cmd), daemon=True).start()

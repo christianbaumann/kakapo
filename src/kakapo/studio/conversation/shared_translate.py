@@ -11,6 +11,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from statistics import median
 
 from kakapo import config, director_profile
 from kakapo.project.model import ProjectError
@@ -66,6 +67,22 @@ def recovery(t, state, choice=None):
                 warning=alternative(t), links=[link(t, "models")], state=state)
 
 
+def destinations(executor):
+    """Candidate targets for the planner. Execution still checks each provider, policy and language pair."""
+    from kakapo.language import tag
+
+    serving = getattr(getattr(executor, "registry", None), "serving", None)
+    if not serving:
+        return ()  # A detached chat adapter has no local catalogue to narrow the schema.
+    codes = set(GENERIC if config.local_translation() else LANGS)
+    for plugin in serving("translate/1"):
+        languages = plugin.manifest.op("translate/1").languages
+        if not languages:
+            return ()  # The provider does not constrain language codes.
+        codes.update(code for value in languages if (code := tag(value)))
+    return tuple(sorted(codes))
+
+
 def _identity(executor, project):
     """The Director's folder, its file signatures and which ways in it has (evaluated, opted in); None when neither, or
     when policy, a chat plugin or a chosen translate/1 model keeps the regular path. Compared again before every part
@@ -118,9 +135,28 @@ def _object(pairs):
     return dict(pairs)
 
 
-def _prompt(source, target, segments, topic):
+def _cast_rates(project, store, target):
+    """Use actual, untrimmed takes of a named speaker in this language. Never pool unrelated voices."""
+    from kakapo.spoken_words import review_tokens
+
+    samples = {}
+    for clip in project.clips.values():
+        payload = clip.payload or {}
+        speaker = payload.get("speaker") or (payload.get("voice") or {}).get("name")
+        if (not speaker or not clip.take or clip.status != "ok" or clip.kind != "speech"
+                or lang_code(payload.get("lang")) != target or clip.trim.get("start_s") or clip.trim.get("end_s")):
+            continue
+        text = payload.get("text") or ""
+        units = sum(c.isalnum() for c in text) if target in SPEECH_RATE else len(review_tokens(text))
+        seconds = store.take_dur(clip.take)
+        if units and seconds and seconds > 0:
+            samples.setdefault(speaker, []).append(units / seconds)
+    return {speaker: median(values) for speaker, values in samples.items()}
+
+
+def _prompt(source, target, segments, topic, *, rates=None):
     rate, unit = SPEECH_RATE.get(target, (WORDS_PER_S, f"{GENERIC[target]} words"))
-    keyed = {f"w{i}": dict(text=s["text"], seconds=s["dur_s"], limit=max(1, round(s["dur_s"] * rate)))
+    keyed = {f"w{i}": dict(text=s["text"], seconds=s["dur_s"], limit=max(1, round(s["dur_s"] * (rates or {}).get(s.get("speaker"), rate))))
              for i, s in enumerate(segments, 1)}
     prompt = (f"Translate this spoken exchange from {GENERIC[source]} into {GENERIC[target]} for dubbing. "
               "Use the conversation to understand each turn. Return one translation per input key in order. Never merge, move or omit ideas between turns. "
@@ -167,8 +203,8 @@ class Translation:
             return t("Draft English–Mandarin translations with the selected local Director. Review the text before generating voices.",
                      "使用所选本地导演模型生成中英译文，确认文字后再生成配音。")
         en, zh, _ = NAMES[target]
-        return t(f"Draft {en} translations with the local language model {self.name}. Review the text before generating voices.",
-                 f"使用本地语言模型 {self.name} 生成{zh}译文，确认文字后再生成配音。")
+        return t(f"Draft {en} translations with the local language model {self.name}. This language pair is unverified. Review the text before generating voices.",
+                 f"使用本地语言模型 {self.name} 生成{zh}译文。该语言组合未经评测，请核对文字后再生成配音。")
 
     def digest(self, cancel, t):
         # Only a generated dub needs a persisted digest. Recheck after file I/O.
@@ -188,20 +224,23 @@ class Translation:
         if cancel.is_set() or _identity(self.executor, self.project) != self.identity:
             raise ProjectError(t("Stopped or model changed. Request a new preview.", "已停止或模型已变化，请重新请求预览。"))
 
-    def run(self, item, cancel, t):
+    def run(self, item, cancel, t, *, speakers=()):
         source, target = lang_code(item.get("from")), item["to"]
         segments = item["segments"]
         if (source is None or not _languages(self.identity, source, target) or not segments
                 or len({s["id"] for s in segments}) != len(segments)
                 or any(not s["id"] or not s["text"].strip() or not 0 < s["dur_s"] for s in segments)):
             raise Unusable
+        rates = _cast_rates(self.project, self.executor.store, target) if any(speakers) else {}
+        if rates:
+            segments = [dict(seg, speaker=speaker) for seg, speaker in zip(segments, speakers, strict=True)]
         result = []
         # The selected folder uses the built-in serialized chat runtime. Share
         # the studio GPU lane with the ASR, separator and speech workers too.
         lane = self.executor.pool.gpu
         for start in range(0, len(segments), 3):
             part = segments[start:start + 3]
-            prompt, schema = _prompt(source, target, part, item.get("context", ""))
+            prompt, schema = _prompt(source, target, part, item.get("context", ""), rates=rates)
             while not lane.acquire(timeout=.1):
                 if cancel.is_set():
                     raise ProjectError(t("Cancelled.", "已取消。"))

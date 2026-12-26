@@ -104,6 +104,11 @@ def test_long_ambience_fits_only_the_passage_with_one_source_and_one_licence_cha
     saved[1]["res"] = dict(saved[1]["res"], path=path, dur=seconds)
     sfx.workflow.shelf.save_lines(sfx.context["book"], 1, saved)
     before = rows(sfx)
+    req = Scope.of(sfx.context, "sound", args=dict(first_line=2), layer="ambience", sound="Distant electrical hum",
+                   allow_loop=False, sound_duration=35., sound_gain=-12., sound_fade=.5)
+    continuous = ambience(Bound(sfx, req))
+    assert "without looping" in str(continuous["details"]) and "-12 dB" in str(continuous["details"])
+    assert "35.00 s" in continuous["detail"]
     result = _offer(sfx, "Add distant electrical hum to line 2", "Distant electrical hum", args=dict(first_line=2))
     assert "121.25 s" in result["detail"] and "crossfade" in str(result["details"])
     preview = result["render"](threading.Event())

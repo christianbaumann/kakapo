@@ -82,7 +82,7 @@ async function fillRefs(voice, i) {
   $("mlist").innerHTML = refs.map(r => `<li class="ref ${r.id === cur ? "sel" : ""}">
     <span class="chk">${r.id === cur ? ic("check") : ""}</span>
     <button class="ib play" aria-label="${t("Play this clip")}" data-src="${esc(r.url)}" onclick="playUrl(${q(r.url)})">${ic("play")}</button>
-    <div class="t"><div><span class="mood">${esc(ml(r.emotion || "neutral"))}</span>${esc(r.text)}</div><div>${t("{n} s", {n: r.dur})} · ${r.made ? esc(t("made by {model}", {model: "Breeze TTS 2"})) : esc(r.ep || r.src || "")}${r.own_sim ? " · " + t("typicality {v}", {v: r.own_sim.toFixed(2)}) : ""}</div></div>
+    <div class="t"><div><span class="mood">${esc(ml(r.emotion || "neutral"))}</span>${esc(r.text)}</div><div>${t("{n} s", {n: r.dur})} · ${r.made ? esc(t("made by {model}", {model: r.made})) : esc(r.ep || r.src || "")}${r.own_sim ? " · " + t("typicality {v}", {v: r.own_sim.toFixed(2)}) : ""}</div></div>
     ${INFO.can_audition ? `<button class="tb audition" title="${t("Audition voice")}" aria-label="${t("Audition voice")}">${ic("ear")}<span>${t("Audition voice")}</span></button>` : ""}
     <button class="btn" ${r.id === cur ? "disabled" : ""} onclick="useRef(${q(voice)}, ${i}, ${q(r.id)})">${r.id === cur ? t("In Use") : t("Use")}</button>
     ${refs.length > 1 ? `<button class="ib rm" aria-label="${esc(t("Remove this clip"))}" title="${esc(t("Take this clip out of {name}: it is no longer used, and can be restored", {name: voiceName(voice)}))}" data-text="${esc(r.text)}" onclick="removeRef(this, ${q(voice)}, ${q(r.id)})">${ic("trash")}</button>` : ""}</li>`).join("") || `<li class="empty"><p>${t("No clips")}</p></li>`;
@@ -94,7 +94,7 @@ async function fillRefs(voice, i) {
   const vi = INFO.voices.find(v => v.name === voice) || {};
   $("mmoods").hidden = !INFO.design_offered;
   fillRights(voice);
-  $("mmoods").title = t("Make clips of {name} in the moods it has too few clips of, so lines with a mood are spoken from one (Breeze TTS 2)", {name: voiceName(voice)});
+  $("mmoods").title = t("Make mood clips for {name} from their default clip", {name: voiceName(voice)});
   return true;
 }
 // a speech model that speaks in voices of its own (facts `presets`): which one this voice speaks in, chosen here and
@@ -161,9 +161,9 @@ async function restoreRefs(voice, id) {
 $("mmoods").onclick = () => makeMoods(REFS_VOICE);
 async function makeMoods(voice) {
   const name = voiceName(voice);
-  if (!await needModels(["breeze-tts-2", "recognition", "emotion"], t("Making mood clips"))) return openRefs(voice, null);
+  if (!await needModels(designNeeds(), t("Making mood clips"))) return openRefs(voice, null);
   if (!await ask(t("Make mood clips of {name}?", {name}),
-      t("Breeze TTS 2 makes up to three clips of {name} for each mood it has fewer than two clips of, from its default clip (a few minutes). Lines with that mood are then spoken from them. A clip is kept only when it still sounds like {name}, but it is an imitation: listen to them. Audio made from them falls under Breeze TTS 2's research and non-commercial licence.", {name}),
+      t("Generate missing mood clips from the default clip of {name}. Listen to each result before using it. This replaces previously generated mood clips.", {name}) + " " + designTerms(),
       t("Make Clips"))) return openRefs(voice, null);
   openRefs(voice, null); $("mmoods").disabled = true;
   try {

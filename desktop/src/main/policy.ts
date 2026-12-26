@@ -17,6 +17,17 @@ export function allowedResource(url: string, origin: string) {
   return owned(url, origin) || url.startsWith('blob:' + origin + '/') || url.startsWith('data:')
 }
 
+/** Public web destinations outside the automatic allowlist require a native prompt.
+ * Keep renderer navigation, authenticated resources and update downloads isolated. */
+export function webLink(url: string): string | undefined {
+  try {
+    const target = new URL(url)
+    if (target.protocol === 'https:' && !target.username && !target.password)
+      return target.href
+  } catch { /* malformed links remain denied */ }
+  return undefined
+}
+
 export function approvedLink(url: string) {
   try {
     const target = new URL(url)

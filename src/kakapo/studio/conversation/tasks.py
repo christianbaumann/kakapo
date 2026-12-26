@@ -328,7 +328,7 @@ def check_layers(work, original, draft, touched, window, t):
 
 
 def _audition(studio, project, plan, background, t, intent, batch, cancel, *,
-              batch_start=0., actor=None, pending=None, dialogue_only=False, loop_to=None, window=None, role=None):
+              batch_start=0., actor=None, pending=None, dialogue_only=False, loop_to=None, window=None, role=None, gain_db=None, fade_out_s=None):
     executor = studio.workflow.plans
     edit = Edit(studio, project, t)
     # Store all layers and takes in a temporary timeline. Reuse the content-addressed artifact cache
@@ -367,6 +367,12 @@ def _audition(studio, project, plan, background, t, intent, batch, cancel, *,
                 track.extra["layer"] = role or "ambience"
             if background and track.kind in {"effects", "music"}:
                 _balance(work, draft, c)
+            if gain_db is not None:
+                c.gain_db = gain_db
+            if fade_out_s is not None:
+                if fade_out_s > work.times(draft)[cid][1]:
+                    raise ProjectError.refused(t("The fade exceeds the new recording.", "淡出时长超过新录音的长度。"))
+                c.trim["fade_out_s"] = fade_out_s
         backing.route_generated(project, draft, plan)
         work.save(draft)
         if window:
@@ -472,7 +478,9 @@ def sound(studio, project, context, previous, director, t, proposal):
         return None
     timing = {k: v for k in ("start_s", "dur_s") if (v := getattr(proposal, k, None)) is not None}
 
-    return propose(studio, project, context, previous, director, t, idea=(proposal.description, proposal.role, timing))
+    return propose(studio, project, context, previous, director, t, idea=(proposal.description, proposal.role, timing),
+                   loop=getattr(proposal, "loop", True), gain_db=getattr(proposal, "gain_db", None),
+                   fade_out_s=getattr(proposal, "fade_out_s", None))
 
 
 # A discrete event without its own duration lasts this long.
@@ -503,7 +511,7 @@ def placement(view, cid, role, timing, t):
 
 
 def propose(studio, project, context, previous, director, t, *, idea=None, recipe=None,
-            recipe_args=None, dialogue_only=False, providers=None):
+            recipe_args=None, dialogue_only=False, providers=None, loop=True, gain_db=None, fade_out_s=None):
     """Plan one recipe from typed values: a registry recipe and its arguments, or the model's described sound."""
     executor = studio.workflow.plans
     specialist = False
@@ -543,11 +551,10 @@ def propose(studio, project, context, previous, director, t, *, idea=None, recip
             editable(project, target)
             if cid and target != cid:
                 raise ProjectError.refused(t("Select the intended clip first.", "请先选中所需片段。"))
-        if intent == "add-effect" and idea and idea[1] == "ambience" and params.get("dur_s", 0.) > sound_request.TEXTURE_SECONDS:
+        if loop and intent == "add-effect" and idea and idea[1] == "ambience" and params.get("dur_s", 0.) > sound_request.TEXTURE_SECONDS:
             loop_to = params["dur_s"]
-            if loop_to > 600 or loop_to + params.get("start_s", 0.) > MAX_S:
-                raise ProjectError.refused(t("Choose up to ten minutes within the timeline for this background.",
-                                     "请在时间线内选择最多十分钟的背景音。"))
+            if loop_to + params.get("start_s", 0.) > MAX_S:
+                raise ProjectError.refused(t("Keep this background within the timeline.", "请在时间线内设置背景音。"))
             params = dict(params, dur_s=sound_request.TEXTURE_SECONDS)
         result = recipes.plan(intent, project, target, params, executor, all_tasks, local_only=True)
         if intent == "dub" and "translate/1" not in (providers or {}):
@@ -652,6 +659,12 @@ def propose(studio, project, context, previous, director, t, *, idea=None, recip
         if loop_to:
             detail = t(f"Preview {loop_to:g} s of background using a {sound_request.TEXTURE_SECONDS:g} s loop with crossfades.",
                        f"用 {sound_request.TEXTURE_SECONDS:g} 秒素材交叉淡化循环，试听 {loop_to:g} 秒的背景音。")
+    if idea and idea[1] == "ambience" and not loop:
+        details.append(t("Generate continuously without looping.", "连续生成，不循环。"))
+    if gain_db is not None:
+        details.append(t(f"Clip gain {gain_db:+g} dB.", f"片段增益 {gain_db:+g} dB。"))
+    if fade_out_s is not None:
+        details.append(t(f"Fade out {fade_out_s:g} s.", f"淡出 {fade_out_s:g} 秒。"))
     if batch:
         details.append(t(f"Start at {batch_start:g} s. Sequential takes with a 250 ms gap.",
                          f"从第{batch_start:g}秒开始，按顺序排列，间隔250毫秒。"))
@@ -664,6 +677,6 @@ def propose(studio, project, context, previous, director, t, *, idea=None, recip
     def render(cancel):
         return _audition(studio, project, plan_steps, background, t, intent, batch, cancel,
                          batch_start=batch_start, actor=actor, dialogue_only=dialogue_only, loop_to=loop_to,
-                         window=window, role=idea[1] if idea else None)
+                         window=window, role=idea[1] if idea else None, gain_db=gain_db, fade_out_s=fade_out_s)
     return dict(action=intent, title=title, detail=detail, details=details, used=result["used"],
                 confirm=t("Render preview", "生成试听"), render=render)

@@ -310,11 +310,14 @@ class Library:
 
 def line_starts(files, gaps, lines):
     """Where each line starts in the joined audio (seconds), with who says it and its words: the files' own lengths and
-    the pauses between them (levelling changes no length)."""
+    the pauses before them (levelling changes no length)."""
     import soundfile as sf
 
+    from kakapo.tts import joining
+
     out, t = [], 0.0
-    for i, (f, x) in enumerate(zip(files, lines)):
+    for f, x, pause in zip(files, lines, joining.pauses_before(lines, gaps)):
+        t += pause
         out.append({"start": round(t, 2), "voice": x.get("label") or x.get("voice") or "", "text": x.get("text") or ""})
-        t += sf.info(f).duration + (gaps[i] if i < len(gaps) else 0.0)
+        t += sf.info(f).duration
     return out

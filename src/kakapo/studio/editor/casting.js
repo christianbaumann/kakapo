@@ -38,7 +38,12 @@ function addVoiceFor(s, how) {
   if (how === "+design") return openDesign(s);
   openAdd(how === "+record" ? "record" : "files", s);
 }
-// ---- a designed voice (Breeze TTS 2, casting/design.py): from a description, made once and kept as clips
+// The provider that can run may differ from the default download, including a user-installed plugin.
+const designNeeds = () => [INFO.designer?.short, "recognition", "emotion"].filter(Boolean);
+function designTerms() {
+  const d = INFO.designer;
+  return d ? [d.name, d.terms, d.restricted && t("For noncommercial use only.")].filter(Boolean).join(" · ") : "";
+}
 let DS_FOR = null;  // the speaker of the chapter a voice is being designed for
 let DS_REDO = null, DS_JOB = null;  // a designed voice being made again; the design running now ({job, body, s, hidden})
 const dsBook = () => MODE === "book" && BOOKCH && DS_FOR !== null && DS_FOR !== "NARRATOR" && DS_FOR !== "OTHER";
@@ -46,8 +51,11 @@ const dsBook = () => MODE === "book" && BOOKCH && DS_FOR !== null && DS_FOR !== 
 // sentence the designer would, and reads a sentence back into the choices
 let DS = {g: "", a: "", pitch: "", timbre: [], pace: "", lang: "zh", typed: false};
 const DSW = () => INFO.design_words || {pitch: {}, timbre: {}, pace: {}, who: {zh: {}, en: {}}, zh: {gender: {}, age: {}}};
+const dsHasPresets = () => ["pitch", "pace", "timbre"].some(k => Object.keys(DSW()[k]).length);
+const dsLiteral = s => s.replace(/[^a-zA-Z0-9]/g, "\\$&");
 const dsWho = (g, a, lang) => DSW().who[lang]?.[`${g}|${a}`] || "";
 function dsSentence() {
+  if (!dsHasPresets()) return "";
   const W = DSW(), who = dsWho(DS.g, DS.a, DS.lang), Z = W.zh, put = (f, w) => f.replace("{w}", w);
   if (DS.lang === "zh") return [Z.voice.replace("{who}", who), ...(DS.pitch ? [put(Z.pitch, DS.pitch)] : []), ...(DS.timbre.length ? [put(Z.timbre, DS.timbre.join(Z.and))] : []),
     ...(DS.pace ? [put(Z.pace, DS.pace)] : [])].join(Z.sep) + Z.end;
@@ -57,14 +65,15 @@ function dsSentence() {
 function dsRead(text) {  // the choices a sentence names (words it does not know stay in the sentence only)
   const W = DSW(), zh = HAN.test(text), lo = text.toLowerCase(), byLen = o => Object.entries(o).sort((x, y) => y[1].length - x[1].length);
   const out = {lang: zh ? "zh" : "en", pitch: "", timbre: [], pace: "", g: "", a: ""}, Z = W.zh, after = f => f.replace("{w}", "");
+  if (!dsHasPresets()) return out;
   const first = (o, s) => (Object.entries(o).find(([, re]) => new RegExp(re).test(s)) || [""])[0];
   if (zh) {
-    out.pitch = (text.match(new RegExp(after(Z.pitch) + "(" + Object.keys(W.pitch).join("|") + ")")) || [])[1] || "";
-    out.pace = (text.match(new RegExp(after(Z.pace) + "(" + Object.keys(W.pace).join("|") + ")")) || [])[1] || "";
+    out.pitch = (text.match(new RegExp(after(Z.pitch) + "(" + Object.keys(W.pitch).map(dsLiteral).join("|") + ")")) || [])[1] || "";
+    out.pace = (text.match(new RegExp(after(Z.pace) + "(" + Object.keys(W.pace).map(dsLiteral).join("|") + ")")) || [])[1] || "";
     out.timbre = Object.keys(W.timbre).filter(k => text.includes(k)).sort((x, y) => text.indexOf(x) - text.indexOf(y)).slice(0, 3);
     out.g = first(Z.gender, text); out.a = first(Z.age, text);
   } else {
-    out.pitch = (byLen(W.pitch).find(([, v]) => new RegExp(`(^|[^-\\w])${v}\\b`).test(lo)) || [""])[0];
+    out.pitch = (byLen(W.pitch).find(([, v]) => new RegExp(`(^|[^-\\w])${dsLiteral(v)}\\b`).test(lo)) || [""])[0];
     out.pace = (byLen(W.pace).find(([, v]) => lo.includes(`${v} pace`)) || [""])[0];
     let rest = lo; out.timbre = byLen(W.timbre).filter(([, v]) => rest.includes(v) && (rest = rest.replace(v, "")) !== null).map(([k]) => k)
       .sort((x, y) => lo.indexOf(W.timbre[x]) - lo.indexOf(W.timbre[y])).slice(0, 3);
@@ -77,6 +86,8 @@ const dsWord = (kind, k) => LANG === "zh" ? k : (DSW()[kind][k] || k);  // a cho
 const dsSeg = (id, vals, labels, cur, set) => { $(id).innerHTML = vals.map((v, n) => `<button type="button" aria-pressed="${v === cur}" onclick="${set}(${q(v)})">${esc(labels[n])}</button>`).join(""); };
 function dsRender(write = true) {
   const W = DSW();
+  $("dspick").hidden = !dsHasPresets();
+  for (const key of ["pitch", "timbre", "pace"]) $("ds" + key).closest(".ds-row").hidden = !Object.keys(W[key]).length;
   dsSeg("dsgender", ["male", "female"], [t("Man"), t("Woman")], DS.g, "dsSetG");
   dsSeg("dsage", ["child", "young", "middle", "old"], [t("Child"), t("Young adult"), t("Middle-aged"), t("Elderly")], DS.a, "dsSetA");
   dsSeg("dspitch", Object.keys(W.pitch), Object.keys(W.pitch).map(k => dsWord("pitch", k)), DS.pitch, "dsSetPitch");
@@ -109,8 +120,9 @@ $("dsdesc").addEventListener("input", () => {
 async function openDesign(s = null, redo = null) {  // redo: a designed voice to make again (its description can be changed)
   if ($("spksheet").open) $("spksheet").close();
   if (DS_JOB) { DS_JOB.hidden = false; dsShowProgress(DS_JOB.s); return openSheet("dssheet"); }  // one design at a time: show the one running
-  if (!await needModels(["breeze-tts-2", "recognition", "emotion"], t("Designing a voice"))) return;
+  if (!await needModels(designNeeds(), t("Designing a voice"))) return;
   DS_FOR = s; DS_REDO = redo;
+  $("dssub").textContent = [t("The voice is saved as clips that can be reused across chapters."), designTerms()].filter(Boolean).join(" ");
   const d = redo ? INFO.voices.find(x => x.name === redo)?.designed : null;
   $("dstitle").textContent = redo ? t("Redesign {name}", {name: voiceName(redo)}) : s !== null ? t("Design a Voice for {name}", {name: speakerName(s)}) : t("Design a Voice");
   $("dsnamewrap").style.display = dsBook() || redo ? "none" : "";
@@ -141,7 +153,6 @@ $("dscancel").onclick = closeDesign;
 $("dssuggest").onclick = dsSuggest;
 $("dssheet").addEventListener("cancel", e => { e.preventDefault(); closeDesign(); });
 // ---- the making of a voice, take by take (the designer's reports, kept on the job by the server: now, takes, plan)
-const DSP_MOODS = ["happy", "sad", "angry", "fearful", "disgusted", "surprised"];
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function dspReasons(why) {  // the designer's reasons a take was not kept (casting/design.py: problems, why), in words
   return (Array.isArray(why) ? why : String(why || "").split(", ")).filter(Boolean).map(r => {
@@ -205,7 +216,7 @@ function dsProgressHtml(s, voice) {
       <div class="dsp-sub">${t("Cloned from that take, so every clip is the same voice; kept when it still sounds like it.")}</div></div></li>`;
   }
   const skipped = moodT.filter(x => x.skipped), moods = [...(plan.moods || []), ...skipped.map(x => x.mood)];
-  const order = DSP_MOODS.filter(m => moods.includes(m)), per = plan.n || 3, mk = m => moodT.filter(x => x.mood === m && x.kept).length;
+  const order = [...new Set(moods.filter(Boolean))], per = plan.n || 3, mk = m => moodT.filter(x => x.mood === m && x.kept).length;
   const moodsDone = !running && (plan.moods || skipped.length);
   html += `<li class="${stepCls(moodT.length || now?.kind === "mood", moodsDone, moodsDone && order.some(m => !skipped.some(x => x.mood === m) && !mk(m)))}"><span class="dsp-ic"></span><div><b>${t("Moods")}</b>
     <div class="dsp-sub">${t("Each mood said from that voice, three times; kept when the mood model hears that mood rise most and it is still the voice. A clip that misses is made once more, milder.")}</div>
@@ -234,7 +245,8 @@ $("dsform").onsubmit = async e => {
   e.preventDefault(); const st = $("dsstatus"), mode = $("dsgo").dataset.mode;
   if (mode === "back") return dsForm();  // after a failure: the form again, to change the description
   if (mode === "hear") { const v = DS_DONE; DS_FOR = DS_REDO = null; $("dssheet").close(); return openRefs(v, null); }
-  const body = {description: $("dsdesc").value.trim(), gender: DS.g, age: DS.a, lang: DS.lang};
+  const body = {description: $("dsdesc").value.trim()};
+  if (dsHasPresets()) Object.assign(body, {gender: DS.g, age: DS.a, lang: DS.lang});
   if (dsBook()) Object.assign(body, {book: BOOKCH.book.id, character: DS_FOR});
   else body.name = $("dsname").value.trim();
   if (!body.name && !dsBook() && DS_REDO) body.name = DS_REDO;
@@ -266,7 +278,7 @@ $("dsform").onsubmit = async e => {
   renderCast();
   if (body.book && BOOKCH) BOOKCH.characters = {...(BOOKCH.characters || {}), [forSpk]: s.voice};
   if (forSpk !== null) setSpeakerVoice(forSpk, s.voice); else render();
-  const moods = DSP_MOODS.filter(m => (s.takes || []).some(x => x.kind === "mood" && x.mood === m && x.kept));
+  const moods = [...new Set((s.takes || []).filter(x => x.kind === "mood" && x.kept).map(x => x.mood))];
   toast(t("Designed {name}: calm clips and {n} moods", {name: s.voice, n: moods.length}) + (s.flag && s.flag.length ? " · " + t("it did not pass every check ({why}): listen to it", {why: dspReasons(s.flag)}) : ""), 8000);
   if (!hidden) { DS_DONE = s.voice; dsShowProgress(s); dsGo("hear"); }
 };

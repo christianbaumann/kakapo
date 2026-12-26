@@ -1,7 +1,11 @@
 """Read an ebook into its title, author, cover and chapters of plain text (the studio's Books, `kakapo speak --chapter`).
 
 read_book(path) -> {title, author, lang, format, cover: (bytes, ext) | None, traditional,
+                    division, notes_removed,
                     chapters: [{title, text, kind}]}       kind: body | front | back | notes (only body is read by default)
+division: how the chapters were found, "contents" (the book's own table), "headings", "documents" (one per file of the
+book) or "parts" (cut by length: nothing in the book says where a chapter starts). notes: "keep" leaves footnotes in the
+text, where the book has them; by default they are left out and counted (notes_removed).
 
 Formats, and what reads them:
 - EPUB 2/3: zipfile + the standard library's XML and HTML parsers. Chapters come from the book's own table of contents
@@ -190,10 +194,12 @@ class _Html(HTMLParser):
     """Events of one (X)HTML document: ("para", text, heading level or 0, raw start) and ("anchor", id); an anchor comes
     just before the paragraph it is in. Notes and note references, scripts, ruby readings and the like are skipped;
     epub:type values seen on the outer elements are kept in `types`; `noterefs`: [(href, marker)] of the references
-    removed, so a note reached only through its link can be removed too (drop_notes)."""
+    removed, so a note reached only through its link can be removed too (drop_notes). keep_notes: the notes' own text is
+    read like any other (their markers are not); `removed` counts those left out."""
 
-    def __init__(self):
+    def __init__(self, keep_notes=False):
         super().__init__(convert_charrefs=True)
+        self.keep_notes, self.removed = keep_notes, 0
         self.events, self.buf, self.stack, self.skip, self.types, self.title, self.level = [], [], [], 0, set(), "", 0
         self.anchors, self.noterefs, self.flushes, self._in_title = [], [], 0, False
 
@@ -230,7 +236,9 @@ class _Html(HTMLParser):
         body = tag not in ("a", "sup", "span") and (bool(cls & BODY_CLASSES) or ident.startswith(("sdfootnote", "sdendnote"))
                                                     or "mso-element:footnote" in style or "mso-element:endnote" in style)
         hidden = bool(cls & NOT_TEXT_CLASSES) or any("tooltip" in c or "licen" in c for c in cls) or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden", style))
-        skipping = tag in SKIP or bool(et & NOTE_TYPES) or ref or body or hidden
+        note = body or bool(et & NOTE_TYPES - {"noteref"})
+        self.removed += note and not ref and not self.keep_notes and not self.skip
+        skipping = tag in SKIP or "noteref" in et or ref or hidden or (note and not self.keep_notes)
         if not self.skip and tag in BLOCK:
             self.flush()
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6") and not self.skip:
@@ -303,8 +311,8 @@ def drop_notes(events, targets):
     return out
 
 
-def parse_html(text):
-    p = _Html()
+def parse_html(text, keep_notes=False):
+    p = _Html(keep_notes)
     p.feed(text)
     p.close()
     return p
@@ -348,7 +356,7 @@ def parts(paras, lang_zh=True, size=PART_CHARS):
             out[-1] += cur
         else:
             out.append(cur)
-    return [{"title": f"第{k + 1}部分" if lang_zh else f"Part {k + 1}", "text": "\n".join(c), "kind": "body"} for k, c in enumerate(out)]
+    return [{"title": f"第{k + 1}部分" if lang_zh else f"Part {k + 1}", "text": "\n".join(c), "kind": "body", "part": True} for k, c in enumerate(out)]
 
 
 def paragraphs(text):
@@ -369,9 +377,12 @@ def read_txt(data, name):
     return {"title": stem(name), "author": author, "chapters": chapters_from_paragraphs(paras, zh), "lang": "zh" if zh else ""}
 
 
-def read_html_text(text, name):
-    p = parse_html(text)
-    p.events = drop_notes(p.events, {unquote(h.partition("#")[2]): m for h, m in p.noterefs if h.startswith("#")})
+def read_html_text(text, name, keep_notes=False):
+    p = parse_html(text, keep_notes)
+    found = len(p.events)
+    if not keep_notes:
+        p.events = drop_notes(p.events, {unquote(h.partition("#")[2]): m for h, m in p.noterefs if h.startswith("#")})
+    removed = p.removed + found - len(p.events)
     paras = [e[1] for e in p.events if e[0] == "para"]
     zh = chinese(" ".join(paras[:200]))
     heads = {}
@@ -395,7 +406,7 @@ def read_html_text(text, name):
             else:
                 cur["text"].append(e[1])
         chapters = [{**c, "text": "\n".join(c["text"])} for c in chapters if c["text"]]
-    return {"title": tidy(p.title) or stem(name), "author": "", "chapters": chapters, "lang": "zh" if zh else ""}
+    return {"title": tidy(p.title) or stem(name), "author": "", "chapters": chapters, "lang": "zh" if zh else "", "notes_removed": removed}
 
 
 def image_size(data):
@@ -434,7 +445,7 @@ def image_ext(path, kind="", data=b""):
     return ".png" if data[:8] == b"\x89PNG\r\n\x1a\n" else ".gif" if data[:4] == b"GIF8" else ".webp" if data[8:12] == b"WEBP" else ".jpg"
 
 
-def read_epub(path):
+def read_epub(path, keep_notes=False):
     try:
         z = zipfile.ZipFile(path)
     except zipfile.BadZipFile as ex:
@@ -509,7 +520,8 @@ def read_epub(path):
         cover = max(named, key=portrait) if named else None
     # every spine document: its paragraphs, anchors, and whether it is read by default
     stream, at, doc_kind, doc_title = [], {}, {}, {}
-    parsed = {doc: parse_html(decode(read(doc))) for doc in spine if doc in names}
+    parsed = {doc: parse_html(decode(read(doc)), keep_notes) for doc in spine if doc in names}
+    removed = 0
     targets = {}  # document -> {fragment: marker} of every note reference in the book (endnotes live in other documents)
     for doc, p in parsed.items():
         for h, marker in p.noterefs:
@@ -520,7 +532,10 @@ def read_epub(path):
         if doc not in parsed:
             continue
         p = parsed[doc]
-        p.events = drop_notes(p.events, targets.get(doc, {}))
+        found = len(p.events)
+        if not keep_notes:
+            p.events = drop_notes(p.events, targets.get(doc, {}))
+        removed += p.removed + found - len(p.events)
         kinds = [NOT_READ[t] for t in p.types | {guide.get(doc, "")} if t in NOT_READ]
         doc_kind[doc] = kinds[0] if kinds else "body"
         at[(doc, None)] = len(stream)
@@ -564,8 +579,10 @@ def read_epub(path):
                 body = body[1:]
             chapters.append(_chapter(title[:40], body, doc_kind))
     chapters = [c for c in chapters if c["text"]]
-    return {"title": meta("title") or stem(path), "author": meta("creator"), "lang": (meta("language") or ("zh" if zh else ""))[:2].lower(),
-            "chapters": chapters, "cover": cover}
+    from kakapo.language import tag as language_tag
+
+    return {"title": meta("title") or stem(path), "author": meta("creator"), "lang": language_tag(meta("language")) or ("zh" if zh else ""),
+            "chapters": chapters, "cover": cover, "division": "contents" if entries else "documents", "notes_removed": removed}
 
 
 def _chapter(title, body, doc_kind):
@@ -634,7 +651,7 @@ class _NavToc(HTMLParser):
             self.cur[2] += data
 
 
-def read_docx(path):
+def read_docx(path, keep_notes=False):
     W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     try:
         z = zipfile.ZipFile(path)
@@ -680,10 +697,17 @@ def read_docx(path):
                     chapters.append(cur)
                 cur["text"].append(t)
         chapters = [{**c, "text": "\n".join(c["text"])} for c in chapters if c["text"]]
-    return {"title": title or stem(path), "author": author, "chapters": chapters, "lang": "zh" if zh else ""}
+    notes = []  # Word keeps them in files of their own; the ones without an id above 0 are separators
+    for part in ("word/footnotes.xml", "word/endnotes.xml"):
+        if part in z.namelist():
+            notes += [t for e in ET.fromstring(z.read(part)) if (e.get(W + "id") or "").isdigit() and int(e.get(W + "id")) > 0
+                      if (t := tidy("".join(x.text or "" for x in e.iter(W + "t"))))]
+    if keep_notes:
+        chapters += notes_chapter(notes, zh)
+    return {"title": title or stem(path), "author": author, "chapters": chapters, "lang": "zh" if zh else "", "notes_removed": 0 if keep_notes else len(notes)}
 
 
-def read_fb2(data, name):
+def read_fb2(data, name, keep_notes=False):
     try:
         root = ET.fromstring(data)
     except ET.ParseError as ex:
@@ -708,6 +732,7 @@ def read_fb2(data, name):
                 ext = {"image/png": ".png", "image/gif": ".gif"}.get(b.get("content-type", ""), ".jpg")
                 cover = (base64.b64decode(b.text or ""), ext)
     bodies = [b for b in root.findall(q("body")) if b.get("name") not in ("notes", "comments")]
+    notes = [s for b in root.findall(q("body")) if b.get("name") in ("notes", "comments") for s in b.findall(q("section"))]
     if not bodies:
         raise BookError("this FB2 book has no text")
     tops = [s for b in bodies for s in b.findall(q("section"))]
@@ -732,7 +757,15 @@ def read_fb2(data, name):
         if body:
             chapters.append({"title": t, "text": "\n".join(body), "kind": "front" if NOT_READ_TITLE.match(t) else "body"})
     zh = chinese(" ".join(c["text"][:500] for c in chapters[:5]))
-    return {"title": title or stem(name), "author": author, "chapters": chapters, "cover": cover, "lang": "zh" if zh else ""}
+    if keep_notes:
+        chapters += notes_chapter([line for s in notes for line in paras_of(s)], zh)
+    return {"title": title or stem(name), "author": author, "chapters": chapters, "cover": cover, "lang": "zh" if zh else "",
+            "division": "contents", "notes_removed": 0 if keep_notes else len(notes)}
+
+
+def notes_chapter(paras, zh):
+    """The notes a file keeps apart from its text, as a last chapter (not read unless it is chosen); [] without any."""
+    return [{"title": "注释" if zh else "Notes", "text": "\n".join(paras), "kind": "notes"}] if paras else []
 
 
 def read_with_textutil(path):
@@ -808,7 +841,7 @@ def pdf_paragraphs(pages):
     return [tidy(p) for p in paras if tidy(p)]
 
 
-def read_kindle(path):
+def read_kindle(path, keep_notes=False):
     with open(path, "rb") as f:
         head = f.read(4096)
     if head[60:68] not in (b"BOOKMOBI", b"TEXtREAd"):
@@ -823,14 +856,14 @@ def read_kindle(path):
         import mobi
     except ImportError as ex:
         if calibre():
-            return read_with_calibre(path)
+            return read_with_calibre(path, keep_notes)
         raise BookError("Kindle books (MOBI, AZW, AZW3) need the `mobi` package or Calibre, and neither is installed; or convert the book to EPUB first") from ex
     tmp, out = mobi.extract(path)
     try:
         if out.lower().endswith(".epub"):
-            book = read_epub(out)
+            book = read_epub(out, keep_notes)
         else:
-            book = read_html_text(decode(open(out, "rb").read()), path)
+            book = read_html_text(decode(open(out, "rb").read()), path, keep_notes)
             covers = [os.path.join(dp, f) for dp, _, fs in os.walk(tmp) for f in fs if "cover" in f.lower() and f.lower().endswith((".jpg", ".jpeg", ".png", ".gif"))]
             if covers:
                 book["cover"] = (open(covers[0], "rb").read(), os.path.splitext(covers[0])[1].lower())
@@ -845,7 +878,7 @@ def calibre():
     return shutil.which("ebook-convert") or next((p for p in ("/Applications/calibre.app/Contents/MacOS/ebook-convert",) if os.path.exists(p)), None)
 
 
-def read_with_calibre(path):
+def read_with_calibre(path, keep_notes=False):
     """Convert to EPUB with Calibre, then read the EPUB. The options are those ebook2audiobook uses (lib/core.py
     convert2epub, Apache License 2.0): one flowing document per chapter, chapters at page breaks."""
     with tempfile.TemporaryDirectory() as d:
@@ -855,15 +888,19 @@ def read_with_calibre(path):
                             "//*[name()='h1' or name()='h2' or name()='h3' or name()='h4' or name()='h5']", "--disable-font-rescaling"], capture_output=True)
         if r.returncode or not os.path.exists(out):
             raise BookError("Calibre could not convert this book: " + r.stderr.decode("utf-8", "replace").strip()[-200:])
-        return read_epub(out)
+        return read_epub(out, keep_notes)
 
 
 def stem(path):
     return re.sub(r"\.(fb2)$", "", os.path.splitext(os.path.basename(path))[0], flags=re.IGNORECASE)
 
 
-def read_book(path, name=None):
-    """The book at path (name: its original file name, for the format and the fallback title). Raises BookError."""
+def read_book(path, name=None, notes="drop"):
+    """The book at path (name: its original file name, for the format and the fallback title; notes: "drop" or "keep").
+    Raises BookError."""
+    if notes not in ("drop", "keep"):
+        raise ValueError('notes must be "drop" or "keep"')
+    keep = notes == "keep"
     name = name or os.path.basename(path)
     low = name.lower()
     ext = os.path.splitext(low)[1]
@@ -876,7 +913,7 @@ def read_book(path, name=None):
                 p = os.path.join(d, os.path.basename(inner))
                 with open(p, "wb") as f:
                     f.write(z.read(inner))
-                return read_book(p, os.path.basename(inner))
+                return read_book(p, os.path.basename(inner), notes)
     fmt = FORMATS.get(ext)
     if fmt is None:
         raise BookError(f"{ext or 'this'} files are not books this studio can read; it reads " + ", ".join(sorted(set(FORMATS.values()) - {"KFX"})))
@@ -887,21 +924,24 @@ def read_book(path, name=None):
         with open(path, "rb") as f:
             data = f.read()
     if fmt == "EPUB":
-        book = read_epub(path)
+        book = read_epub(path, keep)
     elif fmt in ("TXT", "Markdown"):
         book = read_txt(data, name)
     elif fmt == "HTML":
-        book = read_html_text(decode(data), name)
+        book = read_html_text(decode(data), name, keep)
     elif fmt == "DOCX":
-        book = read_docx(path)
+        book = read_docx(path, keep)
     elif fmt == "FB2":
-        book = read_fb2(data, name)
+        book = read_fb2(data, name, keep)
     elif fmt in ("RTF", "DOC", "ODT"):
         book = read_with_textutil(path)
     elif fmt == "PDF":
         book = read_pdf(path)
     else:
-        book = read_kindle(path)
+        book = read_kindle(path, keep)
+    parts_only = [c.pop("part", False) for c in book["chapters"]]
+    book["division"] = "parts" if any(parts_only) else book.get("division") or "headings"
+    book.setdefault("notes_removed", 0)
     book["title"] = html.unescape(book.get("title") or "") or stem(name)
     book["format"] = fmt
     book.setdefault("cover", None)

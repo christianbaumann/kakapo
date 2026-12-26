@@ -32,6 +32,8 @@
       <div id="namewrap"><div class="lbl-top"><label for="addname" data-i18n>Name</label></div><input class="field" name="name" id="addname" placeholder="Voice name, e.g. Anna" maxlength="40" autocomplete="off" data-i18n-placeholder></div>
       <div class="group">
         <div class="gr"><label for="clean" class="glabel" data-i18n>Remove background music</label><input class="switch" type="checkbox" role="switch" id="clean" name="clean" value="true"></div>
+        <div class="gr"><label for="keep_all" class="glabel" data-i18n>Keep all usable clips during music removal<span class="hint" data-i18n>Slower for long recordings. Keeps unusual deliveries that automatic selection may skip.</span></label><input class="switch" type="checkbox" role="switch" id="keep_all" name="keep_all" value="true"></div>
+        <div class="gr"><label for="preserve_level" class="glabel" data-i18n>Skip loudness normalization</label><input class="switch" type="checkbox" role="switch" id="preserve_level" name="preserve_level" value="true"></div>
         <div class="gr" title="For a conversation, interview or meeting: the speakers are found by their voices, and you name the ones to keep" data-i18n-title>
           <label for="multi" class="glabel" data-i18n>Several speakers<span class="hint" data-i18n>Find the speakers in the recordings, a voice for each</span></label><input class="switch" type="checkbox" role="switch" id="multi"></div>
       </div>
@@ -94,7 +96,7 @@
 <dialog id="dssheet" aria-labelledby="dstitle" style="width:min(600px, calc(100vw - 32px))">
   <form id="dsform" style="display:contents">
     <div class="sh-head"><h2 id="dstitle" data-i18n>Design a Voice</h2>
-      <p id="dssub" data-i18n>Breeze TTS 2 makes the voice once and keeps it as clips, calm and in six moods, so it sounds the same in every chapter. Breeze TTS 2 is for research and non-commercial use only.</p></div>
+      <p id="dssub" data-i18n>The voice is saved as clips that can be reused across chapters.</p></div>
     <div class="sh-body ds-edit" id="dsedit">
       <div id="dsnamewrap" class="ds-row"><label class="ds-lab" for="dsname" data-i18n>Name</label><input class="field" id="dsname" placeholder="Name of the voice" maxlength="40" autocomplete="off" data-i18n-placeholder></div>
       <div class="ds-desc">

@@ -28,7 +28,17 @@ import {
   rank,
   type Row,
 } from '../chapters/chapterReview'
-import { forget, pending, recordings, reopen, reports, resolved, retainedPicks } from './inbox'
+import {
+  forget,
+  maxReports,
+  olderResults,
+  pending,
+  recordings,
+  reopen,
+  reports,
+  resolved,
+  retainedPicks,
+} from './inbox'
 import { rateLabel } from './pace'
 import { useChapterCheck } from './checks'
 import PaceTargets from './PaceTargets.vue'
@@ -353,6 +363,12 @@ async function visit(address: string, row: Row) {
             >{{ ui('Second reading', '第二次识别') }} · {{ r.confirmation.heard }}</span
           >
         </button>
+        <details v-if="r.differences && r.differences.length > 1">
+          <summary>{{ ui('All differences', '所有差异') }} ({{ r.differences.length }})</summary>
+          <div v-for="(d, index) in r.differences" :key="index">
+            {{ d.expected.join(' ') || '—' }} → {{ d.heard.join(' ') || '—' }}
+          </div>
+        </details>
         <div
           class="issue-links"
           v-if="
@@ -388,6 +404,14 @@ async function visit(address: string, row: Row) {
       </button>
     </article>
     <button v-if="list.length > limit" class="btn" @click="limit += 40">{{ ui('More', '更多') }}</button>
+    <p v-if="olderResults">
+      {{
+        ui(
+          `Showing up to ${maxReports} recent reports per type. Reopen an older chapter or recording and check it again.`,
+          `每类最多保留 ${maxReports} 份近期报告。如需查看更早的结果，请重新打开章节或录音并再次检查。`,
+        )
+      }}
+    </p>
     <template v-if="other.length || saved.length">
       <h3>{{ ui('Other projects this session', '本次会话的其他项目') }}</h3>
       <div v-for="[address, r] in other" :key="address">

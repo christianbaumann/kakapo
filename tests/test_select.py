@@ -188,6 +188,11 @@ class Reason(unittest.TestCase):
         c = choose(preferred="acme.gone")
         self.assertIn("acme.gone, the one chosen, is not available", c.reason["en"])
 
+    def test_uninstalled_preference_explains_fallback(self):
+        c = choose(installed={"acme.small"}, preferred="acme.big")
+        self.assertIs(c.plugin, SMALL)
+        self.assertIn("Big, the one chosen, is not set up yet", c.reason["en"])
+
     def test_every_reason_is_one_sentence(self):
         for c in (choose(), choose(budget=1), choose(installed={"acme.mid"}, preferred="acme.big", budget=12)):
             self.assertEqual(c.reason["en"].count(". "), 0, c.reason["en"])

@@ -30,6 +30,13 @@ def prepare(studio, op="set_performance", message="", typed=False, **kwargs):
     return planner.prepare(chat, planner.validate(dict(steps=[dict(op=op, **kwargs)])))
 
 
+def test_model_ranges_only_narrow_the_editor_controls():
+    fields = performance_ops._controls(dict(speed=True, speed_range=[.8, 2.], hold=True,
+                                            ranges={"hold": dict(type="number", minimum=5.)})).model_json_schema()["properties"]
+    assert (fields["speed"]["minimum"], fields["speed"]["maximum"]) == (.8, 1.5)
+    assert "hold" not in fields
+
+
 def test_apply_mixed_performance_does_not_affect_other_takes(studio):
     old = rows(studio)
     preview = prepare(studio, mood="melancholic", mood2="fearful", mood_mix=.25, mood_strength=.7,

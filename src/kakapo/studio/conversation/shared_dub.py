@@ -23,9 +23,9 @@ def _reference_notes(segments, voice, t):
     """Use the same spans as Translate.prepare, without creating any voice clips before approval."""
     minimum = voice.seconds[0] if voice and voice.seconds else bindings.SHORTEST_VOICE_S
     for segment in segments:
-        low, high = bindings.Translate._voice_span(segment, segments)
+        low, high = bindings.Translate._voice_span(segment, segments, voice.seconds if voice else None)
         notes = []
-        if (low, high) != (segment["start"], segment["end"]):
+        if low != segment["start"]:
             notes.append(t("Brief line. Check the speaker borrowed from a nearby line.",
                            "台词很短，将用附近台词作为声音参考，请确认说话人。"))
         if high - low < minimum:
@@ -114,6 +114,9 @@ class Pending:
         binding = executor.binding(step["op"])
         binding.validate(step, self.draft, work.artifacts)
         ctx = bindings.Context(tmp=work.workspace, store=work, artifacts=work.artifacts)
+        speech = executor.registry.get(plan[3]["plugin"])
+        voice = speech.manifest.op("speak/1").voice if speech else None
+        ctx.reference_seconds = voice.seconds if voice else None
         prep, = binding.prepare(step, self.draft, ctx)
         if prep.item != self.item:
             raise ProjectError(t("Translation scope changed. Ask again.", "翻译范围有变，请重试。"))
@@ -151,7 +154,7 @@ def preview(studio, choice, plan, state, cancel, t, *, dialogue_only=False):
         target = plan[2]["args"]["to"]
         try:
             stem, rows, item = _source(work, draft, touched, plan[0]["clip"], target, t)
-            result = choice.run(item, cancel, t)
+            result = choice.run(item, cancel, t, speakers=[r.get("speaker") for r in rows])
         except shared_translate.Unusable:
             choice.check(cancel, t)
             return shared_translate.recovery(t, state, choice)

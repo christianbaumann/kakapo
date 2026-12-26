@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from kakapo import cancellation, config, llm
+from kakapo import cancellation, config, llm, llm_providers
 from kakapo.services import steps
 
 
@@ -20,31 +20,61 @@ def conversing():
     return llm.assistant_label() or selected()
 
 
+def project_scope(project):
+    return project if project is not None else SimpleNamespace(policy="personal", extra={})
+
+
+def choices(project=None):
+    """Ready, permitted local Directors that can be pinned for one production."""
+    return [item.public() for item in llm_providers.directors(project_scope(project))]
+
+
 class Director:
-    def __init__(self, project=None):
+    def __init__(self, project=None, *, choice=None):
         self.tool_search = None
-        self.model = selected()
-        self._identity = self._selection()
-        self._voice = llm.assistant_identity()
-        self.speaker = conversing()
+        self._project = project_scope(project)
+        self._pin = None
+        if choice is not None:
+            self._pin = next((item for item in llm_providers.directors(self._project) if item.id == choice), None)
+            if self._pin is None:
+                raise ValueError("Choose an available local Director for this production.")
+        self.model = self._pin.label if self._pin else selected()
+        self._identity = self._pin.snapshot if self._pin else self._selection()
+        self._voice = None if self._pin else llm.assistant_identity()
+        self.speaker = self.model if self._pin else conversing()
         self.produced = False
         self.calls = 0
         self.turns = 0
-        self._project = project if project is not None else SimpleNamespace(policy="personal", extra={})
         self._complete = None
         self._converse = None
 
     def _selection(self):
-        return llm.selection_identity()
+        return self._pin.identity() if self._pin else llm.selection_identity()
+
+    @property
+    def identity(self):
+        """For caches that must not mix different models behind the same display name."""
+        return self._identity
+
+    def structured(self, prompt, schema, *, max_tokens=800):
+        """The strict, retrying structured calls used to direct speech."""
+        return llm.ask(prompt, schema, max_tokens=max_tokens, completion=self.complete)
 
     @property
     def available(self):
-        if self._complete is None:
+        if self._pin:
+            if self._identity is None or self._selection() != self._identity:
+                return False
+            # Re-check the current project policy before each pass. The pinned target never falls back.
+            self._complete = self._pin.completion(self._project)
+        elif self._complete is None:
             self._complete = llm.local_completion(self._project) or False
         return bool(self._complete)
 
     def _own(self):
         """The assistant's own model, when one is chosen and this project may run it."""
+        if self._pin:
+            return None
         if self._converse is None:
             self._converse = llm.assistant_completion(self._project) or False
         return self._converse or None
@@ -55,7 +85,7 @@ class Director:
     @property
     def conversing(self):
         """Whether a local model can hold the conversation. Director tasks still need `available`."""
-        return bool(self._own()) or self.available
+        return not self._pin and (bool(self._own()) or self.available)
 
     @property
     def writes_code(self):
@@ -93,6 +123,8 @@ class Director:
     def converse(self, prompt, schema, *, max_tokens=400, decode=llm.parse_json):
         """A structured answer from the model that holds the conversation."""
         cancellation.checkpoint()
+        if self._pin:
+            raise ValueError("A production Director cannot take over the assistant conversation.")
         own = self._own()
         if not own:
             return self.ask(prompt, schema, max_tokens=max_tokens, decode=decode)

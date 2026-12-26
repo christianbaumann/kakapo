@@ -39,11 +39,20 @@ struct Book: Decodable, Identifiable, Hashable {
 
     func chapter(_ n: Int) -> Chapter? { chapters.first { $0.n == n } }
 
-    /// Up to `count` read chapters that are not made yet, the first after chapter `after` (from the start when none is).
+    // Chapter numbers are stable identifiers. Dividing a chapter inserts a new ID in reading order.
+    func following(_ n: Int, includeCurrent: Bool = false) -> [Chapter] {
+        guard let i = chapters.firstIndex(where: { $0.n == n }) else { return [] }
+        return chapters.dropFirst(includeCurrent ? i : i + 1).filter(\.include)
+    }
+
     func unmade(after: Int?, count: Int) -> [Int] {
         let pending = read.filter { !$0.isMade }
-        let ahead = pending.filter { $0.n > (after ?? Int.min) }
+        let ahead = after.map { following($0).filter { !$0.isMade } } ?? pending
         return Array((ahead.isEmpty ? pending : ahead).prefix(count).map(\.n))
+    }
+
+    func unmade(from n: Int, count: Int) -> [Int] {
+        following(n, includeCurrent: true).filter { !$0.isMade }.prefix(count).map(\.n)
     }
 }
 
@@ -96,6 +105,14 @@ struct ChapterProgress: Decodable, Hashable {
 /// The book job: the studio makes one book's chapters at a time, in the background.
 struct Job: Decodable, Equatable {
     var state: String  // idle | running | paused | done | failed
+    struct Workflow: Decodable, Equatable {
+        var id: String?
+    }
+    var workflow: Workflow?
+    var requiresStudio: Bool { workflow != nil || steps?.contains("score") == true }
+    func blocksNarration(for id: String) -> Bool {
+        book == id && requiresStudio && state != "done"
+    }
     var job: String?
     var book: String?
     var chapters: [Int]?

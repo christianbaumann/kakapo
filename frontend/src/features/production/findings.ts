@@ -38,7 +38,7 @@ export function previewable(row: Row) {
   )
     return false
   // Flattened peaks alone require listening. An isolated word substitution
-  // cannot trigger a retake either. For truncated evidence let the server decide.
+  // cannot trigger a retake either. Let the server decide on repeated substitutions.
   if (row.issues?.length === 1) {
     const code = row.issues[0].code
     if (code === 'hidden_clipping') return false

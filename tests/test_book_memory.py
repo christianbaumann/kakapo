@@ -70,11 +70,22 @@ def test_budget_preserves_whole_notes_and_shares_room_across_actors():
     lines = [{"label": role} for role in ("Jo", "Ed", "NARRATOR")]
     value = memory.context(None, book, 7, lines)["direction_notes"]
     assert "playful" in value and "slow" in value
-    assert len(value) <= memory.MAX_CHARS and len(value.splitlines()) <= memory.MAX_NOTES
-    assert all(text.endswith(" END") for text in value.splitlines())
+    *notes, left = value.splitlines()
+    assert len("\n".join(notes)) <= memory.MAX_CHARS and len(notes) <= memory.MAX_NOTES
+    assert all(text.endswith(" END") for text in notes)
+    assert left == f"({22 - len(notes)} more notes did not fit here)"  # said, not hidden
     for i in range(20):
         memory.remember(book, 4, "Jo", "relationship", "short", subject=str(i))
-    assert len(memory.context(None, book, 4, lines)["direction_notes"].splitlines()) == memory.MAX_NOTES
+    assert len(memory.context(None, book, 4, lines)["direction_notes"].splitlines()) == memory.MAX_NOTES + 1
+
+
+def test_a_pronunciation_spoken_here_is_never_left_out():
+    book = story()
+    for i in range(30):
+        memory.remember(book, 7, "Jo", "pronunciation", "y" * 100, subject=f"word{i}")
+    lines = [{"label": "Jo", "text": " ".join(f"word{i}" for i in range(30))}]
+    rows, left = memory.select(book, 7, lines)
+    assert (len(rows), left) == (30, 0)
 
 
 def test_voice_changes_keep_the_current_cast_and_the_original_note():

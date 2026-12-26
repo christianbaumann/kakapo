@@ -25,7 +25,13 @@ def _dialogue(project, assets, cid, at, seconds):
 
 
 def _repeat(audio, frames, sr):
-    if len(audio) < sr / 10 or len(audio) >= frames or frames / len(audio) > 512:
+    from .attachments import MAX_AUDIO
+
+    # Bound the decoded buffer independently of sample rate, channels and timeline length.
+    limit = min(len(audio) * 512, MAX_AUDIO // (audio.shape[1] * np.dtype(np.float32).itemsize))
+    if frames > limit:
+        raise ProjectError.refused(f"This recording can be looped up to {limit / sr:.2f} seconds.")
+    if len(audio) < sr / 10 or len(audio) >= frames:
         raise ProjectError("Choose a shorter, audible loop source and a longer scene.")
     cross = min(round(sr * .055), len(audio) // 5)
     weights = np.linspace(0, 1, cross, dtype=np.float32)[:, None]

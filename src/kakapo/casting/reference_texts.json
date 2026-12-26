@@ -1,0 +1,108 @@
+{
+  "en": {
+    "anchor": "The morning was quiet, and I walked slowly along the road to the village, thinking about what I would say.",
+    "delivery": " Calm, neutral delivery.",
+    "neutral": [
+      "I put the kettle on the stove and waited by the window until the rain began to ease.",
+      "We left the house before sunrise, and the road was empty all the way down to the river.",
+      "She said the train would be late again, so there was no point in hurrying to the station.",
+      "There is bread on the table and some soup in the pot, if you are hungry after the long walk.",
+      "He counted the coins twice, folded the letter, and put both of them back in the drawer.",
+      "The old bridge has been closed since spring, so you will have to go around by the mill."
+    ],
+    "examples": {
+      "happy": [
+        "We won! I can hardly believe it, after all those months of work we actually won the whole thing!",
+        "Oh, this is wonderful news, truly the best news I have heard all year, and I cannot wait to tell everyone.",
+        "Look at the garden this morning, every single tree is in flower at last, and the birds have all come back!"
+      ],
+      "sad": [
+        "I waited for him all through the winter, every evening by the window, and he never came back to us.",
+        "There is nothing left of the old house now, not the garden, not the kitchen, nothing at all.",
+        "I still miss her every single day, more than I could ever say, and it does not get any easier."
+      ],
+      "angry": [
+        "How dare you walk into my house and take what is mine, as if you had every right to it!",
+        "I have told you a hundred times to leave it alone, and you still did not listen to a single word!",
+        "Get out of my sight this instant, and do not ever think of coming back here again!"
+      ],
+      "fearful": [
+        "Did you hear that? Something is moving outside the door, and it is getting closer every second.",
+        "Please, I am begging you, do not leave me here alone in the dark, I cannot bear it.",
+        "It is right behind us, I can hear it breathing, we have to hide somewhere, quickly!"
+      ],
+      "disgusted": [
+        "Ugh, what on earth is that smell? Take it away from me before I am sick all over the floor.",
+        "I cannot believe you would put something so revolting in your mouth, and then ask for more.",
+        "That is the most disgraceful thing I have ever seen anyone do, and you should be ashamed of it."
+      ],
+      "surprised": [
+        "What? You are here? I was sure you were hundreds of miles away, on the other side of the sea!",
+        "No, really? After all these years of looking for you, it was you, living right next door?",
+        "Goodness me, I never in my life expected to see so many people waiting at the gate this morning!"
+      ]
+    },
+    "directions": {
+      "happy": "Happy.",
+      "sad": "Sad.",
+      "angry": "Angry.",
+      "fearful": "Afraid.",
+      "disgusted": "Disgusted.",
+      "surprised": "Surprised."
+    },
+    "milder": "Only slightly so. "
+  },
+  "zh": {
+    "anchor": "早上很安静，我沿着小路慢慢走到村口，一边走一边想，见了面该说些什么。",
+    "delivery": "语气平静自然。",
+    "neutral": [
+      "我把水壶放在炉子上，站在窗边等着，直到外面的雨慢慢小了下来。",
+      "天还没亮我们就出了门，一路走到河边，路上一个人也没有遇见。",
+      "她说火车今天又要晚点，所以用不着急急忙忙地赶去车站。",
+      "桌上有面包，锅里还有一点汤，走了这么远的路，饿了就吃一些吧。",
+      "他把铜钱数了两遍，又把信折好，一起放回了抽屉里。",
+      "那座旧桥从春天起就封了，你得绕到磨坊那边去才能过河。"
+    ],
+    "examples": {
+      "happy": [
+        "我们赢了！真不敢相信，忙了这么多个月，我们居然真的赢了！",
+        "太好了，这是我今年听到的最好的消息，我得赶快告诉大家！",
+        "快看院子里，花终于全都开了，连鸟儿也都飞回来了！"
+      ],
+      "sad": [
+        "我等了他整整一个冬天，天天守在窗边，可他再也没有回来。",
+        "老房子什么都没剩下了，院子没了，灶台也没了，什么都没有了。",
+        "我到现在还是天天想她，想得说不出话来，一点也没有好受些。"
+      ],
+      "angry": [
+        "你凭什么闯进我家里，拿走我的东西，好像这些本来就是你的一样！",
+        "我跟你说了多少遍别碰它，你就是一个字也听不进去！",
+        "马上给我滚出去，以后再也别让我在这儿看见你！"
+      ],
+      "fearful": [
+        "你听见了吗？门外有东西在动，而且越来越近了。",
+        "求求你，别把我一个人留在这黑地方，我真的受不了。",
+        "它就在我们后面，我都听见它喘气了，快找个地方躲起来！"
+      ],
+      "disgusted": [
+        "呃，这是什么味道？快拿开，我都快要吐出来了。",
+        "真没想到你会把这么恶心的东西往嘴里塞，还要再来一份。",
+        "这是我见过最不要脸的事，你自己就不觉得丢人吗？"
+      ],
+      "surprised": [
+        "什么？你怎么在这儿？我还以为你在千里之外，在海的那一边呢！",
+        "不会吧？找了你这么多年，原来你一直就住在隔壁？",
+        "天哪，我这辈子都没想到，一大早门口会等着这么多人！"
+      ]
+    },
+    "directions": {
+      "happy": "高兴。",
+      "sad": "悲伤。",
+      "angry": "生气。",
+      "fearful": "害怕。",
+      "disgusted": "厌恶。",
+      "surprised": "惊讶。"
+    },
+    "milder": "情绪轻一点。"
+  }
+}
