@@ -47,16 +47,25 @@ function editDirection(line_id: string, event: Event) {
   else if (i >= 0) directions[i].delivery = delivery
 }
 function changeKind(cue: Cue) {
+  delete cue.placement
   chooseModel(cue, '')
   setEnd(cue, '')
 }
 function changeLine(cue: Cue) {
-  cue.anchor = ''
+  cue.anchor = cue.placement ? lineText(cue.line_id) : ''
   setEnd(cue, '')
 }
 function setEnd(cue: Cue, id: string) {
-  if (id) cue.through_line_id = id
-  else delete cue.through_line_id
+  if (id) {
+    delete cue.placement
+    cue.through_line_id = id
+  } else delete cue.through_line_id
+}
+function setPlacement(cue: Cue, value: string) {
+  if (value === 'before' || value === 'after') {
+    cue.placement = value
+    if (!cue.anchor) cue.anchor = lineText(cue.line_id)
+  } else delete cue.placement
 }
 function chooseModel(cue: Cue, id: string) {
   if (id) cue.model = id
@@ -201,10 +210,29 @@ const lineText = (id: string) => props.lines.find((line) => line.id === id)?.tex
           )
         }}</small>
       </label>
+      <label v-if="cue.kind === 'sfx' && !cue.through_line_id">
+        {{ ui('Play effect', '音效播放时机') }}
+        <select
+          :value="cue.placement ?? 'anchor'"
+          @change="setPlacement(cue, ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="anchor">{{ ui('At the selected words', '在指定词句处') }}</option>
+          <option value="before">{{ ui('Before the line', '在此行之前') }}</option>
+          <option value="after">{{ ui('After the line', '在此行之后') }}</option>
+        </select>
+        <small v-if="cue.placement">{{
+          ui(
+            'Studio extends the pause if needed so the effect plays between voices.',
+            '必要时自动延长停顿，让音效在语音间隙播放。',
+          )
+        }}</small>
+      </label>
       <p dir="auto">{{ lineText(cue.line_id) }}</p>
       <div class="row">
         <label class="anchor"
-          >{{ ui('Start at these words', '从这些词开始') }}
+          >{{
+            cue.placement ? ui('Related words', '相关词句') : ui('Start at these words', '从这些词开始')
+          }}
           <textarea
             rows="1"
             v-model="cue.anchor"

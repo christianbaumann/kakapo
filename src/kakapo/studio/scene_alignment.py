@@ -36,6 +36,9 @@ def cue_offset(cue, clip, row):
     estimate even at the first character until we have a matching timestamp.
     """
     text, length = row["text"], row["dur_s"]
+    if (lead := cue.get("lead_s")) is not None:
+        # Measured from the edge of the recording, so no word times are involved.
+        return round(length + lead if cue.get("placement") == "after" else -lead, 6), "aligned"
     phrase = cue.get("anchor")
     pos = text.find(phrase) if isinstance(phrase, str) and phrase.strip() else -1
     if pos < 0 or text.find(phrase, pos + 1) >= 0:

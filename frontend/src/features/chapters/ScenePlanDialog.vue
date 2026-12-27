@@ -353,8 +353,8 @@ onBeforeUnmount(() => {
           {{
             staged
               ? ui(
-                  'AI Kakapo plans the story, performances, sound effects, optional music and mix in separate passes. Uncheck for a quicker single pass.',
-                  'AI Kakapo 分步规划剧情、演绎、音效、可选配乐和混音。取消勾选可快速一次完成。',
+                  'AI Kakapo plans the story, performances, ambience, actions, optional music and mix in separate passes. Uncheck for a quicker single pass.',
+                  'AI Kakapo 分步规划剧情、演绎、环境声、动作音效、可选配乐和混音。取消勾选可快速一次完成。',
                 )
               : ui('AI Kakapo plans the whole scene in one pass.', 'AI Kakapo 一次完成整个场景的规划。')
           }}

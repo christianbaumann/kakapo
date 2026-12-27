@@ -47,6 +47,10 @@ test('a reviewed scene can seed other chapters, then resume without duplicating 
           answer: { directions: [{ line_id: v.lines[1].id, delivery: '', pause_before_s: 1 }] },
         },
         {
+          field: 'backgrounds',
+          answer: { backgrounds: [] },
+        },
+        {
           field: 'cues',
           answer: {
             cues: index

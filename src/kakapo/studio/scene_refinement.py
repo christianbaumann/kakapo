@@ -105,7 +105,8 @@ The reviewer hears isolated speech. Cue prompts are intentions, not evidence of 
 Phrase the summary as listening suggestions. Never claim to hear a cue or report masking without a measured finding.
 Return JSON with a short summary of what to check, and only useful changes in three lists. Use [] to keep a part.
 levels: cue number and gain_db relative to speech, negative for quieter. Compare measured under_db (positive is quieter)
-and overlapping sounds. Preserve intentional subtlety. Bring up wanted sounds that are buried. Protect speech.
+and overlapping sounds. A placement of before or after reserves a gap beside the line. Keep these beats distinct from
+the surrounding ambience. A cue with through_line_id continues under speech, even across pauses. Preserve intentional subtlety. Bring up wanted sounds that are buried. Protect speech.
 pauses: line_id and pause_before_s in seconds. Use actual speech durations and cue endings to leave room for reactions.
 performances: only when can_redirect is true and the evidence suggests an acting problem. A delivery is a short playable
 direction in the language of the line or one exact choice from controls. When fit is possible_conflict, compare
@@ -139,7 +140,9 @@ def refine(studio, project, original_lines, lines, key, direct, expected, cancel
     mix = mix_check(studio, capture, first)
     report = dict(lines=observations, mix=mix, **labels(agent, session))
     original = scene["plan"]
-    cues = [dict(cue=i, kind=c["kind"], prompt=c["prompt"], duration_s=position.get("span_s", c["duration_s"]), **position)
+    cues = [dict(cue=i, kind=c["kind"], prompt=c["prompt"], line_id=c["line_id"],
+                 placement=c.get("placement", "anchor"), through_line_id=c.get("through_line_id"),
+                 duration_s=position.get("span_s", c["duration_s"]), **position)
             for i, (c, position) in enumerate(zip(original["cues"], first["cues"], strict=True), 1)]
     data = dict(brief=scene["brief"], guidance=agent.selected_skill.read().body, intent=original["intent"],
                 script=source, controls=controls, directions=original["directions"], measurements=observations,
@@ -159,6 +162,12 @@ def refine(studio, project, original_lines, lines, key, direct, expected, cancel
     draft, audio = production.stage(studio, revised, original_lines, target, direct, expected, cancel, defaults,
                                     capture=snapshot, reuse=capture)
     cancellation.checkpoint()
+    # A shorter pause may still need all its original time for the sound inside it.
+    # Compare the resulting clock and recordings before offering a second audition.
+    if (capture["requests"] == snapshot["requests"] and first["cues"] == audio["cues"]
+            and all(capture["rows"][i]["gap_s"] == snapshot["rows"][i]["gap_s"] for i in indices)
+            and original["cues"] == plan["cues"]):
+        return report, None
     report["revised_mix"] = mix_check(studio, snapshot, audio)
     report["retakes"] = []
     for i, request in snapshot["requests"].items():

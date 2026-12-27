@@ -340,12 +340,17 @@ def test_a_runtime_can_enforce_the_schema():
     schema = json.dumps(scene_planner._schema({line["id"]: line["text"] for line in LINES}))
     grammar = xgrammar.Grammar.from_json_schema(schema, any_whitespace=False, strict_mode=True)
     accepts = lambda obj: testing._is_grammar_accept_string(grammar, json.dumps(obj, ensure_ascii=False))  # noqa: E731
-    explicit = good()
+    explicit = good(new_setting_lines=[], backgrounds=[])
+    for item in explicit["cues"]:
+        item["placement"] = "anchor"
     explicit["directions"] = [dict(line_id=d["line_id"], pause_before_s=d.get("pause_before_s"), delivery=d["delivery"])
                               for d in explicit["directions"]]
-    assert accepts(explicit) and accepts(good(directions=[], cues=[]))
-    assert not accepts(good(directions=[dict(line_id="ln-7", pause_before_s=61, delivery="Low")]))
-    assert not accepts(good(directions=[], cues=[cue(line_id="ln-1")])) and not accepts(good(directions=[], cues=[cue(gain_db=3)]))
+    assert accepts(explicit) and accepts(good(directions=[], cues=[], new_setting_lines=[], backgrounds=[]))
+    assert not accepts(good(directions=[], cues=[]))
+    assert not accepts(dict(explicit, cues=[cue()]))
+    assert not accepts(dict(explicit, directions=[dict(line_id="ln-7", pause_before_s=61, delivery="Low")]))
+    assert not accepts(dict(explicit, cues=[cue(line_id="ln-1", placement="before")]))
+    assert not accepts(dict(explicit, cues=[cue(gain_db=3, placement="anchor")]))
 
 
 def test_cinematic_planning_keeps_timing_separate_from_text_and_honours_gap_choices(model):
@@ -399,14 +404,14 @@ def test_staged_plan_uses_one_director_and_passes_only_validated_decisions(model
     timing = {"ln-7": dict(speech_s=3.1, gap_s=0., estimated=False)}
     directions = [dict(line_id="ln-8", delivery="breathless", pause_before_s=.5)]
     effect, music = good()["cues"]
-    model.replies += [dict(intent=intent, include_music=True, new_setting_lines=[]), dict(directions=directions), dict(cues=[effect]), dict(cues=[music]), mix_all(effect, music)]
+    model.replies += [dict(intent=intent, include_music=True, new_setting_lines=[]), dict(directions=directions), dict(backgrounds=[]), dict(cues=[effect]), dict(cues=[music]), mix_all(effect, music)]
     result = plan(staged=True, project=project, timing=timing, max_cue_s={"sfx": 4}, brief="")
     assert result == dict(intent=intent, directions=directions, cues=[effect, music])
     assert model.projects == [project]
-    start, speech, fx, score, mix = model.sent
-    for sent, field in zip(model.sent, ("intent", "directions", "cues", "cues", "keep"), strict=True):
+    start, speech, ambience, fx, score, mix = model.sent
+    for sent, field in zip(model.sent, ("intent", "directions", "backgrounds", "cues", "cues", "keep"), strict=True):
         assert sent.schema["required"] == list(sent.schema["properties"]) == ([field, "include_music", "new_setting_lines"] if field == "intent" else [field])
-        assert payload(sent)["lines"][0] == dict(LINES[0], **timing["ln-7"])
+        assert payload(sent)["lines"][0] == (LINES[0] if sent is ambience else dict(LINES[0], **timing["ln-7"]))
         assert payload(sent)["brief"] == "" and payload(sent)["guidance"] == SKILL.body
         assert "<air>" not in sent.prompt
     assert "previous" not in payload(start)
@@ -428,18 +433,19 @@ def test_staged_plan_uses_one_director_and_passes_only_validated_decisions(model
 ])
 def test_a_failed_effect_retries_only_that_pass(model, wrong):
     music = good()["cues"][1]
-    model.replies += [dict(intent="Tension.", include_music=True, new_setting_lines=[]), dict(directions=[]), wrong, dict(cues=[cue()]), dict(cues=[music]), mix_all(cue(), music)]
+    model.replies += [dict(intent="Tension.", include_music=True, new_setting_lines=[]), dict(directions=[]), dict(backgrounds=[]), wrong,
+                      dict(cues=[cue()]), dict(cues=[music]), mix_all(cue(), music)]
     assert plan(staged=True, brief="", max_cue_s={"sfx": 3})["cues"] == [cue(), music]
-    assert len(model.sent) == 6
-    assert payload(model.sent[3]) == payload(model.sent[2])
-    assert "Your previous answer was refused" in model.sent[3].prompt
+    assert len(model.sent) == 7
+    assert payload(model.sent[4]) == payload(model.sent[3])
+    assert "Your previous answer was refused" in model.sent[4].prompt
 
 
 def test_staged_mood_delivery_stays_in_the_speech_models_choices(model):
     controls = dict(mode="mood", choices=["curious", "calm"])
     direction = dict(line_id="ln-8", delivery="curious", pause_before_s=0)
     model.replies += [dict(intent="Expect an answer.", include_music=False, new_setting_lines=[]), dict(directions=[dict(direction, delivery="loud")]),
-                      dict(directions=[direction]), dict(cues=[])]
+                      dict(directions=[direction]), dict(backgrounds=[]), dict(cues=[])]
     assert plan(staged=True, controls=controls, brief="Voice alone.") == dict(intent="Expect an answer.", directions=[direction], cues=[])
     assert payload(model.sent[1])["controls"] == controls
     assert model.sent[1].schema["properties"]["directions"]["items"]["properties"]["delivery"]["enum"] == [*controls["choices"], ""]
@@ -449,23 +455,23 @@ def test_staged_mood_delivery_stays_in_the_speech_models_choices(model):
 def test_staged_performance_retries_a_direction_too_long_to_perform(model):
     direction = dict(line_id="ln-8", delivery="anxious")
     long = dict(direction, delivery="x" * (director.WORDS_MAX + 1))
-    model.replies += [dict(intent="Wait.", include_music=False, new_setting_lines=[]), dict(directions=[long]), dict(directions=[direction]), dict(cues=[])]
+    model.replies += [dict(intent="Wait.", include_music=False, new_setting_lines=[]), dict(directions=[long]), dict(directions=[direction]), dict(backgrounds=[]), dict(cues=[])]
     assert plan(staged=True, controls={"mode": "words"})["directions"] == [direction]
     assert "Shorten delivery" in model.sent[2].prompt
 
 
 def test_staged_notes_can_be_kept_for_a_voice_without_controls(model):
     direction = dict(line_id="ln-8", delivery="curious", pause_before_s=None)
-    model.replies += [dict(intent="Wait.", include_music=False, new_setting_lines=[]), dict(directions=[direction]), dict(cues=[])]
+    model.replies += [dict(intent="Wait.", include_music=False, new_setting_lines=[]), dict(directions=[direction]), dict(backgrounds=[]), dict(cues=[])]
     assert plan(staged=True, controls={"mode": "notes"})["directions"] == [dict(line_id="ln-8", delivery="curious")]
     assert "a note for the reader" in model.sent[1].prompt
 
 
 def test_staged_never_returns_a_partial_plan(model):
-    model.replies += [dict(intent="Wait.", include_music=False, new_setting_lines=[]), dict(directions=[]), "bad", "bad", dict(cues=[])]
+    model.replies += [dict(intent="Wait.", include_music=False, new_setting_lines=[]), dict(directions=[]), dict(backgrounds=[]), "bad", "bad", dict(cues=[])]
     with pytest.raises(ValueError, match=r"usable scene plan \(sfx\)"):
         plan(staged=True)
-    assert len(model.sent) == 4
+    assert len(model.sent) == 5
 
 
 def test_staged_rechecks_the_reviewed_skill_on_each_pass(model, monkeypatch):
@@ -487,10 +493,12 @@ def test_staged_rechecks_the_reviewed_skill_on_each_pass(model, monkeypatch):
 def test_staged_rechecks_remaining_context_before_each_pass(model):
     model.context_tokens = 4096
     lines = [dict(id=f"l{i}", text="Text", role="A") for i in range(12)]
-    model.replies += [dict(intent="Calm.", include_music=False, new_setting_lines=[]), dict(directions=[dict(line_id=x["id"], delivery="词"*290) for x in lines])]
+    model.replies += [dict(intent="Calm.", include_music=False, new_setting_lines=[]),
+                      dict(directions=[dict(line_id=x["id"], delivery="词"*290) for x in lines]), dict(backgrounds=[])]
     with pytest.raises(ValueError, match="do not fit"):
         plan(lines=lines, staged=True)
-    assert len(model.sent) == 2
+    assert len(model.sent) == 3
+    assert "previous" not in payload(model.sent[-1])  # location pass omits performance notes
 
 
 def test_staged_cancellation_stops_before_the_next_pass(model, monkeypatch):
@@ -514,8 +522,11 @@ def test_staged_responses_fit_the_runtime_grammar(model):
     testing = pytest.importorskip("xgrammar.testing")
     performance = dict(line_id="ln-7", pause_before_s=None, delivery="bright")
     effect, music = good()["cues"]
-    effect["through_line_id"] = None
-    answers = [dict(intent="Morning.", include_music=True, new_setting_lines=[]), dict(directions=[performance]), dict(cues=[effect]), dict(cues=[music]), mix_all(effect, music)]
+    effect["placement"] = "before"
+    selection = mix_all(effect, music)
+    effect.pop("gain_db")
+    music.pop("gain_db")
+    answers = [dict(intent="Morning.", include_music=True, new_setting_lines=[]), dict(directions=[performance]), dict(backgrounds=[]), dict(cues=[effect]), dict(cues=[music]), selection]
     model.replies += answers
     plan(staged=True, controls=dict(mode="mood", choices=["neutral", "bright"]), max_cue_s={"sfx": 3})
     for sent, answer in zip(model.sent, answers, strict=True):
@@ -527,31 +538,31 @@ def test_staged_responses_fit_the_runtime_grammar(model):
 def test_mix_runs_only_when_there_are_candidates_and_can_choose_silence(model, music, effects):
     score = [cue(kind="music")] if music else []
     fx = [cue()] if effects else []
-    model.replies += [dict(intent="Wait.", include_music=music, new_setting_lines=[]), dict(directions=[]), dict(cues=fx)]
+    model.replies += [dict(intent="Wait.", include_music=music, new_setting_lines=[]), dict(directions=[]), dict(backgrounds=[]), dict(cues=fx)]
     if music:
         model.replies.append(dict(cues=score))
     model.replies += [dict(keep=[])]
     assert plan(staged=True, brief="Keep the voice alone.")["cues"] == []
-    assert len(model.sent) == 3 + int(music) + int(music or effects)
+    assert len(model.sent) == 4 + int(music) + int(music or effects)
 
 
 def test_effects_can_use_all_the_cue_slots_but_still_goes_through_the_mix(model):
     effects = [cue(prompt=f"Action {i}") for i in range(scene_planner.MAX_CUES)]
-    model.replies += [dict(intent="Varied.", include_music=False, new_setting_lines=[]), dict(directions=[]), dict(cues=effects),
+    model.replies += [dict(intent="Varied.", include_music=False, new_setting_lines=[]), dict(directions=[]), dict(backgrounds=[]), dict(cues=effects),
                       dict(keep=[dict(index=2, gain_db=-15)])]
     assert plan(staged=True, brief="")["cues"] == [dict(effects[1], gain_db=-15)]
-    assert len(model.sent) == 4
+    assert len(model.sent) == 5
 
 
 def test_cinematic_ambience_can_carry_a_passage_without_music(model):
     skill = skills.bundled()["cinematic-storytelling"]
     lines = [dict(id="shore", role="Narrator", text="The tide rolled over the stones."),
              dict(id="end", role="Narrator", text="I waited.")]
-    surf = cue(line_id="shore", through_line_id="end", anchor="tide", prompt="Surf tumbling over pebbles", duration_s=4)
+    surf = cue(line_id="shore", through_line_id="end", anchor=lines[0]["text"], prompt="Surf tumbling over pebbles", duration_s=4)
     model.replies += [dict(intent="Let the surf carry the scene.", include_music=False, new_setting_lines=[]), dict(directions=[]),
-                      dict(cues=[surf]), mix_all(surf)]
-    assert plan(lines=lines, staged=True, brief="", skill=skill)["cues"] == [surf]
-    assert len(model.sent) == 4
+                      dict(backgrounds=[dict(line_id="shore", prompt=surf["prompt"], gain_db=-9)]), dict(cues=[]), mix_all(surf)]
+    assert plan(lines=lines, staged=True, brief="", skill=skill, max_cue_s={"sfx": 4})["cues"] == [surf]
+    assert len(model.sent) == 5
     mix = model.sent[-1]
     assert payload(mix)["candidates"] == [dict(index=1, **surf)]
     assert payload(mix)["guidance"] == skill.body
@@ -559,17 +570,68 @@ def test_cinematic_ambience_can_carry_a_passage_without_music(model):
 
 def test_score_decision_is_structured_and_can_decline_music_in_any_skill(model):
     model.replies += [dict(intent="Quiet.", include_music="false", new_setting_lines=[]), dict(intent="Quiet.", include_music=False, new_setting_lines=[]),
-                      dict(directions=[]), dict(cues=[])]
+                      dict(directions=[]), dict(backgrounds=[]), dict(cues=[])]
     assert plan(staged=True, skill=SKILL, brief="")["cues"] == []
     assert "Choose true or false" in model.sent[1].prompt
-    assert len(model.sent) == 4
+    assert len(model.sent) == 5
 
 
-def test_director_can_end_an_ambient_span_at_a_change_of_location(model):
-    first = cue(through_line_id=LINES[-1]["id"])
-    model.replies += [dict(intent="Move inside.", include_music=False, new_setting_lines=[LINES[-1]["id"]]),
-                      dict(directions=[]), dict(cues=[first]), mix_all(first)]
-    result = plan(staged=True, brief="")
-    assert result["cues"] == [dict(first, through_line_id=LINES[1]["id"])]
-    assert payload(model.sent[-1])["candidates"][0]["through_line_id"] == LINES[1]["id"]
-    assert scene_planner.validate_plan(good(cues=[first]), LINES)["cues"] == [first]
+def test_settings_bound_backgrounds_and_only_actions_can_reserve_space(model):
+    lines = [dict(id="a", text="The engines hummed.", role="N"), dict(id="b", text="We landed.", role="N"),
+             dict(id="c", text="The hatch opened.", role="N"), dict(id="d", text="I stood in the meadow.", role="N")]
+    first = dict(line_id="a", prompt="steady engine hum", gain_db=-20)
+    last = dict(line_id="d", prompt="insects in tall grass", gain_db=-18)
+    action = cue(line_id="c", anchor="hatch", prompt="metal latch", placement="before")
+    model.replies += [dict(intent="Land.", include_music=False, new_setting_lines=["c", "d"]), dict(directions=[]),
+                      dict(backgrounds=[first, last]), dict(cues=[action]), mix_all(first, last, action)]
+    result = plan(lines=lines, timing={"d": dict(speech_s=1.7)}, staged=True, brief="", max_cue_s={"sfx": 4})
+    a, b, c = result["cues"]
+    assert a == dict(first, kind="sfx", through_line_id="b", anchor=lines[0]["text"], duration_s=4)
+    assert b == dict(last, kind="sfx", through_line_id="d", anchor=lines[3]["text"], duration_s=1.7)
+    assert c == action
+    assert model.sent[2].schema["properties"]["backgrounds"]["items"]["properties"]["line_id"]["enum"] == ["a", "c", "d"]
+    assert "through_line_id" not in model.sent[3].schema["properties"]["cues"]["items"]["properties"]
+
+
+def test_an_action_cannot_loop_even_with_a_provider_ignoring_the_grammar(model):
+    action = cue(placement="after")
+    model.replies += [dict(intent="Pause.", include_music=False, new_setting_lines=[]), dict(directions=[]),
+                      dict(backgrounds=[]), dict(cues=[cue(through_line_id="ln-8")]), dict(cues=[action]), mix_all(action)]
+    assert plan(staged=True)["cues"] == [action]
+    assert "Only settings" in model.sent[4].prompt
+    old = good(cues=[cue(through_line_id="ln-8")])
+    assert scene_planner.validate_plan(old, LINES) == old
+
+
+@pytest.mark.parametrize("item", [cue(placement="before", through_line_id="ln-8"),
+                                  cue(placement="after", kind="music"), cue(placement="invalid")])
+def test_placement_is_only_for_one_shots(item):
+    with pytest.raises(ValueError):
+        scene_planner.validate_plan(good(cues=[item]), LINES)
+
+
+def test_quick_plan_respects_setting_changes_and_silence(model):
+    bed = dict(line_id="ln-7", prompt="Urban traffic", gain_db=-18)
+    model.replies += [good(backgrounds=[bed], new_setting_lines=["ln-8"], cues=[cue(placement="after")])]
+    background, event = plan(max_cue_s={"sfx": 3})["cues"]
+    assert background["through_line_id"] == "ln-7" and background["duration_s"] == 3
+    assert event == cue(placement="after")
+
+def test_isolated_actions_can_repeat_while_simultaneous_duplicates_are_refused(model):
+    sound = cue(placement="before", prompt="Single electronic pulse")
+    series = [sound, sound, dict(sound, placement="after")]
+    model.replies += [dict(intent="Signal.", include_music=False, new_setting_lines=[]), dict(directions=[]),
+                      dict(backgrounds=[]), dict(cues=series), mix_all(*series)]
+    assert plan(staged=True)["cues"] == series
+    with pytest.raises(ValueError, match="repeats an earlier cue"):
+        scene_planner.validate_plan(good(cues=[cue(), cue()]), LINES)
+
+
+def test_background_can_start_and_stop_in_one_room(model):
+    room = [dict(id=str(i), role="N", text=text) for i, text in enumerate(
+        ("I sat in the lab.", "The fan started.", "I worried.", "It shut off."))]
+    fan = dict(line_id="1", prompt="Steady motor hum")
+    model.replies += [dict(intent="Test.", include_music=False, new_setting_lines=["1", "3"]), dict(directions=[]),
+                      dict(backgrounds=[fan]), dict(cues=[]), dict(keep=[dict(index=1, gain_db=-20)])]
+    bed, = plan(lines=room, staged=True)["cues"]
+    assert (bed["line_id"], bed["through_line_id"]) == ("1", "2")

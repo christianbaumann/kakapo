@@ -9,9 +9,10 @@ from kakapo import book_project, books, director
 from kakapo.project.model import ProjectError
 from kakapo.project.store import ProjectStore
 from kakapo.runtime import policy, select
+from kakapo.tts import joining
 
-from . import backing, chapter_review, chapter_strip, scene_alignment, scene_planner
-from .conversation import balance, mix, mix_audio, model_parameters, preview, score_edit, tasks
+from . import backing, chapter_review, chapter_strip, scene_alignment, scene_ambience, scene_planner
+from .conversation import balance, mix_audio, model_parameters, preview, score_edit, tasks
 from .narration import line_request
 from .timeline_plan import revision
 
@@ -102,6 +103,60 @@ def _protect(clear, lines, rows, intervals):
                 raise ValueError(f"A new cue overlaps protected line {i+1}. Shorten or move the cue.")
 
 
+def _reserve(workflow, project, lines, indices, plan, seconds):
+    """Make room for the sounds that play on their own before or after a line.
+
+    seconds: the length of each planned cue. Returns the pause to keep before each
+    affected line by index, and how far each such cue starts from its line's edge.
+    The chapter's own pause between lines separates every sound from its neighbours.
+    A pause already there counts towards the room. An earlier scene can have used
+    part of the same gap, so its sounds keep their place beside their own line.
+    """
+    pace = workflow.engine.pace or chapter_strip.PACE
+    air = pace["gap_same"]
+    clips = book_project.narration_clips(project)
+    index = {clip.id: i for i, clip in enumerate(clips)}
+    used = {}  # (line the gap comes before, side): seconds already taken from that side
+    times = workflow.plans.store.times(project)
+    for clip in (project.clips[cid] for track in chapter_strip.shown(project) for cid in track.clips if cid in project.clips):
+        cue, place = clip.extra.get("scene_cue") or {}, clip.placement
+        side = cue.get("placement")
+        # A sound moved by hand is the user's now, and no longer holds the gap.
+        if side in ("before", "after") and place.get("anchor") in index and place.get("offset_s") == cue["offset_s"]:
+            key = index[place["anchor"]] + (side == "after"), side
+            reach = cue["lead_s"] + (times[clip.id][1] if side == "after" else 0.)
+            used[key] = max(used.get(key, 0.), reach)
+
+    at = {lines[i]["id"]: i for i in indices}
+    beats = {}
+    for k, cue in enumerate(plan["cues"]):
+        side = cue.get("placement")
+        if side in ("before", "after"):
+            beats.setdefault((at[cue["line_id"]] + (side == "after"), side), []).append(k)
+    leads = {}
+    for (gap, side), cues in beats.items():
+        reach = used.get((gap, side), 0.)
+        # Work outwards from the line, so the sounds of either side are heard in plan order.
+        for k in cues if side == "after" else reversed(cues):
+            leads[k] = round(reach + air + (seconds[k] if side == "before" else 0.), 6)
+            reach += air + seconds[k]
+        used[gap, side] = reach
+
+    pauses = joining.chapter_pauses(lines, pace)
+    changed = {at[x["line_id"]] for x in plan["directions"] if x.get("pause_before_s") is not None}
+    gaps = {}
+    for i in sorted({gap for gap, _ in beats} | {gap for gap, _ in used if gap in changed}):
+        if i == len(lines):
+            continue  # nothing follows the last line
+        needed = used.get((i, "after"), 0.) + used.get((i, "before"), 0.) + air
+        if needed > scene_planner.PAUSE_S[1]:
+            raise ValueError(f"The sounds before line {i+1} need more than {scene_planner.PAUSE_S[1]} seconds. Shorten or remove one.")
+        if needed > pauses[i] and chapter_review.flags(project, clips[i], lines[i])["locked"]:
+            raise ValueError(f"Line {i+1} is protected and needs a longer pause for this sound. Move the sound or review the lock.")
+        gaps[i] = round(max(pauses[i], needed), 6)
+    return gaps, leads
+
+
 def _speech(workflow, project, lines, indices, plan, direct):
     """Leave existing takes intact unless the user explicitly requests new performances."""
     from . import scene_direction
@@ -171,22 +226,59 @@ def prepare(workflow, project, lines, scene, direct, defaults):
     if any(t.solo for t in project.tracks):
         raise ValueError("Turn off Solo before previewing a scene.")
     pending, voice, notes = _speech(workflow, project, lines, indices, plan, direct)
+    for i in indices:
+        for row in plan["directions"]:
+            if row["line_id"] == lines[i]["id"] and row.get("pause_before_s") is not None:
+                lines[i]["production_gap_s"] = row["pause_before_s"]
+    # Refuse what cannot fit before any model runs. The rendered lengths decide the actual pauses.
+    _reserve(workflow, project, lines, indices, plan, [cue["duration_s"] for cue in plan["cues"]])
     jobs = _jobs(workflow.plans, project, plan["cues"], defaults)
     return indices, pending, voice, jobs, notes
 
 
-def _fit_ambience(store, clip, seconds):
-    """Start from the original generated take on every preview, including after timing edits."""
-    import soundfile as sf
+def _surround(cues, leads, rows, by_id, seconds):
+    """Let a background hold through the sounds that open or close its own setting.
 
-    info = sf.info(store.recording_path(clip.take))
-    frames = round(seconds * info.samplerate)
-    if frames < 1:
-        raise ValueError("Choose a longer passage for the ambience.")
-    if frames > info.frames:
-        mix.loop_source(store, clip, seconds)
-    elif frames < info.frames:
-        clip.trim.update(end_s=seconds, fade_out_s=min(.32, seconds / 8))
+    Returns how far such a background starts before its first line, and how far it
+    lasts beyond its last. A sound after one setting always ends before a sound that
+    opens the next, so neighbouring backgrounds stay apart.
+    """
+    early, late = {}, {}
+    for k, cue in enumerate(cues):
+        if not (end := cue.get("through_line_id")):
+            continue
+        text = rows[by_id[cue["line_id"]]]["text"]
+        opening = [leads[j] for j in leads if cues[j]["placement"] == "before" and cues[j]["line_id"] == cue["line_id"]]
+        # An anchor further into the line is a chosen entrance.
+        if opening and not any(ch.isalnum() for ch in text[:max(0, text.find(cue["anchor"]))]):
+            early[k] = max(opening)
+        late[k] = max((leads[j] + seconds[j] for j in leads
+                       if cues[j]["placement"] == "after" and cues[j]["line_id"] == end), default=0.)
+    return early, late
+
+
+def _positions(cues, leads, by_id, clips, rows, seconds):
+    """Where each cue starts on the chapter's clock, how long it is heard, its distance from
+    its line when that is measured from the line's edge rather than from a phrase, and how
+    long each background lasts after its final line."""
+    early, late = _surround(cues, leads, rows, by_id, seconds)
+    leads = {**leads, **early}
+    offsets, intervals, tails = [], [], {}
+    for k, cue in enumerate(cues):
+        i = by_id[cue["line_id"]]
+        offset, how = scene_alignment.cue_offset(dict(cue, lead_s=leads.get(k)), clips[i], rows[i])
+        position = dict(start_s=round(rows[i]["start_s"] + offset, 6), timing=how)
+        if end := cue.get("through_line_id"):
+            final = rows[by_id[end]]
+            position["span_s"] = round(final["start_s"] + final["dur_s"] + late[k] - position["start_s"], 6)
+            tails[k] = round(late[k], 6)
+            if position["span_s"] <= 0:
+                raise ValueError("Choose an ambience end after its start.")
+        elif k in leads:
+            position["span_s"] = round(seconds[k], 6)
+        offsets.append(position)
+        intervals.append((position["start_s"], position.get("span_s", seconds[k])))
+    return offsets, intervals, leads, tails
 
 
 def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, capture=None, reuse=None):
@@ -207,11 +299,19 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
         else:
             lines[i]["res"] = workflow.narration.book_line(request, None)
     lang = workflow.shelf.get(bid).get("lang")
-    pauses = {x["line_id"]: x["pause_before_s"] for x in scene["plan"]["directions"] if x.get("pause_before_s") is not None}
-    for i in indices:
-        if lines[i]["id"] in pauses:
-            lines[i]["production_gap_s"] = pauses[lines[i]["id"]]
-    layout = chapter_strip.layout(engine.root, lines, engine.pace, lang)
+    cues = scene["plan"]["cues"]
+    pauses = {x["line_id"] for x in scene["plan"]["directions"] if x.get("pause_before_s") is not None}
+    kept = {i: lines[i]["production_gap_s"] for i in indices if lines[i]["id"] in pauses}
+
+    def clock(seconds):
+        """The chapter with room for sounds of these lengths."""
+        gaps, leads = _reserve(workflow, project, lines, indices, scene["plan"], seconds)
+        gaps = {**kept, **gaps}
+        timed = [dict(line, production_gap_s=gaps[i]) if i in gaps else line for i, line in enumerate(lines)]
+        return gaps, leads, timed, chapter_strip.layout(engine.root, timed, engine.pace, lang)
+
+    seconds = [cue["duration_s"] for cue in cues]
+    gaps, leads, timed, layout = clock(seconds)
     rows = layout["lines"]
     if any(not rows[i]["audio"] for i in indices):
         raise ValueError("Some narration could not be read. Check the selected voices and try again.")
@@ -227,29 +327,18 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
                 state["results"][line["key"]] = line["res"]
                 state["failures"].pop(line["key"], None)
             chapters.write(bid, n, state, lambda: project.name, lambda _: project.extra["mirror"], lang)
-        draft = chapter_strip.narrate(work, bid, n, lines, layout, engine.pace, persist=False)
+        draft = chapter_strip.narrate(work, bid, n, timed, layout, engine.pace, persist=False)
         work.settle(draft)
         clips = book_project.narration_clips(draft)
-        for i in indices:
-            if lines[i]["id"] in pauses:
-                draft.extra.setdefault("production_gaps", {})[clips[i].id] = pauses[lines[i]["id"]]
+        for i, gap in gaps.items():
+            draft.extra.setdefault("production_gaps", {})[clips[i].id] = gap
         by_id = {lines[i]["id"]: i for i in indices}
-        offsets = []
-        for cue, job in zip(scene["plan"]["cues"], jobs, strict=True):
-            i = by_id[cue["line_id"]]
-            offset, how = scene_alignment.cue_offset(cue, clips[i], rows[i])
-            job["args"]["start_s"] = round(rows[i]["start_s"] + offset, 6)
-            position = dict(start_s=job["args"]["start_s"], timing=how)
-            if end := cue.get("through_line_id"):
-                final = rows[by_id[end]]
-                position["span_s"] = round(final["start_s"] + final["dur_s"] - position["start_s"], 6)
-                if position["span_s"] <= 0:
-                    raise ValueError("Choose an ambience end after its start.")
-            offsets.append(position)
-        groups, intervals = [], []
+        offsets, intervals, leads, tails = _positions(cues, leads, by_id, clips, rows, seconds)
+        for job, position in zip(jobs, offsets, strict=True):
+            job["args"]["start_s"] = position["start_s"]
+        groups = []
         if jobs:
             clear = {line for item in project.extra[SCENES].values() for line in item["plan"].get("clear_lines", [])}
-            intervals = [(p["start_s"], p.get("span_s", job["args"]["dur_s"])) for p, job in zip(offsets, jobs, strict=True)]
             _protect(clear, lines, rows, intervals)
             executor.check(project.id, jobs)
             # Only the clock may change between the two renders of a layer.
@@ -275,16 +364,34 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
                 existing = {t.id for t in draft.tracks}
                 capture.update(sources=sources, groups=groups, tracks=deepcopy([t for t in after.tracks if t.id not in existing]),
                                clips={cid: deepcopy(after.clip(cid)) for cid in touched})
-            for (cid,), position in zip(groups, offsets, strict=True):
-                if "span_s" in position:
+            if leads:
+                # A model rarely returns the exact length requested. Fit the pauses to what it made.
+                times = work.times(after)
+                seconds = [times[cid][1] for (cid,) in groups]
+                gaps, leads, timed, layout = clock(seconds)
+                rows = layout["lines"]
+                clips = book_project.narration_clips(after)
+                for i, gap in gaps.items():
+                    clips[i].placement["gap_s"] = after.extra["production_gaps"][clips[i].id] = gap
+                offsets, intervals, leads, tails = _positions(cues, leads, by_id, clips, rows, seconds)
+                for k, ((cid,), position) in enumerate(zip(groups, offsets, strict=True)):
+                    place = after.clip(cid).placement = dict(start_s=position["start_s"])
+                    if k in leads:
+                        # Belongs to its own line even when it starts under the one before.
+                        i = by_id[cues[k]["line_id"]]
+                        place.update(anchor=clips[i].id, offset_s=round(position["start_s"] - rows[i]["start_s"], 6))
+            originals = {}
+            for cue, (cid,), position in zip(cues, groups, offsets, strict=True):
+                if cue.get("through_line_id"):
                     clip = after.clip(cid)
                     if clip.kind != "effect" or not clip.take:
                         raise ProjectError("The model did not produce the requested ambience.")
-                    _fit_ambience(work, clip, position["span_s"])
+                    originals[cid] = clip.take
+                    scene_ambience.fit(work, clip, position["span_s"])
             backing.route_generated(draft, after, jobs)
             work.settle(after)
             listening = score_edit.listening_view(after, layout)
-            for cue, group, position in zip(scene["plan"]["cues"], groups, offsets, strict=True):
+            for k, (cue, group, position) in enumerate(zip(cues, groups, offsets, strict=True)):
                 cid, = group
                 clip = after.clip(cid)
                 if clip.kind != {"music": "music", "sfx": "effect"}[cue["kind"]] or not clip.take:
@@ -296,6 +403,13 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
                 position["under_db"] = measured.reading(after)["under_db"]
                 clip.extra["scene_cue"] = dict(line_id=cue["line_id"], anchor=cue["anchor"],
                                                offset_s=clip.placement["offset_s"], timing=position["timing"])
+                if k in leads:
+                    clip.extra["scene_cue"]["lead_s"] = leads[k]
+                    if side := cue.get("placement"):
+                        clip.extra["scene_cue"]["placement"] = side
+                if cid in originals:
+                    clip.extra["scene_cue"].update(through_line_id=cue["through_line_id"], tail_s=tails[k],
+                                                   span_s=position["span_s"], fit=scene_ambience.snapshot(clip, originals[cid]))
             actual = work.times(after)
             _protect(clear, lines, rows, [actual[c] for c in touched])
             draft = after
