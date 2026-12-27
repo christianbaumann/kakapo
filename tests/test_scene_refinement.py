@@ -211,3 +211,21 @@ def test_voice_only_without_listener_can_adjust_timing_but_cannot_redirect(scene
     assert rows(studio)[1]["production_gap_s"] == 1.1
     s.post("undo", token=saved["undo"])
     assert rows(studio) == original
+
+
+def test_ambience_reuses_original_source_when_review_adds_a_pause(scenes, models, desk):
+    s = scenes
+    a, b = s.data["lines"][:2]
+    plan = deepcopy(s.data["scenes"][s.key]["plan"])
+    plan["cues"][0].update(line_id=a["id"], anchor=a["text"], through_line_id=b["id"], duration_s=.5)
+    plan["directions"].append(dict(line_id=b["id"], delivery="", pause_before_s=.25))
+    s.post("save", plan=plan)
+    models.answer["pauses"] = [dict(line_id=b["id"], pause_before_s=1.75)]
+    first = s.post("preview", refine=True, providers=s.post("check", refine=True))
+    second = first["alternative"]
+    assert len(models.renders) == 1
+    assert second["cues"][0]["span_s"] - first["cues"][0]["span_s"] == pytest.approx(1.5)
+    s.post("apply", token=second["token"])
+    [clip] = [c for c in s.project().clips.values() if c.kind == "effect"]
+    assert len(clip.takes) == 2
+    assert desk.store.artifacts.record(clip.take)["inputs"] == [clip.takes[0]]

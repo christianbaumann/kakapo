@@ -16,6 +16,9 @@ Select only the new sounds to generate. Each retained prompt makes a separate au
 Skip commands to stop, mute or fade existing audio, requests for silence and descriptions of absent sounds. Omit them entirely, regardless of their proposed level.
 Reject cues that depend on continuing a previous clip. Keep real sounds that happen to fade.
 For voice alone, return an empty keep list.
+An effect with through_line_id continues to the end of that line, across pauses. Its duration_s describes the source only.
+Keep the defining ambience behind the voice while the setting lasts. Skip duplicate backgrounds and silent transitions.
+If the same sound is proposed as both music and an effect, choose only one. Use music for a score and sfx for the environment.
 Check overlaps against speech_s and gap_s in seconds. A direction's pause_before_s replaces the gap. Leave room for speech. Keep foreground actions audible above the background.
 Return keep in strictly increasing candidate index order, with each selected index once and its target gain_db ({low} to {high} relative to speech, more negative is quieter).
 Return the JSON only.
@@ -32,6 +35,7 @@ Return the JSON only.
         scene_planner._fields(answer, "Mix", ("keep",))
         selected = []
         previous = 0
+        sources = {}
         for item in scene_planner._items(answer["keep"], "Mix entries", len(cues)):
             scene_planner._fields(item, "Mix entry", ("index", "gain_db"))
             index = item["index"]
@@ -39,7 +43,12 @@ Return the JSON only.
                 raise ValueError(f"Use candidate indices from 1 to {len(cues)} once each in increasing order.")
             previous = index
             gain = scene_planner._number(item["gain_db"], "The mix level", scene_planner.GAIN_DB)
-            selected.append(dict(cues[index - 1], gain_db=gain))
+            cue = cues[index - 1]
+            source = cue["line_id"], cue["anchor"], " ".join(cue["prompt"].casefold().split())
+            if source in sources:
+                raise ValueError(f"Candidates {sources[source]} and {index} duplicate one sound. Choose at most one of them.")
+            sources[source] = index
+            selected.append(dict(cue, gain_db=gain))
         # An ordered subset of validated cues with validated gains remains a valid scene.
         return dict(plan, cues=selected)
 

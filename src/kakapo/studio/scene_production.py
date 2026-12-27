@@ -11,7 +11,7 @@ from kakapo.project.store import ProjectStore
 from kakapo.runtime import policy, select
 
 from . import backing, chapter_review, chapter_strip, scene_alignment, scene_planner
-from .conversation import balance, mix_audio, model_parameters, preview, score_edit, tasks
+from .conversation import balance, mix, mix_audio, model_parameters, preview, score_edit, tasks
 from .narration import line_request
 from .timeline_plan import revision
 
@@ -175,6 +175,20 @@ def prepare(workflow, project, lines, scene, direct, defaults):
     return indices, pending, voice, jobs, notes
 
 
+def _fit_ambience(store, clip, seconds):
+    """Start from the original generated take on every preview, including after timing edits."""
+    import soundfile as sf
+
+    info = sf.info(store.recording_path(clip.take))
+    frames = round(seconds * info.samplerate)
+    if frames < 1:
+        raise ValueError("Choose a longer passage for the ambience.")
+    if frames > info.frames:
+        mix.loop_source(store, clip, seconds)
+    elif frames < info.frames:
+        clip.trim.update(end_s=seconds, fade_out_s=min(.32, seconds / 8))
+
+
 def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, capture=None, reuse=None):
     """A revised preview may change acting, pauses, cue placement and levels only.
     Keep every unchanged recording identical for a meaningful comparison.
@@ -225,11 +239,18 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
             i = by_id[cue["line_id"]]
             offset, how = scene_alignment.cue_offset(cue, clips[i], rows[i])
             job["args"]["start_s"] = round(rows[i]["start_s"] + offset, 6)
-            offsets.append(dict(start_s=job["args"]["start_s"], timing=how))
-        groups = []
+            position = dict(start_s=job["args"]["start_s"], timing=how)
+            if end := cue.get("through_line_id"):
+                final = rows[by_id[end]]
+                position["span_s"] = round(final["start_s"] + final["dur_s"] - position["start_s"], 6)
+                if position["span_s"] <= 0:
+                    raise ValueError("Choose an ambience end after its start.")
+            offsets.append(position)
+        groups, intervals = [], []
         if jobs:
             clear = {line for item in project.extra[SCENES].values() for line in item["plan"].get("clear_lines", [])}
-            _protect(clear, lines, rows, [(j["args"]["start_s"], j["args"]["dur_s"]) for j in jobs])
+            intervals = [(p["start_s"], p.get("span_s", job["args"]["dur_s"])) for p, job in zip(offsets, jobs, strict=True)]
+            _protect(clear, lines, rows, intervals)
             executor.check(project.id, jobs)
             # Only the clock may change between the two renders of a layer.
             sources = [dict(job, args={k: v for k, v in job["args"].items() if k != "start_s"}) for job in jobs]
@@ -254,6 +275,12 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
                 existing = {t.id for t in draft.tracks}
                 capture.update(sources=sources, groups=groups, tracks=deepcopy([t for t in after.tracks if t.id not in existing]),
                                clips={cid: deepcopy(after.clip(cid)) for cid in touched})
+            for (cid,), position in zip(groups, offsets, strict=True):
+                if "span_s" in position:
+                    clip = after.clip(cid)
+                    if clip.kind != "effect" or not clip.take:
+                        raise ProjectError("The model did not produce the requested ambience.")
+                    _fit_ambience(work, clip, position["span_s"])
             backing.route_generated(draft, after, jobs)
             work.settle(after)
             listening = score_edit.listening_view(after, layout)
@@ -281,7 +308,7 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
         cue["model"] = provider
     start = rows[indices.start]["start_s"] - rows[indices.start]["gap_s"]
     last = rows[indices.stop - 1]
-    end = max([last["start_s"] + last["dur_s"]] + [j["args"]["start_s"] + j["args"]["dur_s"] for j in jobs])
+    end = max([last["start_s"] + last["dur_s"]] + [start + duration for start, duration in intervals])
     view = preview.audible(score_edit.listening_view(draft, layout))
     if capture is not None:
         capture.update(requests=pending, results={i: lines[i]["res"] for i in pending}, view=view, rows=rows)

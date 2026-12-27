@@ -251,3 +251,41 @@ def test_planner_duration_hints_use_ready_local_options_only(scenes, studio, mon
     assert scene_production.planning_context(executor, scenes.project(), [scenes.key])[1] == {"sfx": 7}
     choices[0] = plugin("one", None)
     assert scene_production.planning_context(executor, scenes.project(), [scenes.key])[1] == {}
+
+
+@pytest.mark.parametrize("seconds", [0.5, 5.])
+def test_ambient_span_fits_actual_voice_and_pause_and_preserves_source(scenes, desk, seconds):
+    s = scenes
+    a, b = s.data["lines"][:2]
+    plan = s.data["scenes"][s.key]["plan"]
+    plan["directions"].append(dict(line_id=b["id"], delivery="", pause_before_s=1.2))
+    plan["cues"][0].update(line_id=a["id"], anchor=a["text"], through_line_id=b["id"], duration_s=seconds)
+    s.post("save", plan=plan)
+    result = s.post("preview", providers=s.post("check"))
+    saved = s.post("apply", token=result["token"])
+    project = s.project()
+    [cid] = [cid for track in chapter_strip.shown(project) for cid in track.clips]
+    times = desk.store.times(project)
+    last = book_project.narration_clips(project)[1]
+    assert sum(times[cid]) == pytest.approx(sum(times[last.id]), abs=.001)
+    assert result["cues"][0]["span_s"] == pytest.approx(times[cid][1], abs=.001)
+    clip = project.clip(cid)
+    if seconds < times[cid][1]:
+        assert desk.store.artifacts.record(clip.take)["inputs"] == [clip.takes[0]]
+    else:
+        assert clip.trim["end_s"] < seconds
+    s.post("undo", token=saved["undo"])
+    assert not chapter_strip.shown(s.project())
+
+
+def test_ambient_span_cannot_run_backwards_or_across_a_clear_line(scenes):
+    s = scenes
+    a, b = s.data["lines"][:2]
+    plan = s.data["scenes"][s.key]["plan"]
+    cue = plan["cues"][0]
+    cue["through_line_id"] = a["id"]
+    s.post("save", 409, plan=plan)
+    cue.update(line_id=a["id"], anchor=a["text"], through_line_id=b["id"], duration_s=.3)
+    plan["clear_lines"] = [b["id"]]
+    s.post("save", plan=plan)
+    assert "protected" in s.post("preview", 409, providers=s.post("check"))["detail"]

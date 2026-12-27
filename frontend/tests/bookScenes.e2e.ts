@@ -38,12 +38,14 @@ test('a reviewed scene can seed other chapters, then resume without duplicating 
       request,
       [],
       [first, second].flatMap((v, index) => [
-        { field: 'intent', answer: { intent: 'Leave a pause.' } },
+        {
+          field: 'intent',
+          answer: { intent: 'Leave a pause.', include_music: false, new_setting_lines: [] },
+        },
         {
           field: 'directions',
           answer: { directions: [{ line_id: v.lines[1].id, delivery: '', pause_before_s: 1 }] },
         },
-        { field: 'cues', answer: { cues: [] } },
         {
           field: 'cues',
           answer: {

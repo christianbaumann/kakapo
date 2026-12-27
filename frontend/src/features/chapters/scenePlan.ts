@@ -8,6 +8,7 @@ export interface SceneLine {
 export interface Cue {
   kind: 'music' | 'sfx'
   line_id: string
+  through_line_id?: string
   anchor: string
   prompt: string
   duration_s: number
@@ -77,7 +78,7 @@ export interface Preview {
   url: string
   start_s: number
   end_s: number
-  cues: { start_s: number; timing: 'estimated' | 'aligned'; under_db?: number }[]
+  cues: { start_s: number; timing: 'estimated' | 'aligned'; span_s?: number; under_db?: number }[]
 }
 
 export function chapterPlans(book: string, chapter: number) {

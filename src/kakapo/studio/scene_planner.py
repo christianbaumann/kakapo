@@ -1,8 +1,8 @@
 """Turn one skill, the user's brief and a scene's saved lines into an editable plan.
 
 The local model proposes; validate_plan() decides. An answer that breaks a rule is asked for once more and
-then refused. Nothing is clamped, renamed, dropped or filled in by the host, so what the user reviews is what
-the model wrote. A plan renders nothing and grants nothing.
+then refused. Generated anchors may resolve a unique typographic quote variant back to its exact source phrase.
+The words in the book are never changed. A plan renders nothing and grants nothing.
 """
 from __future__ import annotations
 
@@ -58,13 +58,17 @@ Give pauses here, not in delivery.
 """
 _CUES = f"""Every cue adds a new sound that will be made and heard, so each needs \
 a reason to be there. Silence, or a sound that stops, fades or stays away, is never a cue: leave it out, and use pause_before_s \
-when a silence needs a length. An earlier sound ends by itself after its duration_s. Return an empty list when the scene is better without any.
+when a silence needs a length. A fixed sound ends by itself after its duration_s. Return an empty list when the scene is better without any.
   kind is music or sfx. line_id is copied from lines. anchor marks the moment the sound starts: the shortest meaningful phrase that \
 occurs only once in that line, beginning at the word the sound belongs to, not the whole sentence. Copy it exactly, with the same \
 spelling and punctuation.
   prompt describes the sound to make and nothing else, in at most {MAX_PROMPT} characters. duration_s is {DURATION_S[0]} to {DURATION_S[1]} seconds. \
 gain_db is {GAIN_DB[0]} to {GAIN_DB[1]} relative to speech. A negative level keeps a cue below speech. Speech must stay easy to understand.
   max_cue_s, if supplied, gives the local duration limit in seconds for each listed kind. Keep each cue within its limit.
+  through_line_id: for continuous environmental ambience (sfx), set this to the id of the LAST line in the same setting,
+even if only the first line mentions it. Anchor at the first words of the establishing line. The sound spans all intervening
+lines and pauses. duration_s is the length of the source recording, crossfaded on repeat or trimmed to fit.
+For a discrete action or music use null. Keep one-time events and voices out of a repeating texture.
 Before returning, check the plan against the intent. Keep timing out of the delivery text. \
 Each cue generates an independent audio clip from its prompt alone. Put the full evolution of a sound in one prompt.
 """
@@ -75,16 +79,24 @@ _INSTRUCTIONS = (_SCENE + "Return JSON with:\n" + _INTENT + _DIRECTIONS + _DELIV
 # Earlier decisions are passed back as data. Each request can only fill its own part of the plan.
 _TASKS = {
     "intent": "Direct the scene. Identify the turn, the sound of the setting and which moments need space. "
-              "State whether the scene calls for music, effects or speech alone. Return only the intent field.\n" + _INTENT,
+              "If the setting changes, identify what we hear before and after the move. State exactly when the old sound ends. "
+              "Return intent, include_music and new_setting_lines. For new_setting_lines list in order the first line ID "
+              "in each new acoustic space where the previous background should end. Exclude the opening line. "
+              "Use [] when the setting stays the same. Set include_music to true only for a separate instrumental score "
+              "requested in the brief or specifically called for by the scene and guidance. If speech, ambience "
+              "and actions carry the scene, choose false. Environmental sound is always an effect.\n" + _INTENT,
     "directions": "Direct the cast. Follow the changes in the characters' intentions. Leave time for reactions and any "
                   "planned sounds. Keep the existing cast and script. Return only the directions field.\n" + _DIRECTIONS,
-    "music": "Compose the instrumental score. Describe its instrumentation, rhythm and movement. "
-             "Each clip is generated independently. For a continuous score, use one self-contained prompt spanning "
-             "the passage, including changes in the music. Add separate clips only for independent pieces. "
-             "Keep physical events for the effects pass. Leave room in the shared cue budget for those effects.",
-    "sfx": "Design sound effects. Consider ambience and distinct actions from the listener's position. "
-           "Use the performance pauses and existing music to find space for audible foreground details. "
-           "Only return new effects. Never repeat the existing score.",
+    "sfx": "Design audible surroundings and foreground actions from the listener's position. "
+           "Keep instruments and scores out of this pass. They have their own music generator. "
+           "Use sfx for environmental sound, including sustained ambience. Time actions to the performance. "
+           "When the listener moves into a different acoustic space, end the first ambience on the last line "
+           "before the move and establish the new space separately. Keep backgrounds audible under the voice. "
+           "If music is planned, leave room in the shared cue budget for it.",
+    "music": "Plan the requested instrumental score given the brief, guidance and sounds already planned. "
+             "Return an empty cues list when those sounds and speech carry the scene or the intent calls for no score. "
+             "Environmental sounds belong to the effects pass. For requested music, follow the brief. "
+             "For each independent piece, describe its instrumentation and evolution in one self-contained prompt.",
 }
 
 
@@ -145,9 +157,18 @@ def _line_id(value, name, scene):
     return value
 
 
-def _anchor(value, name, text):
+_QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
+
+
+def _anchor(value, name, text, *, generated=False):
     _text(value, name, MAX_SCENE_CHARS)
     start = text.find(value)
+    if generated and start < 0:
+        # Only one-to-one punctuation substitutions preserve the source offsets.
+        folded, phrase = text.translate(_QUOTES), value.translate(_QUOTES)
+        pos = folded.find(phrase)
+        if pos >= 0 and folded.find(phrase, pos + 1) < 0:
+            return text[pos:pos + len(value)]
     if start < 0:
         raise ValueError(f"{name} must be copied exactly from its line. {json.dumps(value[:80], ensure_ascii=False)} is not in it.")
     if text.find(value, start + 1) >= 0:
@@ -156,7 +177,7 @@ def _anchor(value, name, text):
     return value
 
 
-def validate_plan(data, lines):
+def validate_plan(data, lines, *, generated=False):
     """A new, JSON-safe copy of a model's or user's plan for exactly these lines. ValueError says what is wrong."""
     scene = _scene(lines)
     _fields(data, "The plan", ("intent", "directions", "cues"))
@@ -176,14 +197,19 @@ def validate_plan(data, lines):
     placed = set()
     for i, item in enumerate(_items(data["cues"], "Cues", MAX_CUES), 1):
         name = f"Cue {i}"
-        _fields(item, name, ("kind", "line_id", "anchor", "prompt", "duration_s", "gain_db"))
+        _fields(item, name, ("kind", "line_id", "anchor", "prompt", "duration_s", "gain_db"), ("through_line_id",))
         if item["kind"] not in ("music", "sfx"):
             raise ValueError(f"{name} must be music or sfx.")
         line_id = _line_id(item["line_id"], name, scene)
-        cue = dict(kind=item["kind"], line_id=line_id, anchor=_anchor(item["anchor"], f"The anchor of {name.lower()}", scene[line_id]),
+        cue = dict(kind=item["kind"], line_id=line_id, anchor=_anchor(item["anchor"], f"The anchor of {name.lower()}", scene[line_id], generated=generated),
                    prompt=_text(item["prompt"], f"The prompt of {name.lower()}", MAX_PROMPT),
                    duration_s=_number(item["duration_s"], f"The duration of {name.lower()}", DURATION_S),
                    gain_db=_number(item["gain_db"], f"The level of {name.lower()}", GAIN_DB))
+        if item.get("through_line_id") is not None:
+            end = _line_id(item["through_line_id"], name, scene)
+            if item["kind"] != "sfx" or list(scene).index(end) < list(scene).index(line_id):
+                raise ValueError(f"{name} can span lines only for ambience and must finish on or after its starting line.")
+            cue["through_line_id"] = end
         # Different sounds may start together. The same sound at the same place is a repeat.
         key = cue["kind"], line_id, scene[line_id].find(cue["anchor"]), " ".join(cue["prompt"].split()).casefold()
         if key in placed:
@@ -211,6 +237,14 @@ def _schema(scene, *, field=None, kind=None, remaining=MAX_CUES, duration=DURATI
         cues=dict(type="array", maxItems=remaining, items=obj(
             kind=dict(type="string", enum=[kind] if kind else ["music", "sfx"]), line_id=line, anchor=text, prompt=text,
             duration_s=number(duration), gain_db=number(GAIN_DB))))
+    if field == "intent":
+        return obj(intent=text, include_music=dict(type="boolean"),
+                   new_setting_lines=dict(type="array", items=line, maxItems=len(scene) - 1))
+    if kind != "music":
+        item = parts["cues"]["items"]
+        item["properties"]["through_line_id"] = dict(anyOf=[line, dict(type="null")])
+        if kind == "sfx":
+            item["required"].append("through_line_id")
     return obj(**parts) if field is None else obj(**{field: parts[field]})
 
 
@@ -272,7 +306,7 @@ def structured(director, instructions, data, schema, validate, wanted, *, stage=
 
 
 def _generated(answer, lines, instructions):
-    plan = validate_plan(answer, lines)
+    plan = validate_plan(answer, lines, generated=True)
     # A constrained model can fill a valid string field by quoting its
     # format instructions verbatim. Retry before sending that to an audio model.
     rules = {line.strip() for line in instructions.splitlines()}
@@ -283,10 +317,10 @@ def _generated(answer, lines, instructions):
 
 def _staged(director, scene, lines, data, controls):
     """Each step returns a validated, increasingly complete plan. Only the final plan leaves this function."""
-    def step(stage, previous, wanted):
+    def step(stage, previous, wanted, *, reserve=0):
         kind = stage if stage in ("music", "sfx") else None
         field = "cues" if kind else stage
-        remaining = MAX_CUES - len(previous.get("cues", []))
+        remaining = MAX_CUES - len(previous.get("cues", [])) - reserve
         duration = DURATION_S
         rules = _SCENE
         moods = None
@@ -311,12 +345,29 @@ def _staged(director, scene, lines, data, controls):
             rules += _PAUSES
         if kind:
             duration = (DURATION_S[0], min(DURATION_S[1], data.get("max_cue_s", {}).get(kind, DURATION_S[1])))
+            if kind == "sfx":
+                request = dict(request, include_music=include_music, new_setting_lines=changes)
             rules += (f" Return only cues, a list of up to {remaining} new sounds with kind {kind}. "
                       "Use an empty list when this layer is unwanted. The brief takes precedence.\n" + _CUES)
+        if kind == "sfx":
+            rules += ("Check every through_line_id against changes in the listener's surroundings. Stop the background "
+                      "before a change of place or perspective. Use null for single events.\n")
         rules += _ONLY
         schema = _schema(scene, field=field, kind=kind, remaining=remaining, duration=duration, moods=moods)
 
         def validate(answer):
+            if stage == "intent":
+                _fields(answer, "Scene direction", ("intent", "include_music", "new_setting_lines"))
+                if type(answer["include_music"]) is not bool:
+                    raise ValueError("Choose true or false for include_music.")
+                boundaries = _items(answer["new_setting_lines"], "Setting changes", len(scene) - 1)
+                previous_line = 0
+                for line in boundaries:
+                    index = order[_line_id(line, "Setting change", scene)]
+                    if index <= previous_line:
+                        raise ValueError("List setting changes in order after the opening line.")
+                    previous_line = index
+                return _text(answer["intent"], "The intent", MAX_INTENT), answer["include_music"], boundaries
             _fields(answer, "This answer", (field,))
             candidate = dict(directions=[], cues=[])
             candidate.update(previous)
@@ -330,6 +381,15 @@ def _staged(director, scene, lines, data, controls):
             else:
                 candidate.update(answer)
             plan = _generated(candidate, lines, rules)
+            if stage == "sfx":
+                # The director sets acoustic boundaries. A sustained effect can stop sooner,
+                # and an explicit subsequent edit can bridge settings.
+                for cue in plan["cues"]:
+                    if end := cue.get("through_line_id"):
+                        for change in changes:
+                            if order[cue["line_id"]] < order[change] <= order[end]:
+                                cue["through_line_id"] = lines[order[change] - 1]["id"]
+                                break
             if stage == "directions" and controls.get("mode") == "words":
                 for row in plan["directions"]:
                     if len(row["delivery"]) > WORDS_MAX:
@@ -340,11 +400,12 @@ def _staged(director, scene, lines, data, controls):
 
         return structured(director, rules, request, schema, validate, wanted, stage=stage)
 
-    directed = step("intent", {}, MAX_INTENT)
-    performed = step("directions", dict(intent=directed["intent"]), 200 + 70 * len(scene))
-    scored = step("music", performed, 1200)
+    order = {key: i for i, key in enumerate(scene)}
+    intent, include_music, changes = step("intent", {}, MAX_INTENT + 20 * len(scene))
+    performed = step("directions", dict(intent=intent), 200 + 70 * len(scene))
+    effects = step("sfx", performed, 1200, reserve=1 if include_music else 0)
     from . import scene_mix_plan
-    plan = scored if len(scored["cues"]) == MAX_CUES else step("sfx", scored, 1200)
+    plan = step("music", effects, 1200) if include_music else effects
     return scene_mix_plan.mix(director, data, plan)
 
 

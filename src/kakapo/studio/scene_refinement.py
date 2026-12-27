@@ -139,7 +139,7 @@ def refine(studio, project, original_lines, lines, key, direct, expected, cancel
     mix = mix_check(studio, capture, first)
     report = dict(lines=observations, mix=mix, **labels(agent, session))
     original = scene["plan"]
-    cues = [dict(cue=i, kind=c["kind"], prompt=c["prompt"], duration_s=c["duration_s"], **position)
+    cues = [dict(cue=i, kind=c["kind"], prompt=c["prompt"], duration_s=position.get("span_s", c["duration_s"]), **position)
             for i, (c, position) in enumerate(zip(original["cues"], first["cues"], strict=True), 1)]
     data = dict(brief=scene["brief"], guidance=agent.selected_skill.read().body, intent=original["intent"],
                 script=source, controls=controls, directions=original["directions"], measurements=observations,

@@ -46,6 +46,18 @@ function editDirection(line_id: string, event: Event) {
   else if (i >= 0 && !delivery && directions[i].pause_before_s === undefined) directions.splice(i, 1)
   else if (i >= 0) directions[i].delivery = delivery
 }
+function changeKind(cue: Cue) {
+  chooseModel(cue, '')
+  setEnd(cue, '')
+}
+function changeLine(cue: Cue) {
+  cue.anchor = ''
+  setEnd(cue, '')
+}
+function setEnd(cue: Cue, id: string) {
+  if (id) cue.through_line_id = id
+  else delete cue.through_line_id
+}
 function chooseModel(cue: Cue, id: string) {
   if (id) cue.model = id
   else delete cue.model
@@ -120,15 +132,11 @@ const lineText = (id: string) => props.lines.find((line) => line.id === id)?.tex
     </div>
     <section v-for="(cue, i) in plan.cues" :key="i" class="cue">
       <div class="row">
-        <select
-          v-model="cue.kind"
-          @change="chooseModel(cue, '')"
-          :aria-label="ui('Sound type', '声音类型')"
-        >
+        <select v-model="cue.kind" @change="changeKind(cue)" :aria-label="ui('Sound type', '声音类型')">
           <option value="sfx">{{ ui('Sound effect', '音效') }}</option>
           <option value="music">{{ ui('Music', '音乐') }}</option>
         </select>
-        <select v-model="cue.line_id" :aria-label="ui('Cue line', '所在行')" @change="cue.anchor = ''">
+        <select v-model="cue.line_id" :aria-label="ui('Cue line', '所在行')" @change="changeLine(cue)">
           <option v-for="(line, n) in lines" :key="line.id" :value="line.id">
             {{ ui('Line ', '第 ') + (start + n) }} · {{ line.role }}
           </option>
@@ -153,6 +161,9 @@ const lineText = (id: string) => props.lines.find((line) => line.id === id)?.tex
         <span v-if="preview?.cues[i]"
           >{{ seconds(preview.cues[i].start_s) }} ·
           {{ preview.cues[i].timing === 'estimated' ? ui('Estimated', '估计') : ui('Aligned', '已对齐') }}
+          <span v-if="preview.cues[i].span_s != null">
+            · {{ ui('Plays for', '播放时长') }} {{ seconds(preview.cues[i].span_s!) }}</span
+          >
           <span v-if="preview.cues[i].under_db != null">
             · {{ ui('Measured', '实测') }} {{ -preview.cues[i].under_db! }} dB</span
           >
@@ -166,6 +177,30 @@ const lineText = (id: string) => props.lines.find((line) => line.id === id)?.tex
           <Trash2 :size="14" />
         </button>
       </div>
+      <label v-if="cue.kind === 'sfx'">
+        {{ ui('Sound length', '音效时长') }}
+        <select
+          :value="cue.through_line_id ?? ''"
+          @change="setEnd(cue, ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">{{ ui('Fixed duration', '固定时长') }}</option>
+          <option
+            v-for="(line, n) in lines"
+            :key="line.id"
+            :value="line.id"
+            :disabled="n < lines.findIndex((l) => l.id === cue.line_id)"
+          >
+            {{ ui('Ambience through line ', '环境声持续至第 ') }}{{ start + n }} ·
+            {{ line.text.slice(0, 40) }}
+          </option>
+        </select>
+        <small v-if="cue.through_line_id">{{
+          ui(
+            'The sound repeats with crossfades or trims to fit the recorded lines and pauses.',
+            '将根据录音与停顿时长，交叉淡化循环或裁剪环境声。',
+          )
+        }}</small>
+      </label>
       <p dir="auto">{{ lineText(cue.line_id) }}</p>
       <div class="row">
         <label class="anchor"
@@ -177,7 +212,7 @@ const lineText = (id: string) => props.lines.find((line) => line.id === id)?.tex
           />
         </label>
         <label
-          >{{ ui('Seconds', '秒')
+          >{{ cue.through_line_id ? ui('Source seconds', '素材秒数') : ui('Seconds', '秒')
           }}<input type="number" v-model.number="cue.duration_s" min="0.2" max="60" step="0.1"
         /></label>
         <label

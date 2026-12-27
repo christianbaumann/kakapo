@@ -81,3 +81,12 @@ def test_grammar_accepts_a_noncontiguous_subset(scene):
     scene.run()
     grammar = xgrammar.Grammar.from_json_schema(json.dumps(scene.calls[0][1]), any_whitespace=False, strict_mode=True)
     assert testing._is_grammar_accept_string(grammar, json.dumps(answer))
+
+
+def test_duplicate_layer_across_generators_gets_one_creative_choice(scene):
+    score = scene.plan["cues"][0]
+    scene.plan["cues"][2] = dict(score, kind="sfx", prompt="muted   brass", through_line_id="b")
+    music, effect = dict(index=1, gain_db=-12), dict(index=3, gain_db=-16)
+    scene.replies.extend([dict(keep=[music, effect]), dict(keep=[music])])
+    assert scene.run()["cues"] == [dict(score, gain_db=-12)]
+    assert "duplicate one sound" in scene.calls[1][0]
