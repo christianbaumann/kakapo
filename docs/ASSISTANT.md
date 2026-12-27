@@ -28,17 +28,31 @@ An optional `needs` field lists required operations separated by commas. Missing
    The selected assistant receives the skill, brief, roles, passage, line durations, pauses and any known
    local cue length limits. Unrecorded lines use estimated durations. Check how your model server handles
    text, including any forwarding from a local endpoint.
+   **Plan in stages** is on by default. The assistant plans the scene, performances, music and effects
+   in separate passes, then selects the layers and levels if there are cues. Turn it off for a faster
+   single pass. Each pass uses the same assistant and skill.
 2. Read the proposed directions, pauses and cues. Change timing by quoting a unique phrase from a line.
    Use the clear-line control when a line must be free of new effects and music. It checks overlapping
    cues too. Existing tracks remain yours to edit. Smaller models can miss instructions or misread a joke.
 3. Choose whether to re-record directed lines. Otherwise Studio keeps existing takes and generates missing
    speech with the saved settings. Pauses apply independently. Check the selected local providers and
    choose a cue model manually when needed. Remove a cue to proceed without that sound.
-4. Render, listen and apply. Cue levels are relative to speech. Timing is estimated from the recorded
+   Studio uses the voice model’s supported controls, such as written instructions or a mood.
+   Directions it cannot perform stay as notes.
+4. Optionally select **Review and refine the preview**. Studio measures timing and checks whether
+   other tracks could obscure the dialogue. In a personal project, an audio-capable model selected
+   as **Reviewer** can also listen to individual speech takes. Its estimates of delivery, wording
+   and fit are advisory. The assistant uses those results to propose one revision. With re-recording
+   enabled, it can redirect eligible new takes and have the reviewer check those takes again.
+   Locked lines stay protected. Without listening evidence, only levels and pauses can change.
+   Compare **First preview** and **Revision** when available. Listen to the version you want and apply it.
+   Cue levels are relative to speech. Timing is estimated from the recorded
    line length when word timestamps are unavailable. Moving a cue by hand takes precedence on a retake.
    Use **Undo apply** before making other changes. Applied audio stays editable on the chapter timeline.
 5. For an imported book, choose **Continue with chapters** from an applied scene. Select prepared
    chapters and a maximum number of lines per scene. Review the new plans, providers and take counts.
+   Batch production follows the planning mode of the example scene. Preview refinement is an
+   individual scene choice and does not run automatically in a batch.
    **Approve and produce** renders and applies the listed scenes. Keep the window open while it runs.
    To resume after an interruption, reopen the approved scene with the same brief and choices.
    Finished scenes stay in place. An interrupted preview may need another render.

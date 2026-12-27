@@ -54,7 +54,12 @@ def metadata(folder):
     if not folder:
         return None
     try:
-        tag = json.loads((Path(folder) / "config.json").read_text()).get("kakapo_moss")
+        config = json.loads((Path(folder) / "config.json").read_text())
+        if not isinstance(config, dict):
+            return None
+        # Older exports used the previous product name. A present but invalid
+        # current tag must still fail verification, even if both are supplied.
+        tag = config.get("kakapo_moss", config.get("voicestudio_moss"))
         if not isinstance(tag, dict) or (tag.get("repo") != "OpenMOSS-Team/MOSS-Audio-4B-Instruct"
                 or tag["revision"] != REVISION or tag["version"] != 1 or tag["merged_projections"] not in (0, 108)):
             raise ValueError("Unrecognized MOSS version")

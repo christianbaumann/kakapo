@@ -44,7 +44,7 @@ export function uncovered(view: ChapterPlans, size: number) {
 
 export async function planChapters(run: Production, check: Checkpoint) {
   const batches: Batch[] = []
-  const { skill_id, skill_revision } = run.source
+  const { skill_id, skill_revision, staged = false } = run.source
   for (const n of run.chapters) {
     const api = chapterPlans(run.book, n)
     check(n, 1, false)
@@ -57,6 +57,7 @@ export async function planChapters(run: Production, check: Checkpoint) {
         revision: view.revision,
         skill_id,
         skill_revision,
+        staged,
         brief: run.brief,
       })
     }
@@ -69,6 +70,7 @@ export async function planChapters(run: Production, check: Checkpoint) {
         scene.applied ||
         scene.skill_id !== skill_id ||
         scene.skill_revision !== skill_revision ||
+        (scene.staged ?? false) !== staged ||
         scene.brief !== run.brief
       )
         continue

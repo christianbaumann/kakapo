@@ -20,6 +20,7 @@ import {
   type Plan,
   type Preview,
   type Providers,
+  type ReviewedLine,
 } from './scenePlan'
 
 const emit = defineEmits<{ close: [] }>()
@@ -39,6 +40,7 @@ const skills = shallowRef<Skill[]>([])
 const skillId = ref('studio:cinematic-storytelling')
 const skill = computed(() => skills.value.find((s) => s.id === skillId.value))
 const brief = ref('')
+const staged = ref(true)
 const first = ref(1)
 const last = ref(1)
 const lines = computed(() => {
@@ -52,7 +54,37 @@ const changed = computed(
   () => !!plan.value && JSON.stringify(plan.value) !== JSON.stringify(saved.value?.plan),
 )
 const providers = shallowRef<Providers>()
-const preview = shallowRef<Preview>()
+const firstPreview = shallowRef<Preview>()
+const revision = ref(false)
+const preview = computed(() => (revision.value ? firstPreview.value?.alternative : firstPreview.value))
+const review = computed(() => firstPreview.value?.review)
+const refine = ref(false)
+const listened = computed(
+  () => review.value?.lines?.filter((x) => x.evidence.listening.delivery).length ?? 0,
+)
+function listeningNotes({ evidence }: ReviewedLine) {
+  const { delivery, fit, words } = evidence.listening
+  const labels: Record<string, string> = {
+    neutral: ui('Neutral', '平静'),
+    sad: ui('Sad', '悲伤'),
+    joyful: ui('Joyful', '喜悦'),
+    angry: ui('Angry', '愤怒'),
+    unclear: ui('Unclear', '不确定'),
+  }
+  const notes = []
+  if (delivery) notes.push(labels[delivery] ?? delivery)
+  else
+    notes.push(
+      evidence.checked.includes('signal')
+        ? ui('Signal checks only', '仅检查信号')
+        : ui('No measurement', '未检测'),
+    )
+  if (fit === 'possible_conflict') notes.push(ui('Check delivery', '请检查表演'))
+  if (words === 'possible_difference') notes.push(ui('Check wording', '请核对台词'))
+  if (evidence.issues.some((issue) => !['delivery', 'words'].includes(issue)))
+    notes.push(ui('Check recording', '请检查录音'))
+  return notes.join(' · ')
+}
 const direct = ref(false)
 const audio = ref<HTMLAudioElement>()
 const playing = ref(false)
@@ -72,9 +104,10 @@ function current() {
 function discard() {
   audio.value?.pause()
   playing.value = heard.value = false
-  providers.value = preview.value = undefined
+  providers.value = firstPreview.value = undefined
+  revision.value = false
 }
-watch([plan, direct], discard, { deep: true, flush: 'sync' })
+watch([plan, direct, refine], discard, { deep: true, flush: 'sync' })
 function openScene(id: string) {
   discard()
   if (!id && view.value) {
@@ -83,7 +116,7 @@ function openScene(id: string) {
     last.value = range.last
   }
   key.value = id
-  direct.value = false
+  direct.value = refine.value = false
   forget.value = false
   error.value = ''
   plan.value = saved.value && editPlan(saved.value.plan)
@@ -120,7 +153,13 @@ async function load() {
 function write(action: 'plan' | 'save' | 'apply' | 'undo' | 'forget') {
   void run(action, async () => {
     const params = {
-      plan: { first: first.value, last: last.value, brief: brief.value, ...skillFields(skill.value) },
+      plan: {
+        first: first.value,
+        last: last.value,
+        brief: brief.value,
+        staged: staged.value,
+        ...skillFields(skill.value),
+      },
       save: { key: key.value, plan: plan.value },
       apply: { token: preview.value?.token },
       undo: { token: view.value?.undo },
@@ -142,7 +181,12 @@ function write(action: 'plan' | 'save' | 'apply' | 'undo' | 'forget') {
     }
   })
 }
-const selection = () => ({ revision: view.value!.revision, key: key.value, direct: direct.value })
+const selection = () => ({
+  revision: view.value!.revision,
+  key: key.value,
+  direct: direct.value,
+  refine: refine.value,
+})
 function check() {
   void run('check', async () => {
     discard()
@@ -155,11 +199,15 @@ function render() {
     discard()
     const result = await api.render({ ...selection(), providers: expected })
     if (stopping.value) return
-    if (!localAudio(result.url) || !(result.end_s > result.start_s && result.start_s >= 0))
+    if (
+      [result, result.alternative].some(
+        (p) => p && (!localAudio(p.url) || !(p.end_s > p.start_s && p.start_s >= 0)),
+      )
+    )
       throw new Error(ui('Invalid scene preview.', '场景试听无效。'))
     providers.value = expected
     elapsed.value = 0
-    preview.value = result
+    firstPreview.value = result
   })
 }
 async function stop() {
@@ -170,6 +218,13 @@ async function stop() {
     error.value = serverText((e as Error).message)
     stopping.value = false
   }
+}
+function compare(revised: boolean) {
+  if (revised === revision.value) return
+  audio.value?.pause()
+  playing.value = heard.value = false
+  elapsed.value = 0
+  revision.value = revised
 }
 function play() {
   const player = audio.value
@@ -290,18 +345,26 @@ onBeforeUnmount(() => {
             "
           />
         </label>
+        <label class="row">
+          <input type="checkbox" v-model="staged" />
+          {{ ui('Plan in stages', '分步规划') }}
+        </label>
         <p>
           {{
-            ui(
-              'AI Kakapo uses the passage, timing, skill and brief to draft an editable plan. Your audio stays unchanged.',
-              'AI Kakapo 根据选中的段落、时长、停顿、技能和创作要求生成可编辑的计划。音频保持不变。',
-            )
+            staged
+              ? ui(
+                  'AI Kakapo plans the story, performances, music, effects and mix in separate passes. Uncheck for a quicker single pass.',
+                  'AI Kakapo 分步规划剧情、演绎、配乐、音效和混音。取消勾选可快速一次完成。',
+                )
+              : ui('AI Kakapo plans the whole scene in one pass.', 'AI Kakapo 一次完成整个场景的规划。')
           }}
+          {{ ui('You can edit the plan before rendering.', '生成音频前可以编辑计划。') }}
         </p>
       </template>
       <template v-else-if="plan">
         <p>
-          {{ saved.title }} · {{ saved.skill_revision.slice(0, 8) }}
+          {{ saved.title }} · {{ saved.skill_revision.slice(0, 8) }} ·
+          {{ saved.staged ? ui('Planned in stages', '分步规划') : ui('Quick plan', '快速规划') }}
           {{ saved.brief ? ' · ' + saved.brief : '' }}
         </p>
         <p v-if="saved.applied" role="status">
@@ -329,8 +392,8 @@ onBeforeUnmount(() => {
           v-else
           :ui="ui"
           :lines="lines"
-          :plan="plan"
-          :locked="saved.applied"
+          :plan="preview?.plan ?? plan"
+          :locked="saved.applied || revision"
           :models="view.models"
           :direct="direct"
           :start="startLine(key)"
@@ -352,6 +415,23 @@ onBeforeUnmount(() => {
                 'Keep existing takes and generate missing speech using current settings.',
                 '保留现有录音，按当前设置生成缺失的语音。',
               )
+            }}
+          </p>
+          <label class="row">
+            <input type="checkbox" v-model="refine" />
+            {{ ui('Review and refine the preview', '检查并优化试听') }}
+          </label>
+          <p v-if="refine">
+            {{
+              ui(
+                'Check the mix and line timing locally. A compatible audio reviewer can listen to each line. Compare one suggested revision before applying.',
+                '本地检查混音和台词时长。可用的音频评审模型会逐句试听。应用前可对比一个优化版本。',
+              )
+            }}
+            {{
+              direct
+                ? ui('Newly directed lines may get one more take.', '新指导的台词可能会再录一次。')
+                : ui('Voice takes will stay unchanged.', '语音录音保持不变。')
             }}
           </p>
           <p v-if="plan.directions.some((d) => d.pause_before_s !== undefined)">
@@ -384,8 +464,52 @@ onBeforeUnmount(() => {
         {{ plan?.cues[i].kind === 'music' ? ui('Music', '音乐') : ui('Sound effect', '音效') }} ·
         {{ provider }}
       </p>
+      <p v-if="providers.review">
+        {{ ui('Review', '评审') }} · {{ providers.review.agent }} ·
+        {{
+          providers.review.listener ||
+          ui('Measurements only · no audio listener', '仅使用测量结果 · 无音频评审模型')
+        }}
+      </p>
+      <template v-if="review">
+        <p v-if="review.unavailable" class="warn">
+          {{
+            ui('Review could not finish. The first preview is available.', '未能完成评审，仍可试听初版。')
+          }}
+        </p>
+        <template v-else>
+          <p>{{ ui('Agent suggestion', '智能体建议') }} · {{ review.summary }}</p>
+          <details>
+            <summary>
+              {{ ui('First preview · lines reviewed by ear', '初版 · 模型试听台词数') }} {{ listened }} /
+              {{ review.lines?.length }}
+            </summary>
+            <p v-for="row in review.lines" :key="row.line">{{ row.line }} · {{ listeningNotes(row) }}</p>
+            <p v-for="take in review.retakes" :key="'take-' + take.line">
+              {{ ui('Retake', '重录') }} {{ take.line }} · {{ listeningNotes(take) }}
+            </p>
+            <p>
+              {{ ui('Possible dialogue masking', '对白可能被掩盖的区段') }} ·
+              {{ review.mix?.measurement?.regions ?? ui('Unavailable', '不可用') }}
+              <template v-if="review.revised_mix">
+                → {{ review.revised_mix.measurement?.regions ?? ui('Unavailable', '不可用') }}</template
+              >
+            </p>
+          </details>
+          <div v-if="firstPreview?.alternative" class="row">
+            <button class="btn" :aria-pressed="!revision" @click="compare(false)">
+              {{ ui('First preview', '初版') }}
+            </button>
+            <button class="btn" :aria-pressed="revision" @click="compare(true)">
+              {{ ui('Revision', '优化版') }}
+            </button>
+          </div>
+          <p v-else>{{ ui('The plan stayed the same.', '计划没有变更。') }}</p>
+        </template>
+      </template>
       <div v-if="preview" class="row">
         <audio
+          :key="preview.token"
           ref="audio"
           :src="preview.url"
           preload="metadata"
@@ -408,7 +532,9 @@ onBeforeUnmount(() => {
       <template v-if="busy">
         <span role="status">{{
           busy === 'preview'
-            ? ui('Rendering scene…', '正在生成场景…')
+            ? refine
+              ? ui('Rendering and reviewing…', '正在生成并评审…')
+              : ui('Rendering scene…', '正在生成场景…')
             : busy === 'plan'
               ? ui('Planning scene…', '正在规划场景…')
               : ui('Working…', '处理中…')
@@ -462,7 +588,7 @@ onBeforeUnmount(() => {
               {{ preview ? ui('Render again', '重新生成') : ui('Render preview', '生成试听') }}
             </button>
             <button v-if="preview" class="btn primary" :disabled="!heard" @click="write('apply')">
-              {{ ui('Apply scene', '应用场景') }}
+              {{ revision ? ui('Apply revision', '应用优化版') : ui('Apply scene', '应用场景') }}
             </button>
           </template>
         </template>
@@ -535,6 +661,10 @@ p {
 .review {
   margin: 0 20px 10px;
   max-height: 23vh;
+}
+.review button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  font-weight: 600;
 }
 .review .row {
   margin-top: 8px;

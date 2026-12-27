@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 from contextlib import contextmanager
+from copy import deepcopy
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from kakapo import book_project, books, cancellation
 from kakapo.project.model import ProjectError
 
-from . import chapter_strip, scene_planner
+from . import chapter_strip, scene_direction, scene_planner, scene_refinement
 from . import scene_production as production
 from .books_api import require_book
 from .conversation import _local_only, preview, skills
@@ -29,6 +30,7 @@ class Range(Change):
 
 
 class Generate(Range):
+    staged: bool = False
     skill_id: str = Field(min_length=1, max_length=512)
     skill_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     brief: str = Field(default="", max_length=scene_planner.MAX_BRIEF)
@@ -42,6 +44,7 @@ class Edit(Change):
 class Check(Change):
     key: str = Field(min_length=1, max_length=200)
     direct: bool = False
+    refine: bool = False
     models: dict[Literal["music", "sfx"], Annotated[str, Field(min_length=1, max_length=160)]] = Field(default_factory=dict)
 
 
@@ -154,14 +157,16 @@ def mount(app, studio):
             skill = skills.resolve(studio, body.skill_id, body.skill_revision)
             with working(project):
                 timing, limits = production.planning_context(workflow.plans, project, ids)
+                options = dict(staged=True, controls=scene_direction.controls(workflow.engine),
+                               skill_id=body.skill_id) if body.staged else {}
                 plan = scene_planner.plan_scene(studio, skill, body.brief, source, project=project,
-                                                timing=timing, max_cue_s=limits)
+                                                timing=timing, max_cue_s=limits, **options)
             skills.resolve(studio, body.skill_id, body.skill_revision)
             with shelf.lock, store.lock:
                 lines, project = snapshot(bid, n, body.revision)
                 project.extra.setdefault(production.SCENES, {})[ids[0]] = dict(
                     ids=ids, source=revision(source), skill_id=body.skill_id, skill_revision=body.skill_revision, title=skill.title,
-                    brief=body.brief, plan=plan, applied=False)
+                    brief=body.brief, plan=plan, staged=body.staged, applied=False)
                 return view(lines, store.save(project))
 
     @router.post("/save")
@@ -188,16 +193,44 @@ def mount(app, studio):
         with _errors():
             lines, project = snapshot(bid, n, body.revision)
             _, pending, voice, jobs, notes = production.prepare(workflow, project, lines, active(project, body.key), body.direct, body.models)
-            return production.providers(pending, voice, jobs, notes)
+            result = production.providers(pending, voice, jobs, notes)
+            if body.refine:
+                result["review"] = scene_refinement.labels(*scene_refinement.reviewers(studio, project, active(project, body.key)))
+            return result
 
     @router.post("/preview")
     def render(bid: str, n: int, body: Render):
         with _errors():
             lines, project = snapshot(bid, n, body.revision)
             scene = active(project, body.key)
+            expected = dict(body.providers)
+            review = expected.pop("review", None)
+            if body.refine != (review is not None):
+                raise ValueError("Check the review models again.")
+            alternative = None
             with working(project) as cancel:
-                draft, audio = production.stage(studio, project, lines, scene, body.direct, body.providers, cancel, body.models)
+                capture = None
+                if body.refine:
+                    reviewers = scene_refinement.reviewers(studio, project, scene)
+                    if review != scene_refinement.labels(*reviewers):
+                        raise ValueError("Check the review models again.")
+                    originals, capture = deepcopy(lines), {}
+                draft, audio = production.stage(studio, project, lines, scene, body.direct, expected, cancel, body.models,
+                                                capture=capture)
+                if body.refine:
+                    snapshot(bid, n, body.revision)
+                    try:
+                        audio["review"], alternative = scene_refinement.refine(
+                            studio, project, originals, lines, body.key, body.direct, expected,
+                            cancel, body.models, audio, capture, *reviewers)
+                    except (ValueError, RuntimeError, OSError, TimeoutError):
+                        # An unavailable reviewer or unplayable revision does not invalidate the first audition.
+                        audio["review"] = dict(review, unavailable=True)
+                cancellation.checkpoint()
             snapshot(bid, n, body.revision)
+            if alternative:
+                revised, other = alternative
+                audio["alternative"] = dict(other, token=studio.turns._put("scene", (body.revision, revised)))
             token = studio.turns._put("scene", (body.revision, draft))
             return dict(audio, token=token)
 
