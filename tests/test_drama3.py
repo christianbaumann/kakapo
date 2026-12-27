@@ -229,7 +229,8 @@ class Drama3InstalledTest(WorkspaceCase):
 class Drama3DefaultTest(unittest.TestCase):
     def test_it_is_the_default_where_it_fits(self):
         mac = mock.patch.object(manifest_rules, "current_platform", return_value="darwin-arm64")
-        with mock.patch.object(config, "backend", return_value="mlx"), mac:
+        # The catalogue and the usable memory budget must both see the simulated host.
+        with mac, mock.patch.dict(os.environ, KAKAPO_BACKEND="", KAKAPO_MODEL_BUDGET_GB=""), mock.patch.object(config, "apple_silicon", return_value=True):
             with mock.patch.object(models, "memory_gb", return_value=48.0):
                 self.assertEqual(models.default_speech(), "drama3")
                 self.assertTrue(models.status(models.BY_ID["drama3"])["default"])
