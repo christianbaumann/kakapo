@@ -153,7 +153,9 @@ def mount(app, studio):
                 raise ValueError("These lines already have a plan. Choose a different passage or remove the old plan first.")
             skill = skills.resolve(studio, body.skill_id, body.skill_revision)
             with working(project):
-                plan = scene_planner.plan_scene(studio, skill, body.brief, source, project=project)
+                timing, limits = production.planning_context(workflow.plans, project, ids)
+                plan = scene_planner.plan_scene(studio, skill, body.brief, source, project=project,
+                                                timing=timing, max_cue_s=limits)
             skills.resolve(studio, body.skill_id, body.skill_revision)
             with shelf.lock, store.lock:
                 lines, project = snapshot(bid, n, body.revision)

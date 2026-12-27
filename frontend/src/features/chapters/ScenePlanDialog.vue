@@ -277,21 +277,24 @@ onBeforeUnmount(() => {
           }}
         </p>
         <label
-          >{{ ui('Your brief', '创作要求') }}
+          >{{ ui('Your brief (optional)', '创作要求（可选）') }}
           <textarea
             v-model="brief"
             rows="4"
             maxlength="4000"
             :placeholder="
-              ui('Describe the mood, pauses and sounds you want to hear.', '描述你想要的气氛、停顿和声音。')
+              ui(
+                'Leave blank to let the skill direct the scene, or describe the mood, music and effects you want.',
+                '留空让技能根据故事安排演绎，也可以描述你想要的氛围、配乐和音效。',
+              )
             "
           />
         </label>
         <p>
           {{
             ui(
-              'AI Kakapo reads the selected text, brief and skill, then saves an editable plan with the chapter. Audio stays unchanged.',
-              'AI Kakapo 读取选中文本、创作要求和技能，并将可编辑的计划保存到章节。音频保持不变。',
+              'AI Kakapo uses the passage, timing, skill and brief to draft an editable plan. Your audio stays unchanged.',
+              'AI Kakapo 根据选中的段落、时长、停顿、技能和创作要求生成可编辑的计划。音频保持不变。',
             )
           }}
         </p>

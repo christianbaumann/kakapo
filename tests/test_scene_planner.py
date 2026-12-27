@@ -86,9 +86,9 @@ def test_the_model_is_told_what_can_be_performed_and_that_a_pause_is_a_choice(mo
     plan()
     rules = model.sent[0].prompt
     assert f"within {director.WORDS_MAX} characters" in rules and "language of that line, unless the brief" in rules
-    assert "pause_before_s is optional" in rules
+    assert "Use null to keep the usual gap" in rules
     direction = model.sent[0].schema["properties"]["directions"]["items"]
-    assert "pause_before_s" in direction["properties"] and direction["required"] == ["line_id", "delivery"]
+    assert direction["required"] == ["line_id", "pause_before_s", "delivery"]
 
 
 def test_the_model_is_told_a_cue_is_always_a_sound_to_make(model):
@@ -340,6 +340,37 @@ def test_a_runtime_can_enforce_the_schema():
     schema = json.dumps(scene_planner._schema({line["id"]: line["text"] for line in LINES}))
     grammar = xgrammar.Grammar.from_json_schema(schema, any_whitespace=False, strict_mode=True)
     accepts = lambda obj: testing._is_grammar_accept_string(grammar, json.dumps(obj, ensure_ascii=False))  # noqa: E731
-    assert accepts(good()) and accepts(good(directions=[], cues=[]))
-    assert not accepts(good(directions=[dict(line_id="ln-7", delivery="Low", pause_before_s=61)]))
-    assert not accepts(good(cues=[cue(line_id="ln-1")])) and not accepts(good(cues=[cue(gain_db=3)]))
+    explicit = good()
+    explicit["directions"] = [dict(line_id=d["line_id"], pause_before_s=d.get("pause_before_s"), delivery=d["delivery"])
+                              for d in explicit["directions"]]
+    assert accepts(explicit) and accepts(good(directions=[], cues=[]))
+    assert not accepts(good(directions=[dict(line_id="ln-7", pause_before_s=61, delivery="Low")]))
+    assert not accepts(good(directions=[], cues=[cue(line_id="ln-1")])) and not accepts(good(directions=[], cues=[cue(gain_db=3)]))
+
+
+def test_cinematic_planning_keeps_timing_separate_from_text_and_honours_gap_choices(model):
+    skill = skills.bundled()["cinematic-storytelling"]
+    timing = {"ln-7": dict(speech_s=3.1, gap_s=0., estimated=False),
+              "第9行": dict(speech_s=1.7, gap_s=.2, estimated=True)}
+    original = copy.deepcopy(LINES)
+    answer = good(cues=[])
+    answer["directions"][0]["pause_before_s"] = 0
+    answer["directions"][1]["pause_before_s"] = None
+    model.replies.append(answer)
+    result = plan(skill=skill, brief="Only the narrator. No effects or score.", timing=timing, max_cue_s={"sfx": 4})
+    sent = payload(model.sent[0])
+    assert sent["guidance"] == skill.body and sent["brief"] == "Only the narrator. No effects or score."
+    assert sent["lines"] == [dict(line, **timing.get(line["id"], {})) for line in original]
+    assert sent["max_cue_s"] == {"sfx": 4}
+    assert LINES == original and not result["cues"]
+    assert result["directions"][0]["pause_before_s"] == 0
+    assert "pause_before_s" not in result["directions"][1]
+
+
+def test_instruction_echo_is_retried_without_rewriting_user_edits(model):
+    copied = next(line.strip() for line in scene_planner._INSTRUCTIONS.splitlines() if "duration_s is" in line)
+    bad = good(cues=[cue(prompt=copied)])
+    model.replies += [bad, good()]
+    assert plan() == good()
+    assert "copied the format instructions" in model.sent[1].prompt
+    assert scene_planner.validate_plan(bad, LINES) == bad

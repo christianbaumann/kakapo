@@ -18,8 +18,8 @@ def scenes(studio, desk, sfx, monkeypatch):
     path = f"/api/books/{bid}/chapters/1/scenes"
     calls = []
 
-    def planner(_, skill, brief, lines, *, project):
-        calls.append((skill.name, brief, lines))
+    def planner(_, skill, brief, lines, *, project, timing, max_cue_s):
+        calls.append((skill.name, brief, lines, timing))
         return dict(intent="Refuse to hurry", directions=[dict(line_id=lines[0]["id"], delivery="quiet")],
                     cues=[dict(kind="sfx", line_id=lines[1]["id"], anchor="anyone", prompt="distant chime",
                                duration_s=1., gain_db=-15.)])
@@ -215,3 +215,39 @@ def test_batch_defaults_only_fill_unassigned_models(scenes):
     plan["cues"][0]["model"] = plugin
     s.post("save", plan=plan)
     assert s.post("check", models={"sfx": "missing"})["layers"] == [plugin]
+
+
+def test_timing_uses_only_selected_narration_and_keeps_estimates_distinct(scenes, studio):
+    from kakapo.project.model import PLACEHOLDER
+    from kakapo.studio import scene_production
+
+    executor = studio.workflow.plans
+    project = scenes.project()
+    _, _, lines, timing = scenes.calls[0]
+    ids = [line["id"] for line in lines]
+    assert list(timing) == ids
+    assert all(t["speech_s"] > 0 and not t["estimated"] for t in timing.values())
+    clip = book_project.narration_clips(project)[1]
+    clip.status = "pending"
+    clip.extra[PLACEHOLDER] = 1.321
+    clip.placement["gap_s"] = .65
+    now, _ = scene_production.planning_context(executor, project, ids[1:])
+    assert now == {ids[1]: dict(speech_s=1.321, gap_s=.65, estimated=True)}
+
+
+def test_planner_duration_hints_use_ready_local_options_only(scenes, studio, monkeypatch):
+    from kakapo.studio import scene_production
+
+    executor = studio.workflow.plans
+
+    def plugin(name, limit, remote=False):
+        return SimpleNamespace(id=name, remote=remote, manifest=SimpleNamespace(licence=None),
+                               op=lambda op: SimpleNamespace(max_s=limit))
+
+    choices = [plugin("one", 2), plugin("two", 7), plugin("network", 15, True), plugin("missing", 30)]
+    monkeypatch.setattr(executor, "refresh", lambda: None)
+    monkeypatch.setattr(executor, "ready", lambda: {"one", "two", "network"})
+    monkeypatch.setattr(executor, "candidates", lambda op: choices if op == "sfx/1" else [])
+    assert scene_production.planning_context(executor, scenes.project(), [scenes.key])[1] == {"sfx": 7}
+    choices[0] = plugin("one", None)
+    assert scene_production.planning_context(executor, scenes.project(), [scenes.key])[1] == {}

@@ -22,8 +22,11 @@ An optional `needs` field lists required operations separated by commas. Missing
 ### Produce scenes from a book
 
 1. Import a book, split it into lines and assign the cast. Open **Scene plan** in a saved chapter.
-   Pick a passage and **Cinematic storytelling**, or choose your own enabled skill. Give the agent a brief.
-   The selected assistant receives the skill, brief, roles and passage. Check how your model server handles
+   Pick a passage and **Cinematic storytelling**, or choose your own enabled skill. Leave the brief empty
+   to let the cinematic skill propose performances, music, effects and quiet moments from the story.
+   Add a brief to steer it, for example “Keep the last exchange voice only.”
+   The selected assistant receives the skill, brief, roles, passage, line durations, pauses and any known
+   local cue length limits. Unrecorded lines use estimated durations. Check how your model server handles
    text, including any forwarding from a local endpoint.
 2. Read the proposed directions, pauses and cues. Change timing by quoting a unique phrase from a line.
    Use the clear-line control when a line must be free of new effects and music. It checks overlapping

@@ -81,7 +81,10 @@ for (const own of [false, true]) {
         const button = (name: string) => d.getByRole('button', { name, exact: true })
         await d.getByLabel('From line').fill('2')
         await d.getByLabel('Through line').fill('3')
-        await d.getByLabel('Your brief').fill('Pause before the reply.')
+        const brief = own ? 'Pause before the reply.' : ''
+        const input = d.getByLabel('Your brief (optional)')
+        await expect(input).toHaveValue('')
+        if (brief) await input.fill(brief)
         const planned = page.waitForResponse('**/scenes/plan')
         await button('Create plan').click()
         expect((await planned).ok(), await (await planned).text()).toBe(true)
@@ -103,6 +106,7 @@ for (const own of [false, true]) {
         await button('Save changes').click()
         expect((await saving).ok(), await (await saving).text()).toBe(true)
         const scene = (await get()).scenes[id]
+        expect(scene.brief).toBe(brief)
         expect(scene.plan.cues[0].anchor).toEqual('Is that')
         expect(scene.plan.cues[0]).not.toHaveProperty('model')
         expect(scene.plan.directions[0].pause_before_s).toBe(0.6)

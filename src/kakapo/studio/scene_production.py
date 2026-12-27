@@ -26,6 +26,36 @@ def script(lines):
     return [dict(id=x["id"], text=x["text"], role=x.get("label") or x.get("voice") or "") for x in lines]
 
 
+def planning_context(executor, project, ids):
+    """Only timing and duration hints. No other text, paths, model names or plugin prose."""
+    times = executor.store.times(project)
+    timing = {}
+    for clip in book_project.narration_clips(project):
+        line_id = (clip.payload.get("line") or {}).get(book_project.LINE_ID)
+        if line_id in ids:
+            timing[line_id] = dict(speech_s=round(times[clip.id][1], 3),
+                                   gap_s=round(clip.placement.get("gap_s") or 0., 3),
+                                   estimated=clip.status != "ok")
+
+    # Planning is also useful before installation. Only suggest a ceiling when
+    # every ready local option for a layer declares one. Preview checks the choice.
+    limits = {}
+    if hasattr(executor, "candidates"):
+        executor.refresh()
+        ready = executor.ready()
+        attested = policy.project_attested(project)
+        for kind in ("music", "sfx"):
+            op = kind + "/1"
+            bounds = [p.op(op).max_s for p in executor.candidates(op)
+                      if p.id in ready and tasks._local(p)
+                      and select.allowed(p.manifest, project.policy, attested)]
+            if bounds and None not in bounds:
+                longest = max(bounds)
+                if scene_planner.DURATION_S[0] <= longest < scene_planner.DURATION_S[1]:
+                    limits[kind] = longest
+    return timing, limits
+
+
 def selected(lines, ids):
     starts = {x["id"]: i for i, x in enumerate(lines)}
     first = starts.get(ids[0], -1)
