@@ -238,19 +238,30 @@ class _FolderCompletion:
         self._reserve()
         return llm_builtin.listen(self.folder, self.identity, samples, checks)
 
-    def tool_chat(self, *, messages, tools):
-        """Use the pinned folder's native template if its runtime can parse function calls."""
-        if not llm_builtin.capabilities().native_tools:
-            return NotImplemented
-        self._reserve()
-        from kakapo import llm_functions
-        from kakapo.runtime import chat_options, model_options
+    def _tool_options(self):
+        from kakapo.runtime import model_options
 
         settings = model_options.assistant_settings(config.workspace(), self.folder)
         effort = settings.get("reasoning_effort")
         # The budget includes private reasoning and a complete structured answer.
         # Never switch reasoning off silently or submit an incomplete prefix.
         limit = settings.get("response_tokens", 8192 if effort not in (None, "off") else 4096)
+        return settings, effort, limit
+
+    @property
+    def response_tokens(self):
+        """Context reserved for a native tool response. Other adapters set their own allowance."""
+        return self._tool_options()[2] if llm_builtin.capabilities().native_tools else None
+
+    def tool_chat(self, *, messages, tools):
+        """Use the pinned folder's native template if its runtime can parse function calls."""
+        if not llm_builtin.capabilities().native_tools:
+            return NotImplemented
+        self._reserve()
+        from kakapo import llm_functions
+        from kakapo.runtime import chat_options
+
+        settings, effort, limit = self._tool_options()
 
         def ask(tokens):
             return llm_builtin.complete(messages, None, tokens, timeout=max(120, tokens // 16),

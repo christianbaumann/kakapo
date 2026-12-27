@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   AudioLines,
   BookOpen,
+  BookOpenCheck,
   Check,
   ChevronDown,
   CircleAlert,
@@ -27,11 +28,14 @@ import {
   X,
 } from '@lucide/vue'
 import ChatHistory from './ChatHistory.vue'
+import SkillsDialog from './SkillsDialog.vue'
+import { getSkills, skillSource, type Skill, type SkillPin } from '../../api/skills'
+import { skillCommand } from './skillPicker'
 import SavedTranscript from './SavedTranscript.vue'
 import { usageLine } from './budgets'
 import { goalButtons, goalLine } from './goals'
 import { canApprove, draftScope, draftState, pending as pendingDrafts } from './chapterDrafts'
-import type { Chat } from './sessions'
+import { documentKey, type Chat } from './sessions'
 import Commands from '../../components/Commands.vue'
 import AttachmentPicker from './AttachmentPicker.vue'
 import VoiceReferencePicker from './VoiceReferencePicker.vue'
@@ -77,6 +81,7 @@ const {
   limit,
   invalid,
   draft,
+  skill,
   turns,
   attachments,
   changedReferences,
@@ -453,14 +458,58 @@ function outside(e: Event) {
   )
     close(false)
 }
-function submit() {
+const picker = ref<{ query: string; message?: string; initial?: Skill[] }>()
+const skillNotice = ref('')
+const skillLabel = (s: SkillPin) => [s.title || s.name, skillSource(s, ui), s.revision.slice(0, 8)].join(' · ')
+const owner = computed(() => JSON.stringify([open.value, chatId.value, documentKey(scope.value.context)]))
+watch(owner, () => {
+  picker.value = undefined
+  skillNotice.value = ''
+})
+function chooseSkill(pin: SkillPin) {
+  if (busy.value || !picker.value) return
+  skill.value = pin
+  skillNotice.value = ''
+  if (picker.value.message !== undefined) draft.value = picker.value.message
+}
+function staleSkill() {
+  skill.value = undefined
+  skillNotice.value = ui('This skill changed or was disabled. Review it before using it again.', '此技能已更改或停用，请重新检查后再使用。')
+}
+async function submit() {
   if (invalid.value || attachments.blocked) return
+  const text = draft.value
+  const slash = /^\/(?:[a-z][a-z0-9-]{1,40})?(?:\s|$)/.test(text.trim())
   if (busy.value) {
+    if (slash) {
+      skillNotice.value = ui('Choose a skill when this turn finishes.', '请在当前回复结束后选择技能。')
+      return
+    }
     // Typing continues while the assistant works: Enter queues the message for the next turn.
     if (draft.value.trim() && !switching.value && enqueue(draft.value)) draft.value = ''
     return
   }
   if (draft.value.trim()) {
+    if (slash) {
+      const command = skillCommand(text, [])
+      if (command) {
+        picker.value = command
+        return
+      }
+      // Resolve a shorthand such as /podcast-cleanup without treating file paths as commands.
+      const before = owner.value
+      const skills = await getSkills().catch(() => undefined)
+      if (before !== owner.value || text !== draft.value || busy.value || picker.value) return
+      if (!skills) {
+        skillNotice.value = ui('Could not load Skills. Your message was not sent.', '无法加载技能库，消息未发送。')
+        return
+      }
+      const named = skillCommand(text, skills)
+      if (named) {
+        picker.value = { ...named, initial: skills }
+        return
+      }
+    }
     more.value = false
     send()
     focus()
@@ -696,6 +745,16 @@ onUnmounted(() => {
     </section>
   </Teleport>
   <Teleport to="body">
+    <SkillsDialog
+      v-if="picker"
+      :ui="ui"
+      :active="skill"
+      :query="picker.query"
+      :initial="picker.initial"
+      @choose="chooseSkill"
+      @stale="staleSkill"
+      @close="picker = undefined; focus()"
+    />
     <aside
       v-if="open"
       id="assistant-panel"
@@ -903,6 +962,7 @@ onUnmounted(() => {
               {{ ui('References', '参考') }} ·
               {{ entry.references.map((a, i) => i + 1 + ' ' + a.name).join(' · ') }}
             </small>
+            <small v-if="entry.skill" class="assistant-attached-target">{{ skillLabel(entry.skill) }}</small>
             <p class="assistant-user">{{ entry.prompt }}</p>
             <p v-for="(text, i) in entry.steered" :key="'steered' + i" class="assistant-steered">
               <span>{{ text }}</span><small>{{ ui('Received', '已收到') }}</small>
@@ -1479,6 +1539,18 @@ onUnmounted(() => {
               </button></small
             >
           </section>
+          <section v-if="skill" class="assistant-attachment skill-chip">
+            <button type="button" class="link" :disabled="busy" :title="skillLabel(skill)" @click="picker = { query: '' }">
+              <BookOpenCheck :size="14" /><span>{{ skillLabel(skill) }}</span>
+            </button>
+            <button type="button" class="ib sm" :disabled="busy" :aria-label="ui('Dismiss skill', '取消使用技能')" @click="skill = undefined; focus()">
+              <X :size="13" />
+            </button>
+          </section>
+          <section v-if="skillNotice" class="assistant-note" role="status">
+            {{ skillNotice }}
+            <button type="button" class="link" @click="skillNotice = ''">{{ ui('Dismiss', '关闭') }}</button>
+          </section>
           <VoiceReferencePicker
             v-if="voiceReference.picker"
             :key="voiceReference.picker.serial"
@@ -1534,6 +1606,11 @@ onUnmounted(() => {
                 @pin="attachments.pin"
                 @voice="voiceReference.open()"
               />
+              <button
+                type="button" class="skill-launch" :disabled="switching"
+                :title="ui('Skills · /skills', '技能库 · /skills')"
+                @click="picker = { query: '' }"
+              ><BookOpenCheck :size="14" />{{ ui('Skills', '技能库') }}</button>
               <select
                 v-model="mode"
                 class="assistant-mode"
@@ -1562,6 +1639,21 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.skill-launch, .skill-chip .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 12px;
+}
+.skill-launch, .skill-chip svg { flex-shrink: 0; }
+.skill-chip .link { min-width: 0; }
+.skill-chip .link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-launch:hover { text-decoration: underline; }
+
 .action-launch {
   display: inline-flex;
   flex-shrink: 0;

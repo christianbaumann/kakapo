@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from pathlib import Path
 
 from kakapo.project.model import ProjectError
 
@@ -22,20 +23,35 @@ SUMMARY_FIELDS = ("user", "assistant", "stage", "outcome", "result", "evidence",
                   "proposed_settings", "summary")
 
 
-def context_tokens():
+def context_tokens(path=None):
     """The selected chat model's declared context window, when its folder states one."""
     from kakapo import config
 
     try:
-        path = config.llm_path()
+        path = path or config.llm_path()
         if not path:
             return None
-        cfg = json.loads((path / "config.json").read_text(encoding="utf-8"))
+        cfg = json.loads((Path(path) / "config.json").read_text(encoding="utf-8"))
         cfg = cfg.get("text_config", cfg) if isinstance(cfg, dict) else {}
         tokens = cfg.get("max_position_embeddings")
         return int(tokens) if isinstance(tokens, int) and 1024 <= tokens <= 1 << 22 else None
     except (OSError, ValueError, TypeError, AttributeError):
         return None
+
+
+def provider_window(speaker):
+    """The actual assistant provider can have a different context from the default chat folder."""
+    declared = getattr(speaker, "context_tokens", None)
+    if type(declared) is int and declared > 0:
+        return declared
+    folder = getattr(speaker, "folder", None)
+    return context_tokens(folder) if folder else None
+
+
+def estimate_tokens(text):
+    """Estimate prompt tokens without loading a tokenizer. Allow a full token for each non-ASCII character."""
+    ascii_chars = len(text) if text.isascii() else sum(ch.isascii() for ch in text)
+    return ascii_chars // CHARS_PER_TOKEN + len(text) - ascii_chars + 1
 
 
 def context_chars(share, unknown):

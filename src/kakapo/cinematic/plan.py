@@ -232,7 +232,7 @@ def clean_timings(text, duration, timings):
     return tuple(words)
 
 
-def _aligned(line, start):
+def aligned_start(line, start):
     """Use repeated words only if the complete token sequence matches the script."""
     words = clean_timings(line.text, line.duration, line.timings)
     script = _letters(line.text)
@@ -257,7 +257,7 @@ def cue_position(line, action):
     if not sound or sound.action != action:
         return line.start_s + 0.34 * line.duration, "line"
     start, end = sound.span
-    if (at := _aligned(line, start)) is not None:
+    if (at := aligned_start(line, start)) is not None:
         return line.start_s + at, "aligned"
     weight = (start + .5 * (end - start)) / len(line.text)
     return line.start_s + line.duration * (.08 + .84 * weight), "estimated"

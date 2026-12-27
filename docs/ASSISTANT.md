@@ -6,6 +6,44 @@
 
 Open **AI Kakapo** with **⌘J** on Mac or **Ctrl+J** elsewhere. Ask “What’s in this project?” Mute a clip and ask “What’s muted now?” Kakapo checks the open timeline again. For feedback on a performance, ask it to review the saved take. A script discussion can use text alone.
 
+### Share a skill
+
+Open **AI Kakapo → Skills** to inspect, create, import, copy or export a Markdown skill.
+Imported and plugin skills start disabled. Review the text before enabling and selecting one.
+Type `/` in chat to open the picker. The selected revision stays visible in that conversation.
+Changing a file requires another review. Only enabled built-in guidance is available for automatic selection.
+Plugin operations remain discoverable independently.
+
+A skill teaches the assistant how to make decisions. Exporting shares its Markdown, including any
+private text you put in the file. Keep names and recordings in your project. The file limit is
+16 KiB and the guidance limit is 8,000 characters. See the [cinematic example](../src/kakapo/skills/cinematic-storytelling.md).
+An optional `needs` field lists required operations separated by commas. Missing requirements show as unchecked.
+
+### Produce scenes from a book
+
+1. Import a book, split it into lines and assign the cast. Open **Scene plan** in a saved chapter.
+   Pick a passage and **Cinematic storytelling**, or choose your own enabled skill. Give the agent a brief.
+   The selected assistant receives the skill, brief, roles and passage. Check how your model server handles
+   text, including any forwarding from a local endpoint.
+2. Read the proposed directions, pauses and cues. Change timing by quoting a unique phrase from a line.
+   Use the clear-line control when a line must be free of new effects and music. It checks overlapping
+   cues too. Existing tracks remain yours to edit. Smaller models can miss instructions or misread a joke.
+3. Choose whether to re-record directed lines. Otherwise Studio keeps existing takes and generates missing
+   speech with the saved settings. Pauses apply independently. Check the selected local providers and
+   choose a cue model manually when needed. Remove a cue to proceed without that sound.
+4. Render, listen and apply. Cue levels are relative to speech. Timing is estimated from the recorded
+   line length when word timestamps are unavailable. Moving a cue by hand takes precedence on a retake.
+   Use **Undo apply** before making other changes. Applied audio stays editable on the chapter timeline.
+5. For an imported book, choose **Continue with chapters** from an applied scene. Select prepared
+   chapters and a maximum number of lines per scene. Review the new plans, providers and take counts.
+   **Approve and produce** renders and applies the listed scenes. Keep the window open while it runs.
+   To resume after an interruption, reopen the approved scene with the same brief and choices.
+   Finished scenes stay in place. An interrupted preview may need another render.
+
+A saved plan belongs to its chapter. Studio keeps its cast and timeline as the source of truth.
+Use the same skill with a different book to get new creative decisions. A skill alone cannot reproduce
+the exact takes or mix of a finished project.
+
 ### Work with editor controls
 
 | Start with | Ask | Check before applying |

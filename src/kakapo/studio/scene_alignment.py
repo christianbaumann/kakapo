@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from kakapo import audio_review
 from kakapo.cinematic.alignment import matched
-from kakapo.cinematic.plan import Spot, cue_position, plan
+from kakapo.cinematic.plan import Line, Spot, aligned_start, cue_position, plan
 from kakapo.runtime import protocol
 
 from .listening import ListeningPass, transcription
@@ -27,6 +27,24 @@ def saved_words(clip, text, seconds):
     except (TypeError, ValueError, AttributeError, KeyError, OverflowError):
         pass
     return ()
+
+
+def cue_offset(cue, clip, row):
+    """Place a sound at an unambiguous phrase in the current narration take.
+
+    The fallback is relative to the line's actual playback length. It stays an
+    estimate even at the first character until we have a matching timestamp.
+    """
+    text, length = row["text"], row["dur_s"]
+    phrase = cue.get("anchor")
+    pos = text.find(phrase) if isinstance(phrase, str) and phrase.strip() else -1
+    if pos < 0 or text.find(phrase, pos + 1) >= 0:
+        raise ValueError("Choose a phrase that occurs exactly once in the line.")
+    words = saved_words(clip, text, length)
+    at = aligned_start(Line(clip.id, "", text, 0, length, timings=words), pos)
+    if at is None:
+        return round(length * pos / len(text), 6), "estimated"
+    return round(at, 6), "aligned"
 
 
 def _language(clip, row):

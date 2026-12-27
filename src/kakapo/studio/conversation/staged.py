@@ -63,8 +63,8 @@ def decide(director, interface, frame):
             return interface.read(dict(kind="tool", name="skip_page", arguments={}))
         if choice != {"route": "plan"}:
             raise ValueError("Expected a page decision")
-        return _fill(director, interface.planner, dict(user=frame["user"], selection=frame["selection"]),
-                     list(interface.planner.operations), reference=frame["reference"])
+        page = {k: frame[k] for k in ("user", "selection", "selected_skill") if k in frame}
+        return _fill(director, interface.planner, page, list(interface.planner.operations), reference=frame["reference"])
     options = ["plan", "reply", *(name for name in ("control", "review", "inspect") if name in frame["tools"])]
     if "lookup" in frame["tools"] and not frame.get("observations"):
         options.append("browse")
@@ -114,6 +114,9 @@ def decide(director, interface, frame):
         return Response(kind="reply", text=obj["direction"])
     if obj.keys() != {"route"} or obj["route"] not in [*options, "unavailable"]:
         raise ValueError("Unknown route")
+    # The skill informs execution, never the user's intent, scope or choice to approve.
+    if "selected_skill" in frame:
+        request["selected_skill"] = frame["selected_skill"]
     route = obj["route"]
     if route in {"reply", "unavailable"}:
         return write(director, frame, unavailable=route == "unavailable")
@@ -367,6 +370,8 @@ def _anchors(reference, matches):
 
 def _arguments(director, interface, frame, route, args, address):
     instruction = dict(tool=frame["tools"][route], history=frame["history"], user=frame["user"])
+    if "selected_skill" in frame:
+        instruction["selected_skill"] = frame["selected_skill"]
     inferred, positions = None, {}
     if route == "excerpt":
         instruction["script"] = address

@@ -9,6 +9,7 @@ import { playbackCommand } from '../../actions/playback'
 import { useStudio } from '../../stores/studio'
 import { activeSpan, waveRange, selectSpan } from './waveRange'
 import { carriesHistory } from './history'
+import { skillFields, type SkillPin } from '../../api/skills'
 import { serverText } from '../../api/shared'
 import { useAttachments, type Attachment } from './attachments'
 import { continues, goalHolder, mayContinue } from './goals'
@@ -43,6 +44,7 @@ import {
 
 type Phase = 'navigate' | 'save' | 'prepare' | 'ask' | 'resume' | 'confirm' | 'undo' | 'poll' | 'cancel'
 interface Exchange {
+  skill?: SkillPin
   references?: Attachment[]
   prompt: string
   stopping?: boolean
@@ -261,6 +263,7 @@ export function useAssistant() {
   const first = ref<number>()
   const last = ref<number>()
   const draft = ref('')
+  const skill = shallowRef<SkillPin>()
   const attachments = useAttachments(ui)
   const turns = ref<Exchange[]>([])
   // Per conversation: which tier of the assistant's tools asks first. A new chat starts from Settings › AI.
@@ -373,6 +376,7 @@ export function useAssistant() {
     queue.value = []
     background.value = []
     turns.value = []
+    skill.value = undefined
     attachments.clear()
     mode.value = defaultMode()
   })
@@ -675,9 +679,12 @@ export function useAssistant() {
     return { identity: place(scope.value), scope: scope.value, references: attachments.snapshot() }
   }
   // The target a message is about. Its conversation needs no check: switching conversations clears the queue.
-  const place = (target: Scope) => target.identity
+  // A queued message may only run with the reviewed guidance it was written under.
+  const targetKey = (target: Scope, pin?: SkillPin) =>
+    pin ? JSON.stringify([target.identity, pin.id, pin.revision]) : target.identity
+  const place = (target: Scope) => targetKey(target, skill.value)
   const aboutTurn = (entry: Exchange): queueing.About<Scope, Attachment> => ({
-    identity: place(entry.scope),
+    identity: targetKey(entry.scope, entry.skill),
     scope: entry.scope,
     references: entry.references,
   })
@@ -785,7 +792,7 @@ export function useAssistant() {
     const run = turn?.run
     const target = queue.value.find((entry) => entry.id === id)
     // A message about another target never joins a turn working on this one.
-    if (!turn || !run || !canSteer.value || !target || queueing.retargeted(target, place(turn.scope))) return
+    if (!turn || !run || !canSteer.value || !target || queueing.retargeted(target, targetKey(turn.scope, turn.skill))) return
     const item = queueing.steering(queue.value, id, run)
     if (item) await deliver(turn, item, run)
   }
@@ -1093,6 +1100,7 @@ export function useAssistant() {
     follow(entry, id, 'live')
     try {
       question.session = sessions.target(question.context)
+      Object.assign(question, skillFields(entry.skill))
       if (entry.references?.length) question.attachments = entry.references.map((item) => item.id)
       let answer: Reply
       try {
@@ -1177,7 +1185,11 @@ export function useAssistant() {
     const direct = origin === 'selection' || (origin === 'followup' && same && previous.direct)
     // An inspector shortcut must not borrow a private, unsent composer draft; a queued message keeps its own.
     const references = queued ? queued.about?.references : composer ? attachments.snapshot() : undefined
-    const entry: Exchange = { prompt: text, scope: scope.value, direct, references, origin }
+    const entry: Exchange = {
+      prompt: text, scope: scope.value, direct, references, origin,
+      // Editor shortcuts already specify an operation and never borrow a private composer selection.
+      skill: composer ? skill.value : undefined,
+    }
     turns.value.push(entry)
     if (queued) queueing.remove(queue.value, queued.id)
     const turn = active.value!
@@ -1374,6 +1386,7 @@ export function useAssistant() {
         confirm: reply!.confirm!,
         undo: ui('Undo', '撤销'),
       }[kind],
+      skill: kind === 'plan' ? skill.value : undefined,
       undoing: kind === 'undo',
       references: source.references,
       previousUndo: kind === 'advance' || kind === 'confirm' ? reply?.undo : undefined,
@@ -1433,6 +1446,7 @@ export function useAssistant() {
     limit,
     invalid,
     draft,
+    skill,
     turns,
     attachments,
     changedReferences,

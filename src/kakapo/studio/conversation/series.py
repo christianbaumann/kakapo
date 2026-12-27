@@ -330,6 +330,7 @@ def _continuation(chat, pending, completed, undo, binding, *, plugin=None, retry
     message = chat.message if plugin else chat.plan_request
     plan_request = chat.plan_request
     caller, recording = chat.caller, chat.recording
+    selected_skill = getattr(chat.model, "selected_skill", None)
     credit = chat.plan_model or (chat.model.credit if chat.model_plan else "")
     intent = chat.intent if plugin else "auto"
     prior = {k: v for k, v in chat.previous.items() if k != "model_retry"} if plugin else {}
@@ -352,6 +353,7 @@ def _continuation(chat, pending, completed, undo, binding, *, plugin=None, retry
             fresh = dialogue.Dialogue(studio, Director(current), context, current, dict(prior, dialogue=history),
                                       message, intent, caller=caller)
             fresh.recording = recording
+            fresh.model.selected_skill = selected_skill
             fresh.plan_request, fresh.plan_model = plan_request, credit
             if refs:
                 fresh.attachments = {f"ref{i}": item for i, item in enumerate(studio.attachments.resolve(refs), 1)}
