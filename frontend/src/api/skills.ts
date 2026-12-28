@@ -7,6 +7,7 @@ export interface Skill {
   title: string
   source: 'studio' | 'user' | 'plugin'
   origin: string
+  listing?: { id: string; version: string; repository: string; revision: string; sha256: string } | null
   description: string
   when: string
   enabled: boolean
@@ -17,7 +18,7 @@ export interface Skill {
 
 export type SkillPin = Pick<Skill, 'id' | 'name' | 'title' | 'revision' | 'source' | 'origin'>
 export type SkillChange =
-  | { action: 'import'; markdown: string }
+  | { action: 'import'; markdown: string; preview_token?: string }
   | { action: 'enable' | 'disable' | 'remove'; id: string; revision: string }
 
 export async function getSkills(signal?: AbortSignal): Promise<Skill[]> {

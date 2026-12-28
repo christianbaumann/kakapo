@@ -16,6 +16,7 @@ import { exportSkill, searchSkills } from './skillPicker'
 const props = defineProps<{
   ui: (en: string, zh: string) => string
   active?: SkillPin
+  manage?: string
   query: string
   initial?: Skill[]
 }>()
@@ -25,7 +26,7 @@ const file = ref<HTMLInputElement>()
 const editor = ref<HTMLTextAreaElement>()
 const library = shallowRef<Skill[]>([])
 const query = ref(props.query)
-const picked = ref(props.active?.id)
+const picked = ref(props.manage || props.active?.id)
 const matches = computed(() => searchSkills(library.value, query.value))
 const current = computed(() => matches.value.find((s) => s.id === picked.value) ?? matches.value[0])
 const busy = ref(false)
@@ -99,7 +100,9 @@ function importFile() {
           '请选择一个不超过 16 KB 的 Markdown (.md) 文件。',
         ),
       )
-    const markdown = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await chosen.arrayBuffer())
+    const markdown = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      await chosen.arrayBuffer(),
+    )
     await save({ action: 'import', markdown })
   })
 }
@@ -140,8 +143,8 @@ onMounted(() => {
       <p>
         {{
           ui(
-            'Skills guide AI Kakapo in this chat. Your instructions and approval settings take priority.',
-            '技能为当前对话中的 AI Kakapo 提供指导。你的指令和审批设置优先。',
+            'Skills guide AI Kakapo and scene planning. Your instructions and approval settings take priority.',
+            '技能为 AI Kakapo 和场景规划提供指导。你的指令和审批设置优先。',
           )
         }}
       </p>
@@ -202,6 +205,10 @@ onMounted(() => {
           <article :key="current.id">
             <div>
               <h3>{{ current.title || current.name }}</h3>
+              <small v-if="current.listing"
+                >{{ current.listing.repository }} · {{ current.listing.version }} ·
+                {{ current.listing.revision.slice(0, 8) }}</small
+              >
               <small
                 >{{ skillSource(current, ui) }} · /{{ current.name }} ·
                 {{ current.revision.slice(0, 8) }}</small
@@ -293,14 +300,19 @@ onMounted(() => {
           {{ ui('Disable', '停用') }}
         </button>
         <button
-          v-if="current.enabled"
+          v-if="current.enabled && manage === undefined"
           class="btn primary"
           :disabled="busy || current.needs.some((n) => n.status !== 'ready')"
           @click="choose(current)"
         >
           {{ ui('Use in chat', '在对话中使用') }}
         </button>
-        <button v-else class="btn primary" :disabled="busy" @click="change(current, 'enable')">
+        <button
+          v-else-if="!current.enabled"
+          class="btn primary"
+          :disabled="busy"
+          @click="change(current, 'enable')"
+        >
           {{ ui('Enable skill', '启用技能') }}
         </button>
       </template>

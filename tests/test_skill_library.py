@@ -158,3 +158,65 @@ def test_local_only_no_path_parameters_and_no_symlink_reads(client, tmp_path):
     link.symlink_to(target)
     assert all(row["source"] == "studio" for row in client.get("/api/skills").json()["skills"])
     assert target.read_bytes() == TEXT.encode()
+
+
+def test_catalog_skill_is_verified_before_review_and_import(client, monkeypatch):
+    import hashlib
+    import json
+
+    from kakapo.studio import plugin_marketplace as market
+
+    data = TEXT.encode()
+    checksum = hashlib.sha256(data).hexdigest()
+    revision = "b" * 40
+    url = f"https://raw.githubusercontent.com/acme/audio/{revision}/skills/podcast-cleanup.md"
+    choice = dict(id="acme.podcast-cleanup", sha256=checksum)
+    item = dict(**choice, name="清理访谈", description="保留呼吸。", repository="https://github.com/acme/audio",
+                version="1.0.0", code_licence="CC0", revision=revision, download_url=url)
+    calls = []
+
+    def fetch(source, limit, deadline):
+        calls.append(source)
+        if source == market.INDEX:
+            return json.dumps(dict(schema=1, skills=[item], plugins=[])).encode()
+        assert source == url and limit == skills.MAX_FILE
+        return data
+
+    monkeypatch.setattr(market, "_fetch", fetch)
+    url_path = "/api/skills/preview"
+    before = client.get("/api/skills").json()
+    assert client.post(url_path, json=choice, headers={"x-forwarded-for": "127.0.0.1"}).status_code == 403
+    assert client.post(url_path, json={**choice, "url": url}).status_code == 422
+    assert not calls
+    assert client.post(url_path, json={**choice, "sha256": "0"*64}).status_code == 409
+    assert calls == [market.INDEX]
+    preview = client.post(url_path, json=choice)
+    assert preview.status_code == 200 and preview.json()["markdown"] == TEXT
+    assert client.get("/api/skills").json() == before
+    token = preview.json()["token"]
+    change(client, "import", status=409, markdown=TEXT, preview_token="0"*32)
+    change(client, "import", status=400, markdown=TEXT + "altered", preview_token=token)
+    imported = change(client, "import", markdown=preview.json()["markdown"], preview_token=token)
+    local = lookup(imported["skills"], imported["id"])
+    assert not local["enabled"] and local["revision"] == checksum
+    assert local["listing"]["id"] == item["id"] and local["listing"]["revision"] == revision
+    assert lookup(client.get("/api/skills").json()["skills"], imported["id"])["listing"] == local["listing"]
+    change(client, "remove", id=local["id"], revision=checksum)
+    assert client.get("/api/skills").json() == before
+    item["download_url"] = "https://other.example/skill.md"
+    assert client.post(url_path, json=choice).status_code == 502
+    item.update(download_url=url, name="different")
+    assert client.post(url_path, json=choice).status_code == 409
+    data += b"more"
+    assert client.post(url_path, json=choice).status_code == 409
+
+
+def test_offline_skill_pins_follow_the_bundled_bytes(client):
+    import json
+
+    entries = client.get("/api/skills").json()["skills"]
+    for name, pin in json.loads((skills.BUNDLED / "sources.json").read_text()).items():
+        skill = lookup(entries, "studio:" + name)
+        assert pin["id"].partition(".")[2] == name
+        assert skill["listing"] == pin
+        assert skill["revision"] == pin["sha256"]

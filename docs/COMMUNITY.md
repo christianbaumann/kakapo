@@ -1,4 +1,4 @@
-# Community plugins
+# Community skills and plugins
 
 Want to build a voice model adapter, a sound generator or a tool for podcast editors? Start with the part of the workflow you want to change. Kakapo handles the project and timeline. Your worker receives requests and returns audio or structured results.
 
@@ -76,14 +76,25 @@ For a different operation, use [the CLI generator](PLUGINS.md#quick-start). The 
 
 ## Community registry
 
-`kakapo-registry` is a searchable directory. The author hosts the source, handles issues and releases the ZIP. The listing records the operation, backend, licensing information, version, full Git revision and release SHA-256. Listing a standalone plugin requires no Studio CLA. Contributions to Studio follow the [contribution guide](../.github/CONTRIBUTING.md).
+Open **Settings → Skills & plugins** to see what is available locally. **Community** requests the [shared directory](https://github.com/xiaozealer/kakapo-registry) from GitHub. Searches run on your computer. Studio does not send your search text, book or recordings to the directory.
+
+- **Skills** are Markdown instructions. Choose **Review skill** to see the instructions and source. **Import skill** stores a disabled copy. Review it before enabling it in the skill library. Use the enabled copy from AI Kakapo or Scene plan. If you already have the exact file, **In library** opens it. A changed release is a separate copy and requires another review.
+- **Worker plugins** implement operations. Choose **Review plugin** or paste a public GitHub repository or HTTPS ZIP link on the Installed tab. Check the publisher, file digest, terms and any replacement warning. Only **Add Plugin** confirms installation. Set up model downloads in **My models**. A worker can run code with your permissions. Only install from sources you trust.
+- The directory can also list workflow plugins that need a different Studio build. Those entries show **Requires workflow support**. The [standalone cinematic skills](https://github.com/xiaozealer/kakapo-cinematic-audiobook) work independently of the older workflow ZIP.
+
+For offline use, import a Markdown file through **Manage skills** or select a local plugin folder or ZIP. Bundled guidance and installed files remain available without the registry.
+
+### Submit a listing
+
+Keep implementation changes in the author's repository. Submit one JSON listing under `skills/` or `plugins/` in the registry. Skill entries pin one Markdown file to a full Git revision and SHA-256. Worker entries pin a versioned release ZIP. See the [registry checklist](https://github.com/xiaozealer/kakapo-registry/blob/main/CONTRIBUTING.md) for publisher, license and review requirements.
 
 ```sh
 cd ../kakapo-registry
-python3 registry.py list sfx/1
-python3 registry.py verify kakapo.nightfall ../kakapo-nightfall
+python3 registry.py list
+python3 registry.py list cinematic
+python3 registry.py verify-skill kakapo.cinematic-storytelling ../kakapo-cinematic-audiobook
 ```
 
-**Which repo gets the pull request?** Send starter improvements to `kakapo-plugin-template`, plugin code to the author’s repo, and listing changes to `kakapo-registry`. Studio users can install a trusted ZIP directly.
+### Maintain an offline skill
 
-To submit, build the ZIP and JSON with `registry.py build`, check the release with `verify` and submit only `plugins/publisher.name.json` for review. See `CONTRIBUTING.md` in the registry for the full checklist. Discovery is separate from installation. Studio accepts a folder or ZIP and doesn't automatically fetch community code.
+For guidance maintained externally and also shipped with Studio, copy the reviewed file byte for byte from the listed commit into `src/kakapo/skills/`. Keep its ID, version, repository, revision and checksum in [sources.json](../src/kakapo/skills/sources.json). The skill library checks the checksum before showing attribution. The offline test fails if a packaged copy drifts. A registry change alone never updates or enables local guidance.

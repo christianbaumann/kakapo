@@ -5,6 +5,7 @@ No skill supplies a permission, a tool or a wider editing scope.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -222,13 +223,34 @@ def _requirements(plans, operations):
     return statuses
 
 
+def _listing(folder, key, skill, pins):
+    """Attribution follows the exact bytes. It never grants permission or changes the skill identity."""
+    if key.startswith("studio:"):
+        item = pins.get(skill.name)
+    elif key.startswith("user:"):
+        path = folder / (key.removeprefix("user:") + ".json")
+        try:
+            item = json.loads(_read(path))
+        except (ValueError, OSError, RecursionError):
+            return None
+    else:
+        return None
+    if not isinstance(item, dict) or item.get("sha256") != skill.revision:
+        return None
+    fields = ("id", "version", "revision", "sha256", "repository")
+    if all(isinstance(item.get(k), str) for k in fields):
+        return {k: item[k] for k in fields}
+    return None
+
+
 def library(studio):
     folder = _folder(studio)
     reviews = _reviews(folder)
     entries = list(_entries(studio.workflow.plans, folder))
+    pins = storage.read_json(BUNDLED / "sources.json", {})
     checks = _requirements(studio.workflow.plans, (op for _, skill in entries for op in skill.needs))
     return [
-        dict(id=key, revision=skill.revision, name=skill.name.split(":")[-1], title=skill.title,
+        dict(id=key, revision=skill.revision, listing=_listing(folder, key, skill, pins), name=skill.name.split(":")[-1], title=skill.title,
              description=skill.description, when=skill.when, source=key.split(":")[0], origin=skill.source,
              enabled=_enabled(reviews, key, skill), markdown=skill.markdown, warnings=list(skill.warnings),
              needs=[dict(id=op, status=checks[op]) for op in skill.needs])
@@ -253,7 +275,7 @@ def resolve(studio, skill_id, revision):
         raise ValueError("Could not read the local skill library.") from exc
 
 
-def update(studio, action, *, markdown=None, skill_id=None, revision=None):
+def update(studio, action, *, markdown=None, skill_id=None, revision=None, listing=None):
     """Import never grants permission. All other writes require the exact version the user inspected."""
     folder = _folder(studio)
     path = folder / "reviewed.json"
@@ -266,6 +288,10 @@ def update(studio, action, *, markdown=None, skill_id=None, revision=None):
             if any(other.revision == skill.revision for _, other in _user_skills(folder)):
                 raise ValueError("This exact skill is already in your library.")
             name = uuid.uuid4().hex
+            if listing is not None:
+                if listing["sha256"] != skill.revision:
+                    raise ValueError("The reviewed text changed. Review the skill again.")
+                storage.write_json(folder / f"{name}.json", listing)
             storage.atomic_write(folder / f"{name}.md", markdown.encode("utf-8"))
             return "user:" + name
         if markdown is not None or action not in {"enable", "disable", "remove"}:
@@ -275,6 +301,7 @@ def update(studio, action, *, markdown=None, skill_id=None, revision=None):
             if skill.source != "user":
                 raise ValueError("Only a local copy can be removed. Disable this skill instead.")
             (folder / (skill_id.removeprefix("user:") + ".md")).unlink()
+            (folder / (skill_id.removeprefix("user:") + ".json")).unlink(missing_ok=True)
             reviews.pop(skill_id, None)
         else:
             reviews[skill_id] = skill.revision if action == "enable" else ""

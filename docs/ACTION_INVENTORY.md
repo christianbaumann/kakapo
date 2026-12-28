@@ -115,6 +115,9 @@ direct tool.edit_script | Replace script line text | #lines.input
 manual | Line context menu | #lines.contextmenu
 
 [Skills]
+manual | Choose installed or community entries and search locally | Extensions.browse Extensions.model.query
+manual | Inspect instructions, import a disabled copy or manage the library | Extensions.inspect Extensions.back Extensions.save Extensions.manage
+manual | Choose a publisher or enter a plugin URL and review the package before installation | Extensions.model.link Extensions.reviewPlugin
 manual | Review, choose or dismiss instructions for the current conversation | Assistant.picker Assistant.skill Assistant.skillNotice SkillsDialog.choose
 manual | Search, reload and inspect skill sources before trusting them | SkillsDialog.model.query SkillsDialog.select SkillsDialog.load SkillsDialog.dialog.close
 manual | Select a local file or review and edit Markdown before import | SkillsDialog.file.click SkillsDialog.importFile SkillsDialog.edit SkillsDialog.model.draft SkillsDialog.run
@@ -319,7 +322,7 @@ guided tool.online_model_search tool.model_setup | Search online and install mod
 direct tool.search_models | Refresh or search local models by name or installation state | Models.model.query Models.refresh
 direct tool.inspect_model | Inspect declared licence and project eligibility | ModelRow.api.licence
 direct tool.preview_narration tool.switch_model | Preview model narration | SpeechPreview.generate ModelRow.narrate
-guided tool.add_plugin | Add plugin | plugAddOpen #padir #pazip #pago
+guided tool.add_plugin | Add plugin | Extensions.plugAddOpen plugAddOpen #padir #pazip #pago
 guided tool.model_setup | Stop setup or remove model | ModelRow.api.stop ModelRow.api.remove
 direct ui.unload_models | Unload models | #unload #unload2
 direct tool.generation_settings | Adjust idle timeout | #m-idle

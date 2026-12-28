@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { namePrefixes } from '../../api/names'
 import SettingsNavigation from './SettingsNavigation.vue'
+import Extensions from './Extensions.vue'
 import GeneralSettings from './GeneralSettings.vue'
 import { settingsSection as section } from './preferences'
 import ModelFiles from './ModelFiles.vue'
@@ -328,6 +329,7 @@ function sizeLabel(row: Row) {
 </script>
 <template>
   <SettingsNavigation :adding="adding" @home="showAdd(false)" :lang="lang" :dirty="options.dirty.value" />
+  <Extensions v-if="section === 'extensions'" :lang="lang" />
   <GeneralSettings v-if="section === 'general'" :lang="lang" />
   <div v-show="section === 'ai'">
     <AssistantModel

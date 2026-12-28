@@ -281,6 +281,12 @@ function plugAddOpen() {
   $("papreview").innerHTML = ""; plugAddSay(""); $("pago").disabled = true;
   openSheet("plugaddsheet");
 }
+function plugAddReview(item) {
+  plugAddOpen();
+  PLUGADD.v = item;
+  PLUGADD.token = item.token;
+  plugAddRender();
+}
 function plugAddSay(text, warn) { const s = $("pastatus"); s.textContent = text; s.classList.toggle("warn", !!warn); }
 function plugAddForget() {  // a staged upload not added is removed on the server at once
   const tok = PLUGADD.token; PLUGADD.token = null;
@@ -325,6 +331,8 @@ function plugAddRender() {
   const licLine = [lic.weights || t("no licence stated"), use[lic.commercial_use] || "", lic.verified ? "" : t("unverified")].filter(Boolean).join(" · ");
   const here = !v.runs_here ? t("It does not run on this computer.") : v.download_mb ? t("Setting it up downloads {size}.", {size: plugMb(v.download_mb)}) : t("Setting it up downloads nothing.");
   const facts = [ops, plugAdds(v.tasks), licLine, here].filter(Boolean);
+  if (v.source_url) facts.push(v.source_url);
+  if (v.sha256) facts.push("SHA-256 " + v.sha256);
   let h = `<div class="group"><div class="gr setrow"><div class="glabel"><b>${esc(v.name || v.id)}</b><span class="hint">${esc(loc(v.about))}</span>`
     + facts.map(x => `<span class="hint meta">${esc(x)}</span>`).join("") + `<span class="hint meta">${esc(v.id)} ${esc(v.version || "")}</span></div></div></div>`;
   if (v.replaces) h += `<div class="banner warn" style="margin-top:8px"><span class="msg">${esc(t("{name} {version} is already added: adding this copy replaces it.", {name: v.replaces.name, version: v.replaces.version}))}</span></div>`;
