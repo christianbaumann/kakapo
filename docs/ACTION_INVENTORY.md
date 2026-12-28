@@ -114,6 +114,30 @@ manual | Inline slider readout | formatField
 direct tool.edit_script | Replace script line text | #lines.input
 manual | Line context menu | #lines.contextmenu
 
+[Skills]
+manual | Review, choose or dismiss instructions for the current conversation | Assistant.picker Assistant.skill Assistant.skillNotice SkillsDialog.choose
+manual | Search, reload and inspect skill sources before trusting them | SkillsDialog.model.query SkillsDialog.select SkillsDialog.load SkillsDialog.dialog.close
+manual | Select a local file or review and edit Markdown before import | SkillsDialog.file.click SkillsDialog.importFile SkillsDialog.edit SkillsDialog.model.draft SkillsDialog.run
+manual | Choose which instructions to enable, disable or remove | SkillsDialog.change SkillsDialog.confirmRemove
+manual | Download a copy of a skill to a user-selected destination | SkillsDialog.exportSkill
+
+[Scene plans]
+missing | Open the chapter scene planner and load a saved plan | ChapterTools.planning ScenePlanDialog.openScene ScenePlanDialog.run.load
+manual | Select the skill, line range, brief and direction settings for a draft | ScenePlanDialog.model.skillId ScenePlanDialog.model.first ScenePlanDialog.model.last ScenePlanDialog.model.brief ScenePlanDialog.model.direct ScenePlanDialog.model.staged ScenePlanDialog.model.refine
+missing | Generate a scene plan for the selected lines | ScenePlanDialog.write.plan
+manual | Edit the draft intent, delivery, pauses and lines to keep free of effects | ScenePlanEditor.model.plan.intent ScenePlanEditor.editDirection ScenePlanEditor.setPause ScenePlanEditor.toggleClear
+manual | Add or remove cues and choose their type, model and prompt in the draft | ScenePlanEditor.addCue ScenePlanEditor.plan.cues.splice ScenePlanEditor.model.cue.kind ScenePlanEditor.changeKind ScenePlanEditor.chooseModel ScenePlanEditor.model.cue.prompt
+manual | Align each draft cue to a line range and phrase and adjust its duration and level | ScenePlanEditor.model.cue.line_id ScenePlanEditor.changeLine ScenePlanEditor.setEnd ScenePlanEditor.model.cue.anchor ScenePlanEditor.model.cue.duration_s ScenePlanEditor.model.cue.gain_db
+missing | Save edits to a scene plan | ScenePlanDialog.write.save
+missing | Check model availability and render a saved scene preview | ScenePlanDialog.check ScenePlanDialog.render
+manual | Compare takes, audition the preview and approve applying it to the timeline | ScenePlanDialog.compare ScenePlanDialog.play ScenePlanDialog.write.apply
+missing | Undo the applied scene plan | ScenePlanDialog.write.undo
+manual | Confirm removal of a saved plan or cancel the deletion | ScenePlanDialog.forget ScenePlanDialog.write.forget
+manual | Stop a scene job or close the planner | ScenePlanDialog.stop ScenePlanDialog.close
+manual | Choose chapters, scene size, brief, direction and models before batch planning | BookScenes.open BookScenes.model.chosen BookScenes.model.size BookScenes.model.brief BookScenes.model.direct BookScenes.model.preferred[kind]
+missing | Plan scenes across selected chapters from a saved example | BookScenes.plan
+manual | Review the batch and approve production, stop it or close the dialog | BookScenes.produce BookScenes.stop BookScenes.close
+
 [Production]
 direct tool.score | Enhance audiobook | Workspace.production.enhance Assistant.chapterEffects
 direct tool.score_scene | Score standalone scene | SceneScore.open SceneScore.askDirector SceneScore.makePreview
