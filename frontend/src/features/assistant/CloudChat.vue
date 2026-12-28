@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Cloud, Monitor, X } from '@lucide/vue'
 import { activate, approve, cloud, discard, disconnect, listModels, type Listing } from './cloud'
 import ScenePlanDialog from '../chapters/ScenePlanDialog.vue'
@@ -19,6 +19,16 @@ const emit = defineEmits<{ fresh: []; disconnect: [] }>()
 const onThisComputer = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 const directing = ref(false)
 const dialog = ref<HTMLDialogElement>()
+const showing = ref(false)
+async function openPicker() {
+  showing.value = true
+  await nextTick()
+  dialog.value?.showModal()
+}
+function closePicker() {
+  showing.value = false
+  clear()
+}
 const defaults = ref({ requests: 0, tokens: 0 })
 const provider = ref('')
 const providerName = computed(() => props.providers?.[provider.value])
@@ -97,7 +107,7 @@ async function submit() {
 </script>
 
 <template>
-  <div v-if="onThisComputer && (cloud || providerName)" class="provider-row">
+  <div v-if="onThisComputer && (cloud || providerName)" class="provider-row" :class="{ connected: cloud }">
     <template v-if="cloud">
       <Cloud :size="15" />
       <div class="summary">
@@ -136,14 +146,13 @@ async function submit() {
       </button>
     </template>
     <template v-else>
-      <Monitor :size="14" />
-      <span class="summary">{{ ui('Local', '本地') }}{{ local ? ' · ' + local : '' }}</span>
-      <button class="link" type="button" :disabled="busy" @click="dialog?.showModal()">
+      <span class="local" :title="local"><Monitor :size="13" />{{ ui('Local', '本地') }}</span>
+      <button class="link" type="button" :disabled="busy" @click="openPicker">
         {{ ui('Use cloud model…', '使用云端模型…') }}
       </button>
     </template>
   </div>
-  <dialog v-if="onThisComputer" ref="dialog" aria-labelledby="cloud-title" @close="clear" @keydown.stop>
+  <dialog v-if="showing" ref="dialog" aria-labelledby="cloud-title" @close="closePicker" @keydown.stop>
     <form @submit.prevent="submit">
       <header>
         <h2 id="cloud-title">{{ ui('New cloud chat', '新建云端对话') }}</h2>
@@ -271,10 +280,23 @@ footer,
   align-items: center;
 }
 .provider-row {
-  padding: 6px 13px;
-  background: var(--sel);
   font-size: 12px;
   flex: none;
+  gap: 6px;
+}
+.local {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--label2);
+}
+.connected {
+  order: -1;
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  background: var(--sel);
+  border-radius: 6px;
 }
 .provider-row button {
   flex: none;
