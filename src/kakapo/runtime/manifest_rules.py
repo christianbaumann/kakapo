@@ -89,7 +89,7 @@ NOTES = ("mood", "style_text", "refs", "batch")  # [op.notes]: the studio's cont
 # every key an [[op]] table may have: any other is a problem (a typo such as `untimmed` would otherwise pass unread)
 OP_KEYS = ("contract", "languages", "sample_rate", "max_chars", "batch", "self_guards", "voice", "direction", "options", "x", "quality",
            "auto", "notes", "labels", "max_s", "max_speakers", "overlap", "json_schema", "untimed", "own_text", "dim", "space", "scale",
-           "measure", "stems", "controls")
+           "measure", "stems", "stem_roles", "controls")
 COMMERCIAL = ("yes", "conditional", "no")
 OUTPUTS = ("unrestricted", "non-commercial", "conditional", "attribution")
 VOICE_MODES = ("clone", "design", "designed", "preset")
@@ -243,6 +243,7 @@ class Variant:
     code: str = ""                   # set by the registry, never written: the folder of the runtime that runs it
     preview: bool | tuple = False    # still being tested there: the studio marks it experimental and picks a tested build
                                      # before it. A tuple names the platforms it is so on
+    compute_api: str = ""            # descriptive only, independent of the package family and executable
     needs_gpu: bool = False          # it cannot fall back to the processor: not offered without its backend's GPU
 
     @property
@@ -316,6 +317,7 @@ class Op:
     auto: bool = True                # false: chosen only when named (select.choose), never offered as a chapter's speech model
     event_labels: dict = field(default_factory=dict)  # [op.direction] events labels: how the page shows a sound, {name: label}
     notes: dict = field(default_factory=dict)  # [op.notes]: {control: {"en", "zh"}}, what the page says at that control of this model
+    stem_roles: dict = field(default_factory=dict)  # separate/1 stem -> project track kind
     stems: tuple = ()                # separate/1: the stems it can make
     controls: dict = field(default_factory=dict)  # music/1 [op.controls]: control -> native | emulated | none
     # What the listening and chat contracts let a plugin say about its model (docs/design/CONTRACTS.md, section 8):
@@ -655,7 +657,7 @@ def _files(r, w, at, source, store, platforms=()):
     return tuple(out)
 
 
-BORROWED = ("python", "lock", "no_deps", "entry", "module", "args", "env", "needs_gpu")  # what a model's variant takes from its runtime
+BORROWED = ("python", "lock", "no_deps", "entry", "module", "args", "env", "needs_gpu", "compute_api")  # what a model's variant takes from its runtime
 
 
 def _variant(r, v, i, protocol, envs, borrowed=False):
@@ -745,8 +747,11 @@ def _variant(r, v, i, protocol, envs, borrowed=False):
     # Only Studio's own reviewed clients can qualify as local while using a socket.
     if network == "loopback" and (not r.trusted or remote or env != "main" or weights or protocol != 1):
         r.fail(f"{where} network", "loopback requires a bundled protocol-1 client in the main environment without weights")
+    compute_api = r.str(v, "compute_api", where, required=False)
+    if compute_api and not re.fullmatch(r"[a-z][a-z0-9._-]{0,31}", compute_api):
+        r.fail(f"{where} compute_api", "use a short lowercase API identifier")
     return Variant(
-        name=name, backend=backend, platforms=r.strs(v, "platforms", where), python=python, lock=lock, no_deps=no_deps, entry=entry, module=module,
+        name=name, backend=backend, compute_api=compute_api, platforms=r.strs(v, "platforms", where), python=python, lock=lock, no_deps=no_deps, entry=entry, module=module,
         args=r.strs(v, "args", where), env=env, memory_gb=memory_gb,
         load_gb=r.num(memory, "load_gb", f"{where} memory", required=False),
         measured=r.bool(v, "measured", where, required=False) or r.bool(memory, "measured", f"{where} memory", required=False),
@@ -856,6 +861,17 @@ def _direction(r, data, where):
         return isinstance(v, str) or isinstance(v, list) and all(isinstance(x, str) and x for x in v)
     if not isinstance(vocabulary, dict) or not words(vocabulary):
         r.fail(f"{where} vocabulary", "must be a table of words (strings or lists of strings, by kind and language)")
+    if data.get("contract") == "design_voice/1":
+        for name in ("voice", "calibration", "pitch", "revise", "samples", "moods"):
+            if name in vocabulary and not isinstance(vocabulary[name], dict):
+                r.fail(where, f"vocabulary.{name} must be a table")
+        for name in ("voice", "moods"):
+            for kind, entries in vocabulary.get(name, {}).items():
+                if not isinstance(entries, dict) or not all(k.strip() and isinstance(v, str) and v.strip() for k, v in entries.items()):
+                    r.fail(where, f"vocabulary.{name}.{kind} must map words to nonempty strings")
+        for lang, entries in vocabulary.get("samples", {}).items():
+            if not isinstance(entries, dict) or any(isinstance(v, dict) for v in entries.values()):
+                r.fail(where, f"vocabulary.samples.{lang} must map sample types to words")
     return out, events, tuple(tuple(c) for c in conflicts), prompting, dict(labels), vocabulary
 
 
@@ -943,6 +959,10 @@ def _op(r, o, i):
         batch = r.int(batch, "max", f"{where} batch", required=False, default=1, minimum=1)
     else:
         batch = r.int(o, "batch", where, required=False, default=1, minimum=1)
+    stems = _stems(r, o, contract, where)
+    roles = o.get("stem_roles", {})
+    if not isinstance(roles, dict) or any(name not in stems or role not in ("dialogue", "music", "effects") for name, role in roles.items()):
+        r.fail(f"{where} stem_roles", "must map declared stems to dialogue, music or effects")
     direction, events, conflicts, prompting, event_labels, vocabulary = _direction(r, o, where)
     options = o.get("options", {})
     if not isinstance(options, dict) or not all(isinstance(x, dict) for x in options.values()):
@@ -955,7 +975,7 @@ def _op(r, o, i):
               self_guards=r.strs(o, "self_guards", where), voice=_voice(r, o, where), direction=direction, events=events,
               conflicts=conflicts, prompting=prompting, vocabulary=vocabulary, options=options, x=x, quality=r.num(o, "quality", where, required=False),
               auto=r.bool(o, "auto", where, required=False, default=True), event_labels=event_labels, notes=_notes(r, o, where),
-              stems=_stems(r, o, contract, where), controls=_controls(r, o, where),
+              stems=stems, stem_roles=roles, controls=_controls(r, o, where),
               labels=r.strs(o, "labels", where), max_s=r.num(o, "max_s", where, required=False),
               max_speakers=r.int(o, "max_speakers", where, required=False, minimum=1), overlap=r.bool(o, "overlap", where, required=False),
               json_schema=r.str(o, "json_schema", where, required=False, choices=JSON_SCHEMA),

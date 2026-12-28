@@ -59,6 +59,8 @@ interface Edit {
 declare const ED: Edit,
   EDINFO: {
     available: boolean
+    controls: string[]
+    sampler: boolean
     emotions: string[]
     pitch: number[]
     desc_max: number
@@ -205,6 +207,7 @@ export function recording() {
     form,
     opts: { ...ED.opts },
     info: EDINFO,
+    sampler: EDINFO.sampler,
     names,
     operations,
     here,

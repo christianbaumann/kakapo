@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from kakapo.language import TAG
 from kakapo.project.model import ProjectError
 from kakapo.reviewer.profiles import PROFILES
 
@@ -30,7 +31,7 @@ class MixRef(Fields):
 class Intent(Fields):
     script: Text | None = None
     brief: Text | None = None
-    language: Literal["en", "zh"] | None = None
+    language: str | None = Field(default=None, pattern=rf"^{TAG}$")
     # A pasted translation is an intermediate output, not evidence that a take says those words.
     translation: Text | None = None
     source_text: Text | None = None

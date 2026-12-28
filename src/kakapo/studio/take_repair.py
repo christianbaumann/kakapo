@@ -7,7 +7,6 @@ in this workflow records a preference or grants permission for training.
 
 from __future__ import annotations
 
-import re
 import secrets
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
@@ -39,8 +38,11 @@ def _whisper_direction(req):
     """
     if req.get("mood") not in (None, "", "auto") or req.get("mood2") or req.get("delivery_id"):
         return None
-    chinese = re.search(r"[\u4e00-\u9fff]", req["text"])
-    return "全句耳语" if chinese else "whispering, soft and close"
+    from kakapo.language import resolve
+
+    # These are the only calibrated acting prompts for this particular repair.
+    # Other languages remain an audition decision rather than receiving an English instruction.
+    return {"zh": "全句耳语", "en": "whispering, soft and close"}.get(resolve(req["text"], req.get("lang")))
 
 
 def proposal(req, review, facts):

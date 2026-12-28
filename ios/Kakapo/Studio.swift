@@ -19,7 +19,10 @@ final class Studio {
     /// The studio's phone key, built into the app by scripts/make_iphone.sh: a studio that serves the Wi-Fi answers
     /// another device only with it.
     @ObservationIgnored let key: String = Bundle.main.object(forInfoDictionaryKey: "VSStudioKey") as? String ?? ""
-    /// When fewer than two chapters are ready after the one playing, the next ones are made.
+    /// Only ordinary chapter jobs may be queued by the player.
+    var aheadCount = max(1, UserDefaults.standard.object(forKey: "studio.aheadCount") as? Int ?? 3) {
+        didSet { UserDefaults.standard.set(aheadCount, forKey: "studio.aheadCount") }
+    }
     var generateAhead: Bool = UserDefaults.standard.object(forKey: "studio.ahead") as? Bool ?? true {
         didSet { UserDefaults.standard.set(generateAhead, forKey: "studio.ahead") }
     }
@@ -234,16 +237,11 @@ final class Studio {
         for r in runs { try await run(book.id, chapters: r.chapters, steps: r.steps) }
     }
 
-    /// A character with fewer lines in the book than this gets the closest voice the studio has, never one designed for
-    /// them: designing takes minutes a voice, and a part this small does not need its own.
-    static let designLines = 20
-
     private func run(_ book: String, chapters: [Int], steps: [String]) async throws {
         struct Run: Encodable {
-            var book: String, chapters: [Int], steps: [String], designLines: Int
-            enum CodingKeys: String, CodingKey { case book, chapters, steps, designLines = "design_lines" }
+            var book: String, chapters: [Int], steps: [String]
         }
-        setJob(try await post("/api/books/run", Run(book: book, chapters: chapters, steps: steps, designLines: Self.designLines)))
+        setJob(try await post("/api/books/run", Run(book: book, chapters: chapters, steps: steps)))
     }
 
     /// Pause after the line being made; stop: that line is stopped too.
@@ -256,7 +254,7 @@ final class Studio {
     /// Runs a paused or failed job's chapters that are not made, with the job's own steps: the studio goes on where it
     /// stopped (as running it again on the Mac does).
     func resume(_ job: Job) async throws {
-        guard let id = job.book, let chapters = job.chapters, let steps = job.steps else { return }
+        guard !job.requiresStudio, let id = job.book, let chapters = job.chapters, let steps = job.steps else { return }
         let book = try await load(id)
         let todo = chapters.filter { book.chapter($0)?.isMade == false }
         if !todo.isEmpty { try await run(id, chapters: todo, steps: steps) }

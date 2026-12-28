@@ -735,8 +735,11 @@ Set `KAKAPO_TOOL_DISCOVERY` in Studio's environment to compare menus:
 
 [Discovery](../src/kakapo/studio/conversation/discovery.py) ranks public names, English and Mandarin labels,
 purposes and argument descriptions with BM25 in an in-memory SQLite FTS5 index. It uses no embeddings, online search or
-saved index. Small menus, a missing FTS5 extension, a search with no new matches and the eighth search show everything
+saved index. Small menus, a missing FTS5 extension, a search with no new matches and the last search show everything
 eligible.
+
+`KAKAPO_TOOL_PAGE_SIZE` sets the number of matches per search and the recent tools shown initially (1–16, default 6).
+`KAKAPO_TOOL_SEARCHES` can lower the search budget per turn (1–8, default 8). Invalid settings use the defaults.
 
 **The menu is a prompt optimization, not a permission.** Studio accepts an exact call to a deferred function only when
 the current selection permits it and its arguments pass. Unknown names and functions outside the selection both return

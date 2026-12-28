@@ -21,7 +21,7 @@ class ToolError(Exception):
 
 
 def local(url):
-    return bool(re.fullmatch(r"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?/?", url, re.I))
+    return bool(re.fullmatch(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?/?", url, re.I))
 
 
 def parse_context(value):

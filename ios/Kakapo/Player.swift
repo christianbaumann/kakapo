@@ -190,7 +190,7 @@ final class Player {
     }
 
     func next() {
-        guard let book, let n = chapterN, let c = book.read.first(where: { $0.n > n }) else { return }
+        guard let book, let n = chapterN, let c = book.following(n).first else { return }
         c.isMade ? open(book, chapter: c.n, at: 0, play: true) : wait(for: c.n)
     }
 
@@ -199,7 +199,7 @@ final class Player {
         guard let book, let n = chapterN else { return }
         if position > 5 {
             seek(to: 0)
-        } else if let c = book.read.last(where: { $0.n < n && $0.isMade }) {
+        } else if let c = book.chapters.prefix(while: { $0.n != n }).last(where: { $0.include && $0.isMade }) {
             open(book, chapter: c.n, at: 0, play: true)
         }
     }
@@ -212,7 +212,7 @@ final class Player {
             return
         }
         // the book as last read may not know of chapters made since: read it again when the next one is not made
-        if let book, let n = chapterN, let c = book.read.first(where: { $0.n > n }), c.isMade {
+        if let book, let n = chapterN, let c = book.following(n).first, c.isMade {
             open(book, chapter: c.n, at: 0, play: true)
         } else if let id = bookID {
             Task {
@@ -227,10 +227,10 @@ final class Player {
         guard let book else { return }
         player.pause()
         let making = studio.job?.covers(book: book.id, [n]) ?? false
-        guard making || studio.generateAhead else { return }
+        guard making || (studio.generateAhead && studio.job?.blocksNarration(for: book.id) != true) else { return }
         waitingFor = n
         if !making {
-            let todo = book.unmade(after: n - 1, count: 3)
+            let todo = book.unmade(from: n, count: studio.aheadCount)
             Task { try? await studio.make(book, chapters: todo) }
         }
         waitTask?.cancel()
@@ -250,13 +250,11 @@ final class Player {
         waitingFor = nil
     }
 
-    /// With Generate Ahead on: fewer than two made chapters after this one, and the studio not on them: the next
-    /// three are made.
+    /// Only fill the requested window. Never enqueue ordinary narration over a workflow.
     private func keepAhead() {
-        guard studio.generateAhead, let book, let n = chapterN else { return }
-        let after = book.read.filter { $0.n > n }
-        guard after.prefix(while: \.isMade).count < 2 else { return }
-        let todo = Array(after.filter { !$0.isMade }.prefix(3).map(\.n))
+        guard studio.generateAhead, let book, let n = chapterN, studio.job?.blocksNarration(for: book.id) != true else { return }
+        let after = book.following(n)
+        let todo = after.prefix(studio.aheadCount).filter { !$0.isMade }.map(\.n)
         guard !todo.isEmpty, !(studio.job?.covers(book: book.id, todo) ?? false) else { return }
         Task { try? await studio.make(book, chapters: todo) }
     }

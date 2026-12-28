@@ -135,8 +135,8 @@ def install_chapter_export(studio, desk):
     workflow = studio.workflow
     engine = workflow.engine
     workflow.checks = workflow.takes = None
-    workflow.export_chapter = lambda bid, n, mix: chapter_strip.export_chapter(
-        engine.root, bid, n, workflow.plans.store, pace=engine.pace, mix=mix)
+    workflow.export_chapter = lambda bid, n, mix, profile: chapter_strip.export_chapter(
+        engine.root, bid, n, workflow.plans.store, pace=engine.pace, mix=mix, profile=profile)
     library = exports.Library(engine.root, workflow.shelf)
     _, desk.service.export_chapter = books_api.mount(FastAPI(), workflow, library, studio.url_of)
 

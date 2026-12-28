@@ -205,6 +205,22 @@ def test_worker_uses_the_selected_loader_even_when_the_host_default_differs(tmp_
     assert result["engine"] == "torch" and result["model"] == "model"
 
 
+def test_trusted_engine_dispatches_both_loading_and_generation(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    engine = replace(chat_runtimes.profile("torch"), loaders=("test-local",),
+                     load=lambda folder, loader: ("model", "tokenizer", "hf", [1], 5, "local engine"),
+                     answer=lambda prompt, schema, tokens, deadline: ("done", {"completion_tokens": tokens}))
+    monkeypatch.setitem(chat_runtimes.ENGINES, "example", engine)
+    monkeypatch.setattr(llm_builtin, "_fitted", lambda path: (path, None, None))
+    info = SimpleNamespace(from_huggingface=lambda *args, **kw: object())
+    monkeypatch.setitem(sys.modules, "xgrammar", SimpleNamespace(TokenizerInfo=info, GrammarCompiler=lambda *args, **kw: object()))
+    result, note = llm_builtin._read_model(tmp_path, worker_runtime="test-local")
+    assert result["engine"] == "example" and note == "local engine"
+    monkeypatch.setitem(llm_builtin._STATE, "engine", result["engine"])
+    assert llm_builtin._answer("prompt", None, 1, None) == ("done", {"completion_tokens": 1})
+
+
 def test_runtime_ready_distinguishes_in_process_from_missing_worker(tmp_path, monkeypatch):
     from kakapo.runtime import local_inspect
 

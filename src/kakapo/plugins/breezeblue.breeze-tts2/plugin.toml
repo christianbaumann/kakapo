@@ -74,6 +74,69 @@ lowering = ["deep", "rich and resonant", "aged"]
 fast = "quick pace"
 slower = "unhurried pace"
 
+# The studio describes a voice to Breeze in these words and no others (casting/design.py sentence): zh = en.
+[op.direction.vocabulary.voice.pitch]
+"很低" = "very low-pitched"
+"偏低" = "low-pitched"
+"中等" = "medium-pitched"
+"偏高" = "high-pitched"
+"很高" = "very high-pitched"
+
+[op.direction.vocabulary.voice.timbre]
+"低沉" = "deep"
+"浑厚" = "rich and resonant"
+"洪亮" = "booming"
+"沙哑" = "raspy"
+"粗犷" = "rough"
+"苍老" = "aged"
+"干涩" = "dry"
+"清亮" = "bright and clear"
+"温和" = "warm"
+"柔和" = "soft"
+"圆润" = "smooth"
+"尖细" = "thin and sharp"
+"稚嫩" = "childlike"
+"气声" = "breathy"
+"鼻音" = "nasal"
+
+[op.direction.vocabulary.voice.pace]
+"慢" = "slow"
+"中等" = "unhurried"
+"快" = "quick"
+
+# What a failed check changes in the description, with the same seed (revise): another seed is another voice.
+[op.direction.vocabulary.revise]
+lowest = "很低"
+highest = "偏高"
+lower = {en = "Very low-pitched and deep.", zh = "音调很低，嗓音低沉。"}
+higher = {en = "High-pitched and light.", zh = "音调偏高，嗓音轻亮。"}
+deeper = {en = "Deep.", zh = "嗓音低沉。"}
+lighter = {en = "Light.", zh = "嗓音轻亮。"}
+clearer = {en = "Speaks clearly and steadily.", zh = "吐字清晰，语速平稳。"}
+contrast = {en = ["A husky, slightly raspy timbre.", "A bright, clear timbre."], zh = ["嗓音略带沙哑。", "嗓音明亮清脆。"]}
+
+# Median pitch (Hz) of Breeze's anchors that sounded like who they were asked for.
+[op.direction.vocabulary.calibration]
+male_max_f0 = "185"
+female_min_f0 = "140"
+child_min_f0 = "220"
+
+[op.direction.vocabulary.moods.en]
+happy = "Happy and delighted, smiling while speaking."
+sad = "Sad and heavy-hearted, close to tears."
+angry = "Angry and sharp, raising the voice."
+fearful = "Frightened, voice trembling, hurried."
+disgusted = "Disgusted and scornful."
+surprised = "Surprised and astonished."
+
+[op.direction.vocabulary.moods.zh]
+happy = "高兴，带着笑意说。"
+sad = "悲伤，心情沉重，快要哭了。"
+angry = "生气，语气尖锐，提高嗓门。"
+fearful = "害怕，声音发抖，说得急。"
+disgusted = "厌恶，带着鄙夷。"
+surprised = "惊讶，非常意外。"
+
 # Breeze's own controls, per item, in direction.x["breezeblue.breeze-tts2"] (adapter.py). None is needed: left out, a take
 # is made as the makers' own inference code makes it. The same three for speak/1 below.
 [op.options]

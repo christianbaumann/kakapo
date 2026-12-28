@@ -63,13 +63,13 @@ def test_whole_chapter_effects_via_conversation(desk, studio, model, monkeypatch
 
 
 @pytest.mark.parametrize("proposal", [
-    dict(kind="tool", name="sound", arguments=dict(role="effects", source="generate", description="footsteps")),
-    plan(dict(op="sfx/1", role="effects", description="footsteps")),
-    dict(kind="tool", name="sound", arguments=dict(role="effects", source="generate", description="footsteps", passage=[1, 2])),
+    dict(kind="tool", name="sound", arguments=dict(role="effects", source="generate", description="footsteps", dur_s=250)),
+    plan(dict(op="sfx/1", role="effects", description="footsteps", dur_s=250)),
+    dict(kind="tool", name="sound", arguments=dict(role="effects", source="generate", description="footsteps", dur_s=250, passage=[1, 2])),
 ])
 def test_model_can_replan_a_rejected_tool_on_the_same_chapter(studio, desk, model, monkeypatch, proposal):
     queue, calls = model
-    monkeypatch.setattr(assistant_book_effect, "MAX_DURATION", 3.)
+    # Ask for longer than this passage permits. Both entry points must allow replanning.
     monkeypatch.setattr(Director, "ask", lambda *a, **kw: {})
     queue.extend([proposal, plan(dict(op="score", layers=["effects"]))])
     result = ask(desk, studio, "Read the chapter and add sound effects wherever they make it more cinematic.", line=None)

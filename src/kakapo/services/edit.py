@@ -5,20 +5,8 @@ an edit_speech/1 plugin's worker.
     editor.available                                           # a plugin for the line editor is installed here
     editor.edit(path, text, ops, enhance, options, job=..., instructions=..., speaker_audio=...)
 
-The plugin is found in the registry, never by name: one that is protocol 1, serves edit_speech/1, has a variant here and
-declares in its [op.options] every option the line editor sends (EDITOR_OPTIONS: the model's settings, instructions
-written by hand, clean-up, the voice's clips). It runs in the pool the studio's plan jobs use, in the speech engine's GPU
-lane, so a project's Change the Words step and the chapter's Edit are made by one worker, and a line is never generated
-and edited at once. Nothing falls back to another path: when no plugin is installed the page is told so (NOT_INSTALLED),
-and when its worker does not start the edit fails with START_FAILED.
-
-What stays in the host: checking the edits and the instruction they make (speech_edit.py, which reads the plugin's own
-lowering.py, so the page shows what the worker will give the model), the source's checks (in the workspace, at most
-40 s), the line's voice clips that speaker guidance keeps (server.py), and the edit cache: studio/cache/edits/ed_<key>.wav
-with ed_<key>.json beside it, keyed by the source file, its words, the instruction, the settings and the variant's
-precision, as before. One edit is one run of one item: the item has the line's words, its edits and the seed; the run's
-options have the model's settings and, when given, the instructions written by hand, the clean-up and the voice's clips.
-The worker makes the passes itself.
+Select an installed local provider by contract. Sampler, instructions and cleanup are
+optional capabilities. The studio shares the plan worker pool and GPU lane.
 """
 from __future__ import annotations
 
@@ -33,12 +21,10 @@ from kakapo import speech_edit
 from kakapo.runtime import protocol
 
 OP = "edit_speech/1"
-PREFIX = "ed_"  # this path's files in the edit cache (marking.py names them dots.tts-edit's)
-MAX_SOURCE_S = 40.0  # the makers' playground edits at most 40 s at once
+PREFIX = "ed_"
 SETTINGS = ("num_steps", "guidance_scale", "speaker_scale", "use_xvector", "ode_method")
-EDITOR_OPTIONS = (*SETTINGS, "instructions", "enhance", "speaker_audio")
 # the sentences the page has always shown when the editing model is not installed, or did not start
-NOT_INSTALLED = "the editing model (dots.tts.edit) is not installed: set KAKAPO_DOTS_PYTHON"
+NOT_INSTALLED = "Set up a local speech editing model in Models."
 START_FAILED = "the editing model did not start, see {log}"
 # the environment variables a variant's own precision is read from (part of the cache key: another precision, another take)
 PRECISION = {"mlx": ("KAKAPO_DOTS_MLX_DTYPE", "float32"), "cuda": ("KAKAPO_DOTS_PRECISION", "bfloat16")}
@@ -53,7 +39,26 @@ class NotInstalled(RuntimeError):
 
 
 class EditService:
-    model_name = "dots.tts.edit"
+    @property
+    def model_name(self):
+        p = self.plugin()
+        return p.name if p else None
+
+    def _sampler(self, p):
+        """Offer the legacy sampler panel only when its complete range is safe on this provider."""
+        if not p or not all(self.takes(k, p) for k in SETTINGS):
+            return False
+        specs = p.manifest.op(OP).options
+        for key, (low, high, _) in speech_edit.OPTIONS.items():
+            if specs[key].get("minimum", low) > low or specs[key].get("maximum", high) < high:
+                return False
+        return all(m in specs["ode_method"].get("enum", ()) for m in speech_edit.ODE_METHODS)
+
+    def capabilities(self):
+        p = self.plugin()
+        op = p.manifest.op(OP) if p else None
+        return {"provider": p.id if p else None, "max_s": op.max_s if op else None, "sampler": self._sampler(p),
+                "controls": [k for k in op.options if self.takes(k, p)] if op else []}
 
     def __init__(self, root, pool=None, registry=None, gpu_lock=None, installed=None, idle_unload_s=None):
         """root: the workspace. pool: the worker pool (default one of its own, whose GPU lane is gpu_lock). registry: the
@@ -93,11 +98,14 @@ class EditService:
 
     def plugin(self):
         """The plugin that makes the line editor's edits here, or None."""
+        fallback = None
         for p in self.registry.plugins():
-            o = p.manifest.op(OP) if p.manifest.serves(OP) else None
-            if o is not None and p.manifest.protocol == 1 and p.variant is not None and all(k in o.options for k in EDITOR_OPTIONS):
+            if not p.manifest.serves(OP) or p.manifest.protocol != 1 or not p.variant or p.remote or p.variant.network in ("loopback", "run"):
+                continue
+            if self.installed(p):
                 return p
-        return None
+            fallback = fallback or p
+        return fallback
 
     def installed(self, p) -> bool:
         if self._installed is not None:
@@ -187,45 +195,54 @@ class EditService:
         speaker_audio: recordings of the voice whose mean voice print speaker guidance steers toward (only a variant
         that takes them; default: the source's own)."""
         c = speech_edit.compile_code(text, instructions) if instructions else speech_edit.compile_edit(text, ops, enhance)
-        o = speech_edit.options(opts)
         source = os.path.realpath(os.path.join(self.root, source))
         if not os.path.isfile(source):
             raise speech_edit.EditError("the line's recording is gone; generate it again")
         dur = sf.info(source).duration
-        if dur > MAX_SOURCE_S:
-            raise speech_edit.EditError(f"the recording is {dur:.0f} s; the editing model takes at most {MAX_SOURCE_S:.0f} s")
         p = self.plugin()
         if p is None or not self.installed(p):
             raise NotInstalled(NOT_INSTALLED)
+        limit = p.manifest.op(OP).max_s
+        if limit and dur > limit:
+            raise speech_edit.EditError(f"the recording is {dur:.0f} s; the editing model takes at most {limit:g} s")
+        if instructions and not self.takes("instructions", p):
+            raise speech_edit.EditError(f"{p.name} does not support written instructions. Use visual edits.")
+        if enhance and not self.takes("enhance", p):
+            raise speech_edit.EditError(f"{p.name} does not support cleanup.")
         from kakapo.runtime import model_options
 
         defaults = model_options.resolve(self.root, p, OP)
-        if defaults:
-            o = speech_edit.options({**defaults, **(opts or {})})
-            if not instructions and defaults.get("enhance") and not enhance:
-                c = speech_edit.compile_edit(text, ops, True)
+        sampler = self._sampler(p)
+        o = speech_edit.options({**(defaults if sampler else {}), **(opts or {})})
+        if not instructions and defaults.get("enhance") and not enhance:
+            c = speech_edit.compile_edit(text, ops, True)
         st = os.stat(source)
         spk = sorted(os.path.realpath(os.path.join(self.root, x)) for x in (speaker_audio or [])) if self.takes("speaker_audio", p) else []
-        key = hashlib.sha1(json.dumps([source, st.st_size, st.st_mtime_ns, text, c["instruction"], o, *self._tag(p), *([spk] if spk else [])],
+        run = {k: v for k, v in defaults.items() if k not in ("instructions", "speaker_audio")}
+        if sampler:
+            run.update({k: o[k] for k in SETTINGS})
+        else:
+            o = {**run, "seed": o["seed"]}
+        key = hashlib.sha1(json.dumps([source, st.st_size, st.st_mtime_ns, text, c["instruction"],
+                                      p.id, p.manifest.version, p.variant.name, run, o["seed"], *self._tag(p), *([spk] if spk else [])],
                                       ensure_ascii=False).encode()).hexdigest()[:16]
         os.makedirs(self.cache, exist_ok=True)
         out = os.path.join(self.cache, f"{PREFIX}{key}.wav")
         meta = out[:-4] + ".json"
-        base = {"instruction": c["instruction"], "ops": c["ops"], "options": o, "passes": len(c["passes"])}
+        base = {"plugin": p.id, "instruction": c["instruction"], "ops": c["ops"], "options": o, "passes": len(c["passes"])}
         if use_cache and os.path.exists(out) and os.path.exists(meta):
             with open(meta) as f:
                 m = json.load(f)
             return {**base, "path": out, "dur": sf.info(out).duration, "secs": 0.0, "cached": True,
                     "target_text": m.get("target_text", c["target_text"]), "use_xvector": m.get("use_xvector")}
         item = {"key": key, "audio": source, "text": text, "edits": c["ops"], "seed": o["seed"], "out": out}
-        run = {k: o[k] for k in SETTINGS}
         if instructions:
             run["instructions"] = [x["instruction"] for x in c["passes"]]  # as written: the worker runs them, not the edits
         elif enhance:
             run["enhance"] = True
         if spk:
             run["speaker_audio"] = spk
-        units = dur * o["num_steps"]
+        units = dur * (o["num_steps"] if sampler else 1)
         got, secs = self._run(p, item, run, units, job)
         self.counts["edits"] += 1
         per = secs / max(units, 1e-6)

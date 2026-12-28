@@ -144,12 +144,24 @@ def _profile(data, model, op, fields, project=None):
     # After a plugin upgrade only still-valid overrides should affect the next take.
     row = _mapping(_mapping(data.get(model, {})).get(op, {}))
 
-    def valid(values):
-        return {k: v for k, v in _mapping(values).items() if k in fields and _accepts(fields[k], v)}
+    ignored = {}
 
-    return dict(defaults=valid(row.get("defaults", {})),
-                project=valid(_mapping(row.get("projects", {})).get(project, {})) if project else {},
-                presets={k: valid(v) for k, v in _mapping(row.get("presets", {})).items()})
+    def valid(values, scope, preset=None):
+        result = {k: v for k, v in _mapping(values).items() if k in fields and _accepts(fields[k], v)}
+        # Surface names only. Retain the original values on disk until that scope is saved or reset.
+        if skipped := sorted(values.keys() - result.keys()):
+            if preset is None:
+                ignored[scope] = skipped
+            else:
+                ignored.setdefault(scope, {})[preset] = skipped
+        return result
+
+    profile = dict(defaults=valid(row.get("defaults", {}), "defaults"),
+                   project=valid(_mapping(row.get("projects", {})).get(project, {}), "project") if project else {},
+                   presets={k: valid(v, "presets", k) for k, v in _mapping(row.get("presets", {})).items()})
+    if ignored:
+        profile["ignored"] = ignored
+    return profile
 
 
 def resolve(workspace, plugin, op, *, project=None, overrides=None):
@@ -212,6 +224,7 @@ def catalog(plugins, folders, *, workspace=None):
 
     workspace = workspace or config.workspace()
     evidence = discovery.option_observations(workspace)
+    saved = _read(workspace)
     for plugin in plugins:
         if not plugin.variant or plugin.remote or plugin.manifest.protocol != 1:
             continue
@@ -219,7 +232,7 @@ def catalog(plugins, folders, *, workspace=None):
         for op in [*plugin.ops, "load/1"]:
             spec = schema(plugin, op, workspace=workspace)
             fields = spec["properties"]
-            if not fields:
+            if not fields and not _mapping(saved.get(plugin.id, {})).get(op):
                 continue
             if metadata is None:
                 metadata = option_discovery.plugin_data(plugin, workspace)

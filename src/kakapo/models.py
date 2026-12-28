@@ -29,7 +29,7 @@ from functools import partial
 from pathlib import Path
 
 from kakapo import config, portable, storage
-from kakapo.runtime import manifest_rules, text_modules
+from kakapo.runtime import hardware, manifest_rules, text_modules
 
 REPO = config.PACKAGE_PARENT.parent  # the source folder (src/..): requirements/ lives there
 LOCKS = Path(__file__).parent / "runtime" / "locks"
@@ -395,23 +395,25 @@ def memory_gb() -> float:
 
 
 def llm_room() -> dict:
-    """How much memory the studio's models can share here: on a Mac 70% of the unified memory (macOS lets the GPU use about
-    three quarters, and the rest of the system needs some); with an NVIDIA GPU its VRAM less 1 GB; else (CPU only) half
-    the RAM. where: mac, gpu or cpu."""
-    if config.backend() == "cuda":
-        gpus = config.nvidia_gpus()
-        if gpus:
-            return {"where": "gpu", "name": gpus[0]["name"], "total_gb": gpus[0]["vram_gb"], "room_gb": round(gpus[0]["vram_gb"] - 1, 1)}
-        return {"where": "cpu", "name": "", "total_gb": memory_gb(), "room_gb": round(memory_gb() * 0.5, 1)}
-    return {"where": "mac", "name": "", "total_gb": memory_gb(), "room_gb": round(memory_gb() * 0.7, 1)}
+    """Space for models on the selected adapter, honoring the local model budget cap."""
+    return hardware.room(config.host_backends()[0], config.probes(), memory_gb)
+
+
+def recommended_speech(budget=None) -> str | None:
+    """First compatible catalogue narrator with a known peak within the current budget."""
+    if budget is None:
+        budget = llm_room()["room_gb"]
+    return next((m["id"] for m in entries() if m.get("speech") and 0 < m["memory_gb"] <= budget), None)
 
 
 def default_speech() -> str:
-    """Prefer earlier narrators that fit in memory, falling back to the catalogue default."""
+    """The engine needs a placeholder even on a machine where no download can be recommended."""
+    if name := recommended_speech():
+        return name
     narrators = [m for m in entries() if m.get("speech")]
     if not narrators:  # none runs here (native Windows): the studio still needs a name for the narrator it is without
         narrators = [m for m in entries(config.backend()) if m.get("speech")]
-    return next(m["id"] for m in narrators if m.get("default") or fit(m["memory_gb"], llm_room()["room_gb"]) == "fits")
+    return next((m["id"] for m in narrators if m.get("default")), narrators[0]["id"])
 
 
 def fit(need_gb, room_gb) -> str:
@@ -451,7 +453,7 @@ def status(model) -> dict:
     weights = weights_ready(model)
     return {k: model[k] for k in ("id", "name", "task", "about", "mb", "memory_gb")} | {
         "backend": config.backend(), "measured": bool(model.get("measured")),
-        "default": model["id"] == default_speech() if model["task"] == "speech" else bool(model.get("default")), "licence": name, "licence_url": url,
+        "default": model["id"] == recommended_speech() if model["task"] == "speech" else bool(model.get("default")), "licence": name, "licence_url": url,
         "env": model["env"], "env_ready": installed, "weights_ready": weights,
         "package_ready": ready, "installed": installed and ready and weights,
         "source": _source(model)} | (llm_status(model) if model["task"] == "llm" else {})
@@ -939,9 +941,9 @@ def main(argv=None):
                                             "designing": "Design a voice under Speakers (Design a Voice), or let a book's casting design the voices no recorded one fits."}
                   .get(m["task"], "The studio uses it when a step needs it."))
         return
-    gpus = config.nvidia_gpus()
-    where = {"mlx": "the Apple GPU (MLX builds)", "cuda": f"{gpus[0]['name']}, {gpus[0]['vram_gb']:g} GB (CUDA builds)" if gpus
-             else "no NVIDIA GPU found: the CUDA builds would run on the CPU, very slowly"}[config.backend()]
+    gpu = config.selected_gpu()
+    where = {"mlx": "the Apple GPU (MLX builds)", "cuda": f"{gpu['name']}, {gpu['vram_gb']:g} GB (CUDA builds)" if gpu
+             else "CPU selected: the CUDA builds would run on the CPU, very slowly"}[config.backend()]
     print(f"Models for {where}; memory is {'VRAM' if config.backend() == 'cuda' else 'GPU memory'}, ~ = estimate\n")
     for s in catalogue():
         mark = ("in use" if s.get("in_use") else "installed") if s["installed"] else ("environment ready" if s["env_ready"] else "not installed")

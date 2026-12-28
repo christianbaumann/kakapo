@@ -47,7 +47,9 @@ test('one chapter clock includes pauses, with live book progress and current exp
     await generate.click()
     await expect(completed).toHaveText('1 / 2')
     await expect(status).toHaveText('2 of 2 ready')
-    await expect(header.locator('#bh-banner .msg')).toHaveCount(0)
+    await expect(header.locator('#bh-banner .msg')).toContainText(
+      'Speech recognition has not checked 2 of 2 recordings.',
+    )
     await expect(header.getByRole('button', { name: 'Review chapter' })).toBeVisible()
 
     const layout = await (await request.get(url + '/timeline')).json()
@@ -59,12 +61,20 @@ test('one chapter clock includes pauses, with live book progress and current exp
     await expect(clock).toContainText(end)
 
     await header.getByRole('button', { name: 'Export MP3' }).click()
+    const quality = page.locator('#chapter-quality')
+    await expect(quality).toHaveValue('standard')
+    await quality.selectOption('high')
+    const output = page.waitForResponse(
+      (r) => r.url().endsWith(url + '/export') && r.request().method() === 'POST',
+    )
+    await page.locator('#chapter-mix').getByRole('button', { name: 'Current mix' }).click()
+    expect((await (await output).json()).audio).toMatchObject({ profile: 'high', bitrate_kbps: 256 })
     await expect(header.getByRole('link', { name: 'Download MP3' })).toBeVisible()
     await page.locator('#langsw button[lang="zh-CN"]').click()
     await expect(header.getByRole('button', { name: '重新导出' })).toBeVisible()
     await expect(status).toHaveText('已生成 2 / 2 句')
     await expect(clock).toContainText(end)
-    await expect(header.locator('#bh-banner .msg')).toHaveCount(0)
+    await expect(header.locator('#bh-banner .msg')).toContainText('2 条录音中有 2 条尚未经过语音识别核对。')
 
     // A collapsed book still tracks accepted saves. Replacing a take retires its previous MP3.
     await page.locator('#abbtn').click()

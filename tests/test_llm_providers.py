@@ -138,6 +138,26 @@ def registry(monkeypatch, *plugins, installed=True):
     monkeypatch.setattr(llm, "_on_worker", lambda p, prompt, *_: (p.id, prompt))
 
 
+def test_production_can_pin_only_an_allowed_ready_local_worker(monkeypatch):
+    from kakapo.studio.conversation import director
+
+    monkeypatch.setattr(llm_providers.Folder, "options", lambda: [])
+    monkeypatch.setattr(steps, "pool", lambda: SimpleNamespace(client=lambda p: SimpleNamespace(loaded=True)))
+    local = plugin(variant=SimpleNamespace(backend="cpu", network="never", memory_gb=3))
+    registry(monkeypatch, local)
+    row, = director.choices(PERSONAL)
+    assert row["label"] == local.name and row["kind"] == "plugin" and row["memory_gb"] == 3
+    assert not director.choices(SHARED)
+    production = director.Director(PERSONAL, choice=row["id"])
+    assert production.complete("hello", {}) == (local.id, "hello")
+    registry(monkeypatch, local, installed=False)
+    assert not director.choices(PERSONAL) and not production.available
+    registry(monkeypatch, plugin(variant=SimpleNamespace(backend="remote", network="run"), remote=True))
+    assert not director.choices(PERSONAL) and not production.available
+    with pytest.raises(ValueError, match="available local Director"):
+        director.Director(PERSONAL, choice=row["id"])
+
+
 def test_an_installed_chat_plugin_can_hold_the_conversation_on_its_own_worker(monkeypatch):
     registry(monkeypatch, plugin())
     monkeypatch.setattr(steps, "pool", lambda: SimpleNamespace(client=lambda p: SimpleNamespace(loaded=True)))

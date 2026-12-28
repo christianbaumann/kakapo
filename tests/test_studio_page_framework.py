@@ -263,7 +263,7 @@ class FrameworkPage(unittest.TestCase):
         for name in ("abFetch", "chOpenCopy", "bookRun", "bookExport", "exportMp3"):
             self.assertIn("await flushChapter(", function(self.src, name), name)
         exp = function(self.src, "exportMp3")
-        self.assertIn('pjApi("POST", abUrl(ch, "/export"), {title, mix})', exp)
+        self.assertIn('pjApi("POST", abUrl(ch, "/export"), {title, mix, profile: $("chapter-quality").value})', exp)
         self.assertIn("openLicence(", exp)
         self.assertIn("return [abUrl(ch, \"/open\"), {}, lines().length > 0 || done > 0", function(self.src, "chCopyState"))
         self.assertIn("await restoreOwn();", function(self.src, "init"))

@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from kakapo import books, director
+from kakapo.language import TAG, tag
 from kakapo.project.artifacts import sha256_file
 from kakapo.tts import degree
 
@@ -27,6 +28,8 @@ class TakeChanged(ValueError):
 
 class TTSReq(BaseModel):
     text: str
+    lang: str | None = Field(default=None, pattern=rf"^{TAG}$")
+    render_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")  # Book replacement identity, not a model control.
     voice: str
     ref_id: str | None = None
     support_ref_id: str | None = None  # pin this second clip and ref_id, only for this line
@@ -56,6 +59,10 @@ class TTSReq(BaseModel):
         exclude = {"job"} if history else {"job", "replaces"}
         if self.support_ref_id is None:
             exclude.add("support_ref_id")
+        if self.lang is None:
+            exclude.add("lang")
+        if self.render_id is None:
+            exclude.add("render_id")
         return self.model_dump(exclude=exclude)
 
 
@@ -71,6 +78,8 @@ def line_request(line, default_refs=None):
         "text": line.get("text", ""),
         "voice": line.get("voice", ""),
         "mood": line.get("mood") or "auto",
+        "mood2": line.get("mood2"), "mood_mix": line.get("mix", line.get("mood_mix")) or 0.,
+        "mood_strength": line.get("mstr", line.get("mood_strength")),
         "ref_id": line.get("ref_id") or (None if line.get("support_ref_id") else (default_refs or {}).get(line.get("voice", ""))),
         "support_ref_id": line.get("support_ref_id"),
         # a direction a book job gave (books.direct_line), as the page would send it
@@ -78,6 +87,10 @@ def line_request(line, default_refs=None):
         "sound": line.get("sound") or "none",
         "delivery_id": line.get("delivery_id"),
     }
+    if not d.get("lang") and (code := tag(line.get("lang"))):
+        d = dict(d, lang=code)
+    if isinstance(line.get("direction"), dict) and (render_id := line["direction"].get("render_id")):
+        d = dict(d, render_id=render_id)
     # Transport and feedback fields never affect the cache key.
     return TTSReq(**d).saved()
 
@@ -121,6 +134,8 @@ def _prepare(r: TTSReq, fx, strength):
             "words": degree.soften(words, strength, fx.get("vocabulary")),
         }  # as the model is told them
     how.update(text=r.text.strip(), voice=r.voice, ref_id=r.ref_id, hold=r.hold)
+    if r.lang:
+        how["lang"] = r.lang
     if r.support_ref_id is not None:
         how["support_ref_id"] = r.support_ref_id
     if r.targeted:
@@ -246,6 +261,7 @@ class Narration:
             ],
             "pace": out["pace"],
             "mood_by_model": out.get("mood_by_model"),
+            "direction_status": out.get("direction_status"),
             "reached": out.get("reached"),
             "composed": composed,
             "continued": out.get("continued", False),

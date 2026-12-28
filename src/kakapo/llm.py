@@ -533,14 +533,17 @@ def keyed_by_line(schema):
     return any(k.isdigit() for k in (schema.get("properties") or {}))
 
 
-def ask(prompt, schema, max_tokens=800, retries=2, timeout=1200):
+def ask(prompt, schema, max_tokens=800, retries=2, timeout=1200, *, completion=None):
     """One user message -> a JSON object following the schema (temperature 0, no reasoning).
     A failed call is retried; an answer cut off by the token limit (not valid JSON) is retried with twice the limit,
     because at temperature 0 the same request would be cut off at the same place again."""
     for attempt in range(retries + 1):
         t0 = time.time()
         try:
-            text, u = complete(prompt, schema, max_tokens, timeout)
+            if completion is None:
+                text, u = complete(prompt, schema, max_tokens, timeout)
+            else:  # A production's pinned local model uses the same schema checks and retries.
+                text, u = completion(prompt, schema, max_tokens=max_tokens)
             out = parse_json(text)
             problems = []
             fitted = conform(out, schema, problems=problems, partial=keyed_by_line(schema))

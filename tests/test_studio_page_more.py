@@ -157,11 +157,12 @@ class MorePage(unittest.TestCase):
 
     def test_model_row_reports_setup_state_and_requirements(self):
         row = frontend("features/models/catalog.ts", "features/models/ModelRow.vue", "features/models/ModelFiles.vue", "features/models/setupProgress.ts")
-        for part in ("{size} download · about {gb} GB memory", "v.memory_gb > card.vram_gb",
+        for part in ("{size} download · about {gb} GB memory", "SETUP.data?.llm?.room", "v.memory_gb > room.room_gb",
                      "{done} of {size}", "progressParts(", "serverText(job.error", "row.fetches ? 'Download' : 'Set Up'",
                      "api.use(row.id)", "Delete the downloaded weights", "Stopped. Download again"):
             self.assertIn(part, row)
         self.assertIn('api("/api/setup/llm", {path: x.chat.folder})', function(self.script, "setupUseLlm"))
+        self.assertNotIn("gpus?.[0]", row, "use the selected device's model budget")
 
     def test_a_download_starts_with_no_licence_to_accept(self):
         go = function(self.pl, "plugGo")

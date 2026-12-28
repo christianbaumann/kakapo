@@ -11,7 +11,7 @@ of its sex, saying the same sentence, and keeps that voice in the chapter's line
 
 This is not Design a Voice… (casting/design.py), which describes a character, hears every take, scores it and makes
 clips of each mood. Here nothing is heard or scored. The one check is the take's pitch against the voice's sex
-(design.pitch_problem): a take that fails it is made again with the next seed, and after TRIES the last one is kept
+(design.pitch_problem, for a model whose manifest gives its limits): a take that fails it is made again with the next seed, and after TRIES the last one is kept
 with `flag: "pitch"`. The user hears the voices in the cast and can delete or replace any of them.
 """
 from __future__ import annotations
@@ -131,6 +131,7 @@ def make(engine, plugin, run, lang="en", log=print, pitch=None) -> dict:
             except Exception as ex:  # no pitch, no check: the take is kept as it is
                 log(f"starter voices: the pitch of {os.path.basename(path)} could not be measured ({type(ex).__name__}: {ex})")
                 return None
+    bars = design.limits(design.vocabulary(plugin))
     had_narrator = engine.narrator()
     made, narrator = [], None
     for v in missing(engine.bank, lang):
@@ -156,7 +157,7 @@ def make(engine, plugin, run, lang="en", log=print, pitch=None) -> dict:
                         continue
                     raise StarterError(f"{plugin.name} could not make the voice {name}: {why}")
                 f0 = pitch(tmp)
-                flag = "pitch" if not own and design.pitch_problem(f0, v["gender"], v["age"]) else None
+                flag = "pitch" if not own and design.pitch_problem(f0, v["gender"], v["age"], bars) else None
                 shutil.move(tmp, dst)
                 kept = {"seed": seed, "flag": flag, "f0": round(f0, 1) if f0 else None, "dur": float((r.get("audio") or {}).get("dur") or 0.0)}
                 log(f"starter voices: {name}, seed {seed}: {kept['dur']:.1f} s, median pitch {kept['f0']} Hz" + (" (not this voice's sex: the next seed is tried)" if flag and k + 1 < TRIES else ""))

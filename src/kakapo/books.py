@@ -47,13 +47,17 @@ import time
 import traceback
 
 from kakapo import book_memory, book_project, ebook, portable
+from kakapo.language import book_hint
+from kakapo.reviewer import speech_profiles
 from kakapo.storage import write_json
 
 KINDS_READ = {"body"}
 OWN = book_project.OWN  # the built-in book that keeps your own chapters (module text); no book file hashes to it in practice
 OWN_NAME = 24  # the characters of its first words a chapter of your own not named is called by
-CHECK_FLAG = 0.25  # a generated line whose recognised text differs from its text by more than this (character error rate) is flagged
+OPENING = 160  # characters of a chapter's start an import preview shows
+CHECK_FLAG = speech_profiles.STANDARD.error  # default for pre-profile checks
 EXTRA_FLAG = 6  # and so is one with this many syllables in a row that its text does not have (speech_models.extra_heard), however long the line
+REVIEW_TAKES = 4  # extra takes a workflow may spend on a chapter's failed and flagged lines, when it does not say itself
 
 
 def _read(path, default):
@@ -68,7 +72,7 @@ def mark(check):
     """Whether a line's check ({cer, heard, extra}) asks for a listen: `flag`, and `why` ("extra": speech that is not in
     the text, a clip's words before the line or a passage said twice; "words": the words differ). The check, marked."""
     extra = (check.get("extra") or 0) >= EXTRA_FLAG
-    check["flag"] = extra or check["cer"] > CHECK_FLAG
+    check["flag"] = extra or check["cer"] > speech_profiles.recognition(check.get("model")).error
     check["why"] = "extra" if extra else "words" if check["flag"] else None
     return check
 
@@ -117,8 +121,17 @@ class Shelf:
         square_cover(os.path.join(folder, cover), os.path.join(folder, "cover_square.jpg"))
         return cover
 
-    def add(self, src, filename):
-        """Read a book file and keep it; returns its book.json. The same file again returns the book as it was."""
+    def preview_import(self, src, filename, notes="drop"):
+        """What add() would make of a book file, saving nothing: its chapters with how they start and whether they would
+        be read, how they were found (`division`) and how many notes were left out."""
+        book = ebook.read_book(src, filename, notes=notes)
+        return {**{k: book.get(k) for k in ("title", "author", "format", "lang", "division", "notes_removed")},
+                "chapters": [{"n": n, "title": c["title"] or str(n), "kind": c["kind"], "include": c["kind"] in KINDS_READ,
+                              "chars": len(c["text"]), "opening": " ".join(c["text"][:OPENING].split())} for n, c in enumerate(book["chapters"], 1)]}
+
+    def add(self, src, filename, notes="drop", include=None):
+        """Read a book file and keep it; returns its book.json. The same file again returns the book as it was.
+        notes: "keep" leaves footnotes in the text. include: the numbers of the chapters to read (None: by their kind)."""
         h = hashlib.sha256()
         with open(src, "rb") as f:
             for block in iter(lambda: f.read(1 << 20), b""):
@@ -132,7 +145,10 @@ class Shelf:
                     kept["cover"] = self._save_cover(self.path(bid), *found)
                     write_json(self.path(bid, "book.json"), kept)
             return kept
-        book = ebook.read_book(src, filename)
+        book = ebook.read_book(src, filename, notes=notes)
+        chosen = None if include is None else {int(n) for n in include}
+        if chosen is not None and not chosen <= set(range(1, len(book["chapters"]) + 1)):
+            raise ValueError("Choose chapters from the import preview.")
         d = self.path(bid)
         tmp = d + ".part"
         shutil.rmtree(tmp, ignore_errors=True)
@@ -142,11 +158,13 @@ class Shelf:
         for n, c in enumerate(book["chapters"], 1):
             with open(os.path.join(tmp, "text", f"{n}.txt"), "w", encoding="utf-8") as f:
                 f.write(c["text"])
-            chapters.append({"n": n, "title": c["title"] or str(n), "chars": len(c["text"]), "kind": c["kind"], "include": c["kind"] in KINDS_READ})
+            chapters.append({"n": n, "title": c["title"] or str(n), "chars": len(c["text"]), "kind": c["kind"],
+                             "include": c["kind"] in KINDS_READ if chosen is None else n in chosen})
         cover = self._save_cover(tmp, *book["cover"]) if book.get("cover") else None
         meta = {"id": bid, "title": book["title"], "author": book.get("author", ""), "format": book["format"], "lang": book.get("lang", ""),
                 "file": os.path.basename(filename), "sha256": h.hexdigest(), "added": time.time(), "traditional": bool(book.get("traditional")),
-                "simplify": bool(book.get("traditional")), "cover": cover, "chapters": chapters, "characters": {}}
+                "simplify": bool(book.get("traditional")), "cover": cover, "chapters": chapters, "characters": {},
+                "import": {"notes": notes, "division": book.get("division"), "notes_removed": book.get("notes_removed", 0)}}
         write_json(os.path.join(tmp, "book.json"), meta)
         portable.replace(tmp, d)
         return meta
@@ -359,9 +377,12 @@ class Shelf:
 
     CASTINGS = ("recorded", "fit", "design")
 
-    def update(self, bid, title=None, author=None, simplify=None, chapters=None, characters=None, casting=None):
+    def update(self, bid, title=None, author=None, simplify=None, chapters=None, characters=None, casting=None, casting_options=None,
+               narrator=None, script_mode=None, stage_directions=None, script_options=None):
         """Edit a book: its title, author, Simplified reading, chapter titles and which chapters are read, characters,
-        casting (CASTINGS; module text)."""
+        casting (CASTINGS; module text), casting_options (casting.cast.options), the voice that narrates it (narrator;
+        "": the bank's) and how its text is read into lines (script_mode, stage_directions, script_options: script.Rules.of;
+        an option set to None is the built-in one again)."""
         with self.lock:
             b = self.get(bid)
             if title is not None and title.strip():
@@ -384,8 +405,58 @@ class Shelf:
                 if casting not in self.CASTINGS:
                     raise ValueError(f"casting must be one of {', '.join(self.CASTINGS)}")
                 b["casting"] = casting
+            if casting_options is not None:
+                from kakapo.casting.cast import options
+
+                stored = b.get("casting_options") or {}
+                merged = {**stored, **casting_options}
+                validated = options(merged, saved="policy" not in casting_options)
+                # Editing another preference must not forget a temporarily unavailable policy.
+                if "policy" not in casting_options and stored.get("policy"):
+                    validated["policy"] = stored["policy"]
+                b["casting_options"] = validated
+            if narrator is not None:
+                b["narrator"] = str(narrator)
+            if script_options is not None:
+                from kakapo.script import Rules
+
+                b["script_options"] = {k: v for k, v in {**(b.get("script_options") or {}), **script_options}.items() if v is not None}
+                Rules.of(b["script_options"])
+            for name, value, choices in (("script_mode", script_mode, ("auto", "script", "prose")),
+                                         ("stage_directions", stage_directions, ("cue", "ignore"))):
+                if value is not None:
+                    if value not in choices:
+                        raise ValueError(f"Choose a valid {name}.")
+                    b[name] = value
             self.save(b)
             return b
+
+    def divide(self, bid, n, paragraph, title=""):
+        """Cut chapter n before its paragraph (counted from 1) when the reader missed a chapter's start; both parts start
+        over, as merge()'s. Returns (the book, the new chapter's number)."""
+        with self.lock:
+            b = self.get(bid)
+            c = self.chapter(b, n)
+            rows = self.raw(bid, n).split("\n")
+            if not 2 <= int(paragraph) <= len(rows) or not any(x.strip() for x in rows[:int(paragraph) - 1]):
+                raise ValueError("Choose a paragraph after the chapter's first one.")
+            first, second = "\n".join(rows[:int(paragraph) - 1]), "\n".join(rows[int(paragraph) - 1:])
+            used = [x["n"] for x in b["chapters"]] + [int(m.group(1)) for f in os.listdir(self.path(bid, "text")) if (m := re.fullmatch(r"(\d+)\.txt", f))]
+            new = max([*used, int(b.get("next") or 1) - 1]) + 1
+            for m, text in ((new, second), (n, first)):  # the new part first: a stop between the two loses no text
+                with open(self.path(bid, "text", f"{m}.txt"), "w", encoding="utf-8") as f:
+                    f.write(text)
+            c["chars"] = len(first)
+            titles, k = {x["title"] for x in b["chapters"]}, 2
+            while f"{c['title']} ({k})" in titles:
+                k += 1
+            b["chapters"].insert(b["chapters"].index(c) + 1, {**{k: v for k, v in c.items() if k not in ("approved", "locked")}, "n": new, "chars": len(second),
+                                                              "title": str(title).strip()[:120] or f"{c['title']} ({k})"})
+            if "next" in b:
+                b["next"] = new + 1
+            self.reset(bid, n)
+            self.save(b)
+            return b, new
 
     def merge(self, bid, n):
         """Join chapter n and the chapter after it (the table of contents split one chapter in two); both start over."""
@@ -480,9 +551,14 @@ class Shelf:
         """The page's lines of a chapter (each with its request `req` and `key`); a line's audio (`res`) goes to the results."""
         with self.lock:
             st = self.state(bid, n)
+            before = {x.get("id"): x for x in st["lines"] if x.get("id")}
+            if [x.get("text") for x in st["lines"]] != [x.get("text") for x in lines]:  # counted lines that are not these any more
+                st.pop("directed", None)
             out = []
             for line in lines:
                 line = {k: v for k, v in line.items() if k not in ("busy", "pending", "job", "failed", "check", "_h", "directing")}
+                if line.get("unsure") and line.get("label") != before.get(line.get("id"), line).get("label"):
+                    line.pop("unsure")  # the user said who speaks
                 res = line.pop("res", None)
                 # a line's audio is a file of the workspace: one named elsewhere would be read into the chapter's export
                 if isinstance(res, dict) and line.get("key") and isinstance(res.get("path"), str) and res["path"] \
@@ -530,6 +606,7 @@ class Shelf:
             elif "mix_revision" in made_from and made_from["mix_revision"] != book_project.mix_revision(project):
                 exported = None
         return {"state": state, "lines": len(lines), "done": done, "failed": failed, "flagged": flagged, "audio_s": round(audio, 1),
+                "unchecked": sum(1 for x in lines if x["res"] and not x["check"]),
                 **({"export_revision": made_from["mix_revision"]} if exported and made_from and "mix_revision" in made_from else {}),
                 "split_partial": bool(st.get("split")), "exported": exported, "directed": sum(1 for x in lines if x.get("sheet") or x.get("delivery_id") or x.get("words"))}
 
@@ -624,19 +701,26 @@ def directed(line):
 def direct_line(line, x):
     """A line takes the director's decision x (an /api/direct sheet), as the page's applyDirection does; False when x has
     none. Its request (if the page saved one) says so too, and its key goes: the line is generated with its direction."""
-    if not x or not (x.get("delivery_id") or isinstance(x.get("words"), str)):
+    if not x or not (x.get("delivery_id") or x.get("mood") or isinstance(x.get("words"), str)):
         return False
     line["sheet"], line["dhow"] = x.get("sheet"), x.get("reason") or ""
     line.pop("manner", None)
-    if isinstance(x.get("words"), str):  # Drama 3 / VoxCPM2: the words go to the model with the line
+    for key in ("mix", "mstr", "mood2", "mood_mix", "mood_strength"):
+        line.pop(key, None)
+    if isinstance(x.get("words"), str):
         sound = x.get("sound") if x.get("sound") not in (None, "", "none") else ""
         line.update(words=x["words"], sound=sound, delivery_id=None, delivery_text=None, mood="auto")
         change = {"words": x["words"] or None, "sound": sound or "none", "delivery_id": None, "mood": "auto"}
-    else:  # IndexTTS: the delivery of one of the voice's real clips
-        line.update(delivery_id=x["delivery_id"], delivery_text=x.get("delivery_text"))
-        change = {"delivery_id": x["delivery_id"]}
+    elif x.get("mood") and not x.get("delivery_id"):
+        change = dict(mood=x["mood"], mood2=x.get("mood2"), mood_mix=x.get("mood_mix") or 0.,
+                      mood_strength=x.get("mood_strength"), words=None, delivery_id=None, sound=x.get("sound") or "none")
+        line.update(mood=change["mood"], mood2=change["mood2"], mix=change["mood_mix"], mstr=change["mood_strength"],
+                    delivery_id=None, delivery_text=None, words=None, sound="" if change["sound"] == "none" else change["sound"])
+    else:  # the clip says how: words and a sound of an earlier direction do not stay beside it
+        line.update(delivery_id=x["delivery_id"], delivery_text=x.get("delivery_text"), words=None, sound="")
+        change = {"delivery_id": x["delivery_id"], "words": None, "sound": "none"}
     if isinstance(line.get("req"), dict):
-        line["req"].update(change)
+        line["req"].update({"mood2": None, "mood_mix": 0., "mood_strength": None, **change})
     line.pop("key", None)
     return True
 
@@ -652,6 +736,13 @@ def chapter_voices(lines, voices, narrator):
             if not unvoiced(x.get("voice"), voices, narrator):
                 c[x["voice"]] += 1
     return {lab: c.most_common(1)[0][0] if c else None for lab, c in seen.items()}
+
+
+def _check_line(checker, path, line, bid, n):
+    """The Studio checks with project policy and line metadata. Keep two-argument callbacks for standalone jobs."""
+    if callable(checker):
+        return checker(path, (line.get("req") or line)["text"])
+    return checker.check_line(path, line, bid, n)
 
 
 class LineChecks:
@@ -677,7 +768,7 @@ class LineChecks:
                 if not res or x["check"] or res.get("edit") or (bid, n, k) in self.seen:  # an edited line says what its edit says
                     continue
                 self.seen.add((bid, n, k))
-                self.queue.append((bid, n, k, res["path"], (x.get("req") or x)["text"]))
+                self.queue.append((bid, n, k, res["path"], x))
             if self.queue and not (self.thread and self.thread.is_alive()):
                 self.thread = threading.Thread(target=self._loop, daemon=True)
                 self.thread.start()
@@ -702,10 +793,10 @@ class LineChecks:
                     self.queue.clear()
                 if not self.queue:
                     return
-                bid, n, k, path, text = self.queue[0]
+                bid, n, k, path, line = self.queue[0]
             check = None
             try:
-                check = self.check(path, text)
+                check = _check_line(self.check, path, line, bid, n)
             except Exception as ex:
                 self.log(f"line check failed: {ex}")
             sh = self.shelf
@@ -755,7 +846,8 @@ class Runner:
     PASSAGE = 8  # lines directed in one request, as Direct All in the page does it (director.WORDS_PASSAGE)
 
     def __init__(self, shelf, split, speak, request, voices, narrator, cast=None, check=None, export=None, log=print, direct=None,
-                 speak_many=None, batch=None, design=None, casting=None, direct_chapter=None):
+                 speak_many=None, batch=None, design=None, casting=None, direct_chapter=None, split_context=None):
+        self.split_context = split_context
         self.direct_chapter = direct_chapter
         self.shelf, self.split, self.speak, self.request, self.voices, self.narrator = shelf, split, speak, request, voices, narrator
         self.cast, self.check, self.export, self.log, self.direct = cast, check, export, log, direct
@@ -871,26 +963,44 @@ class Runner:
             self._set(step="split", done=0, total=0, message="finding speakers and moods")
             text = sh.text(bid, n)
             t0 = time.time()
-            partial = st.get("split") if st.get("split") and st["split"].get("sha") == hashlib.sha1(text.encode()).hexdigest() else None
+            before = sh.text_before(bid, n)
+            known = list(book.get("characters", {}))
+            options = {}
+            if book.get("script_mode", "auto") != "auto":
+                options["script_mode"] = book["script_mode"]
+            if book.get("stage_directions") == "ignore":
+                options["directions"] = "ignore"
+            if book.get("script_options"):
+                options["rules"] = book["script_options"]
+            # Resume labels only under the same speaker-attribution inputs. An earlier
+            # text-only checkpoint cannot establish that its brief or cast still applies.
+            context = self.split_context(None) if self.split_context else None
+            inputs = [text, before, known, options, list(self.voices()), self.narrator(), context]
+            signature = hashlib.sha256(json.dumps(inputs, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+            partial = st.get("split") if (st.get("split") or {}).get("sha") == signature else None
 
             def on_chunk(done_labels, total):  # saved after every passage, so a stopped split continues where it was
                 st2 = sh.state(bid, n)
-                st2["split"] = {"sha": hashlib.sha1(text.encode()).hexdigest(), "labels": done_labels}
+                st2["split"] = {"sha": signature, "labels": done_labels}
                 sh.put_state(bid, n, st2)
                 self._set(done=len(done_labels), total=total)
                 if self.pause_flag.is_set():
                     raise Paused()
 
-            new, method = self.split(text, list(book.get("characters", {})), partial["labels"] if partial else None, on_chunk, sh.text_before(bid, n))
+            new, method = self.split(text, known, partial["labels"] if partial else None, on_chunk, before, **options)
             if not partial and len(text) > 500 and method == "llm":
                 sh.measured("split_s_per_char", (time.time() - t0) / len(text))
-            known, voices = sh.get(bid).get("characters", {}), set(self.voices())  # (as it is now: the split takes a while)
+            now = sh.get(bid)  # (as it is now: the split takes a while)
+            known, voices = {**now.get("characters", {}), **({"NARRATOR": now["narrator"]} if now.get("narrator") else {})}, set(self.voices())
             for x in new:  # characters met in earlier chapters keep their voice
                 if x["label"] in known and known[x["label"]] in voices:
                     x["voice"] = known[x["label"]]
             st = sh.state(bid, n)
             st["lines"], st["split"], st["method"] = new, None, method
             sh.put_state(bid, n, st)
+            unsure = [i for i, x in enumerate(new, 1) if x.get("unsure")]
+            if unsure:
+                self.log(f"book {bid} chapter {n}: who speaks is not clear in lines {unsure[:20]}")
             lines, st = sh.view(bid, n)
         if "cast" in steps and lines:
             pending = {}
@@ -919,10 +1029,12 @@ class Runner:
         known = {c: v for c, v in sh.get(bid).get("characters", {}).items() if v in voices and v != narr}
         mine = chapter_voices(lines, voices, narr)
         give = {c: known[c] for c, v in mine.items() if v is None and c in known}  # split before they had a voice in the book
+        if (own := sh.get(bid).get("narrator")) in voices:
+            give["NARRATOR"] = own
         todo = sorted(c for c, v in mine.items() if v is None and c not in known and c not in pending)  # new to the book
         if todo and self.cast:
             self._set(step="cast", done=0, total=len(todo), message="casting " + ", ".join(todo[:5]))
-            have = {**known, **{c: v for c, v in mine.items() if v}}  # who already speaks here, and with which voice
+            have = {**known, **{c: v for c, v in mine.items() if v}, **({"NARRATOR": own} if "NARRATOR" in give else {})}  # who already speaks here, and with which voice
             few = {"design_lines": job["design_lines"]} if job.get("design_lines") else {}
             got = self.cast([{k: x[k] for k in ("label", "voice", "text")} for x in lines], todo, have, book=bid, **few) or {}
             pending.update({c: v for c, v in got.items() if c in todo and isinstance(v, dict) and v.get("design")})
@@ -984,7 +1096,10 @@ class Runner:
         if start >= len(L):
             return
         texts = [x["text"] for x in L]
-        talk = [{"label": x.get("label") or x.get("voice"), "voice": x.get("voice"), "text": x["text"], "words": x.get("words") or ""} for x in L]
+        lang = sh.get(bid).get("lang")
+        talk = [{"label": x.get("label") or x.get("voice"), "voice": x.get("voice"), "text": x["text"], "words": x.get("words") or "",
+                 "lang": (x.get("req") or {}).get("lang") or x.get("lang") or book_hint(x["text"], lang),
+                 **{k: x[k] for k in ("stage_direction", "stage_direction_after") if x.get(k)}} for x in L]
         t0, made = time.time(), 0
         for c in range(start, len(L), self.PASSAGE):
             if self.pause_flag.is_set():
@@ -1007,7 +1122,11 @@ class Runner:
                     line = st["lines"][int(k) - 1]
                     if direct_line(line, x):
                         talk[int(k) - 1]["words"] = line.get("words") or ""
-                st["directed"] = c if stopped else nums[-1]  # (a count even when stopped: the lines decided are not "by hand")
+                # Resume at the first unfinished line if the pause happened mid-passage.
+                through = nums[-1]
+                if stopped:
+                    through = next((i - 1 for i in nums if str(i) not in sheets and i not in sheets), through)
+                st["directed"] = through
                 sh.put_state(bid, n, st)
             made += len(nums)
             if stopped:
@@ -1021,8 +1140,12 @@ class Runner:
         with sh.lock:
             st = sh.state(job["book"], n)
             changed = False
+            lang = sh.get(job["book"]).get("lang")
             for x in st["lines"]:
-                req = self.request(x, job["default_refs"])
+                # Keep existing audio keyed to the request that generated it.
+                hint = book_hint(x["text"], lang) if lang and not x.get("lang") and x.get("key") not in st["results"] else None
+                supplied = dict(x, lang=hint) if hint else x
+                req = self.request(supplied, job["default_refs"])
                 k = line_key(req)
                 if x.get("key") != k or x.get("req") != req:
                     x["req"], x["key"] = req, k
@@ -1095,7 +1218,7 @@ class Runner:
         check = None
         if self.check:
             try:
-                check = self.check(res["path"], x["req"]["text"])
+                check = _check_line(self.check, res["path"], x, bid, n)
                 if check is not None:
                     mark(check)
             except Exception as ex:

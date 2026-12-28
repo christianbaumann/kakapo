@@ -14,7 +14,7 @@ from kakapo.studio.assistant_book_edit import Bound
 from kakapo.studio.book_scope import Scope
 from kakapo.studio.chapter_review import stamp
 from kakapo.studio.language_request import LANGS, find_lang, lang_code
-from kakapo.studio.voice_jobs import design_languages
+from kakapo.studio.voice_jobs import design_languages, design_plugin
 from kakapo.tts import banks
 
 from . import recording_export, subtitle_export
@@ -71,7 +71,14 @@ def design(studio, project, t, *, name, description, lang=None, commercial=False
     """Design one new library voice from typed fields. The card shows the name and description."""
     engine = studio.workflow.engine
     heading = dict(action="design-voice", title=t("New voice", "新声音"), links=[link(t, "voices")])
-    warning = t("Breeze TTS 2 voice design is for research and noncommercial use.", "Breeze TTS 2 声音设计仅限研究及非商业用途。")
+    provider = design_plugin()
+    label = provider.name if provider else t("Voice design", "声音设计")
+    terms = provider.manifest.licence if provider else None
+    if terms and (terms.commercial_use == "no" or terms.outputs == "non-commercial"):
+        warning = t(f"{label} is for noncommercial use only.", f"{label} 仅限非商业用途。")
+    else:
+        warning = t(f"Check the model terms for {label} before using the voice.", f"使用声音前请核实 {label} 的模型许可。")
+    # The model's licence alone cannot establish rights to the resulting voice.
     if commercial or (project and project.policy != "personal"):
         return dict(**heading, detail=warning, warning=t("Choose a voice with documented rights and a suitable model.",
                                                       "请选择有明确使用授权的声音和适用的模型。"))
@@ -91,14 +98,14 @@ def design(studio, project, t, *, name, description, lang=None, commercial=False
                                       f"请用4至400个字符描述一个{'或'.join(n[1] for n in names) or '支持语言的'}声音。"))
     if not voices_api.breeze_ready():
         heading["links"].append(link(t, "models"))
-        return dict(**heading, detail=t("Voice design needs Breeze TTS 2. Check availability in Models.",
-                                      "声音设计需要 Breeze TTS 2，请在模型设置中查看可用性。"), warning=warning)
+        return dict(**heading, detail=t(f"{label} is unavailable. Check voice design in Models.",
+                                      f"{label} 暂不可用。请在模型设置中查看声音设计。"), warning=warning)
     bank_name = engine.bank_name
 
     def design():
         if project:
             verify(studio.workflow.plans.store, project)
-        if engine.bank_name != bank_name or taken() or not voices_api.breeze_ready():
+        if engine.bank_name != bank_name or taken() or not voices_api.breeze_ready() or design_plugin() != provider:
             raise ProjectError(t("The voice library or model changed. Check the request again.", "声音库或模型已更改，请重新检查。"))
         job = studio.design_voice(voices_api.DesignReq(description=desc, name=name, lang=lang))["job"]
         while (status := studio.voice_status(job))["state"] == "running":

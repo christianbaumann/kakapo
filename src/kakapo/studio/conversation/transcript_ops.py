@@ -131,10 +131,11 @@ def _prepare(chat, steps):
         details.append(delivery)
     if any(r is not row and r["end"] > row["start"] and r["start"] < row["end"] for r in rows):
         raise ProjectError.refused(t("Overlapping speech needs a manual selection.", "重叠语音需要手动选区。"))
-    if not row["text"].strip() or row["end"] - row["start"] > bindings.EDIT_MAX_S:
+    if not row["text"].strip():
         raise ProjectError.refused(t("Select a shorter passage with text.", "请选择有文字的较短片段。"))
     executor = chat.studio.workflow.plans
-    plugin, destination = model_parameters.resolve(executor, chat.project, "edit_speech/1", [], t)
+    needs = [bindings.select.length_need(row["end"] - row["start"])]
+    plugin, destination = model_parameters.resolve(executor, chat.project, "edit_speech/1", needs, t)
     if not plugin:
         return dict(action="setup", title=t("Set up a local word editor", "请设置本机录音编辑模型"),
                     links=[destination])

@@ -1,7 +1,7 @@
 """The timeline strip under a chapter's lines: where each line sits in time, and the chapter's own Music and Sounds tracks.
 
 layout(workspace, lines, pace) answers where every line of a chapter starts and how long it lasts, computed with the
-functions the chapter export joins with (joining.line_gaps for the pauses, in the whole samples
+functions the chapter export joins with (joining.chapter_pauses for the pauses, in the whole samples
 joining.write_concat_list writes them, at the first line's sample rate; joining.level_gains for each line's level), so a
 line's start in the strip is where it starts in the exported file. A line without audio gets the length the studio
 estimates from its characters (books.audio_minutes) and is marked estimated. Nothing is copied: the strip is drawn from
@@ -85,7 +85,7 @@ def layout(workspace, lines, pace: dict | None = None, lang: str | None = None) 
             files[i] = None
     said = [(i, f) for i, f in said if i in infos]
     sr = int(infos[said[0][0]].samplerate) if said else EXPORT_SR  # the export joins at its first line's rate
-    gaps = [int(sr * g) / sr for g in joining.line_gaps([x.get("voice") or "" for x in lines], pace)]
+    pauses = [int(sr * g) / sr for g in joining.chapter_pauses(lines, pace)]
     paths = [str(f) for _, f in said]
     levels = joining.level_gains(paths, [_asked(lines[i]) for i, _ in said])
     gains = dict(zip((i for i, _ in said), levels))
@@ -100,7 +100,7 @@ def layout(workspace, lines, pace: dict | None = None, lang: str | None = None) 
         else:
             speed = x.get("speed") or (x.get("req") or {}).get("speed") or 1
             dur = estimate_s(text, x.get("lang") or lang) / min(2.0, max(0.5, float(speed)))  # a faster line is shorter
-        gap = gaps[i - 1] if i else 0.0
+        gap = pauses[i]
         t += gap
         out.append({"n": i + 1, "key": x.get("key"), "text": text, "speaker": x.get("label") or x.get("voice") or "",
                     "voice": x.get("voice") or "", "audio": i in infos, "start_s": round(t, 6), "dur_s": round(dur, 6),
@@ -220,11 +220,11 @@ def _stereo_backing(backing, artifacts):
 # ---------------- the narration track
 def narrate(store: ProjectStore, book_id, chapter, lines, lay: dict, pace: dict | None = None, *, persist=True) -> Project | None:
     """Sets how the chapter's Narration clips are joined, as the export joins its lines (as Shelf.view gives them, with
-    their layout lay): the pause before each (joining.line_gaps) as its gap, its level as its gain, and a line without
+    their layout lay): the pause before each (joining.chapter_pauses) as its gap, its level as its gain, and a line without
     audio as long as the strip draws it (model.PLACEHOLDER). A clip is its line's by the line's id. Saves the project
     only when something changed (and so settles what the other tracks hold under the lines). Returns the project (None
     when the chapter has none yet: its lines were never stored)."""
-    gaps = joining.line_gaps([x.get("voice") or "" for x in lines], pace or PACE)  # as the export joins them
+    pauses = joining.chapter_pauses(lines, pace or PACE)  # as the export joins them
     rows = lay.get("lines") or []
     with store.lock:
         p = find_companion(store, book_id, chapter)
@@ -239,11 +239,11 @@ def narrate(store: ProjectStore, book_id, chapter, lines, lay: dict, pace: dict 
         sr = int(lay.get("sample_rate") or 0)
         if sr and any(x.get("audio") for x in rows) and p.sample_rate != sr:  # the rate the lines are joined at, so the
             p.sample_rate, changed = sr, True  # project's pauses are in the export's whole samples
-        for i, (x, row) in enumerate(zip(lines, rows), 1):
+        for i, (x, row) in enumerate(zip(lines, rows)):
             c = by_id.get(x.get(book_project.LINE_ID))
             if c is None:
                 continue
-            gain, gap = float(row.get("gain_db") or 0.0), float(gaps[i - 2]) if i > 1 else 0.0
+            gain, gap = float(row.get("gain_db") or 0.0), float(row.get("production_gap_s", pauses[i]))
             if c.gain_db != gain or (c.placement or {}).get("gap_s") != gap:
                 c.gain_db = gain
                 c.placement = {**(c.placement or {}), "gap_s": gap}
@@ -317,7 +317,7 @@ def _spatial_mix(joined, dest, rows, backing):
 
 
 def export_chapter(workspace, book_id, chapter, store: ProjectStore, pace=None, cache=None, levels=None, plugins=None,
-                   log=None, *, mix="current") -> dict:
+                   log=None, *, mix="current", profile="standard") -> dict:
     """The chapter as one MP3: its lines joined with the pauses between them and levelled to audiobook loudness
     (`levels`: the loudness filter, server.LEVELS), its own tracks mixed under them when they hold anything, with the
     book's tags and cover: studio/books/<id>/export/<nnn> <title>.mp3, with its .<n>.json note beside it. Every line must
@@ -330,6 +330,8 @@ def export_chapter(workspace, book_id, chapter, store: ProjectStore, pace=None, 
 
     if mix not in {"current", "narration"}:
         raise BridgeError("Choose the current mix or narration only.")
+    if profile not in ("standard", "high"):
+        raise BridgeError("Choose a supported MP3 quality.")
     narration_only = mix == "narration"
     ws = Path(workspace).resolve()
     pace = pace or PACE
@@ -367,15 +369,17 @@ def export_chapter(workspace, book_id, chapter, store: ProjectStore, pace=None, 
     os.makedirs(cache, exist_ok=True)
     files = [x["res"]["path"] for x in lines]  # the book's names for them: what the export is noted as made from
     full = [str(store.artifacts.path(x.take)) for x in said]  # the narration clips' takes: the same audio
-    gaps = [float(x.placement.get("gap_s") or 0.0) for x in said[1:]]  # the pause before each line: longer when the voice changes
+    lead_in, *gaps = [float(x.placement.get("gap_s") or 0.0) for x in said]
     gains = [float(x.gain_db) for x in said]  # its level: what was asked of its loudness (joining.level_gains)
     out_dir = cache if narration_only else shelf.path(book_id, "export")
     os.makedirs(out_dir, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache) as d:
-        lst = joining.write_concat_list(full, gaps, os.path.join(d, "list.txt"), cache, gains)
+        lst = joining.write_concat_list(full, gaps, os.path.join(d, "list.txt"), cache, gains, lead_in_s=lead_in)
         wav = os.path.join(d, "narration.wav")  # on disk: a chapter with nothing under it is never held in memory
         tail = ["-ac", "1", "-c:a", "pcm_f32le", "-map_metadata", "-1", "-fflags", "+bitexact", wav]  # samples only: no tag of its own reaches the MP3
-        if joining.join(lst, tail, levels, EXPORT_SR, log=log) and not _finite(wav):
+        normalized = joining.join(lst, tail, levels, EXPORT_SR, log=log)
+        if normalized and not _finite(wav):
+            normalized = False
             if log:  # loudnorm on (near) silence can also give samples that are no numbers
                 log("levelling gave samples that are no numbers; joined without it")
             joining.join(lst, tail, None, EXPORT_SR)
@@ -402,12 +406,13 @@ def export_chapter(workspace, book_id, chapter, store: ProjectStore, pace=None, 
         # replace the book's canonical MP3 or its chapter/line index.
         name = f"narration_{secrets.token_hex(12)}.mp3" if narration_only else exports.chapter_mp3(out_dir, n, c["title"])
         out = os.path.join(out_dir, name)
+        bitrate = 256 if profile == "high" else 192 if spatial else 128
         subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", wav,
                         *exports.chapter_tags(book, c, n, shelf.path(book_id, "cover_square.jpg")),
                         # the book's own files name the narration's models (a take kept in the artifact store before
                         # its record named one keeps that record); the tracks under it add theirs
                         *marking.ffmpeg_args(marking.of_files([str(ws / f) for f in files], models, composite)),
-                        "-ac", "2" if spatial else "1", "-b:a", "192k" if spatial else "128k", "-id3v2_version", "3", out], check=True, capture_output=True)
+                        "-ac", "2" if spatial else "1", "-b:a", f"{bitrate}k", "-id3v2_version", "3", out], check=True, capture_output=True)
     # what it was made from (a later change of a line makes it out of date) and where each line starts in it (the Exports
     # view's "Edit this line"); "mix": the project whose tracks are in it
     mix_id = pj.id if spatial or p else None
@@ -418,4 +423,7 @@ def export_chapter(workspace, book_id, chapter, store: ProjectStore, pace=None, 
         with open(os.path.join(out_dir, f".{n}.json"), "w", encoding="utf-8") as f:
             json.dump(note, f, ensure_ascii=False)
     return {"path": out, "name": name, "project": mix_id, "takes": files, "title": book.get("title"),
-            "book": book_id, "chapter": n, "mix_revision": revision}
+            "book": book_id, "chapter": n, "mix_revision": revision,
+            "audio": {"profile": profile, "sample_rate": EXPORT_SR, "bitrate_kbps": bitrate,
+                      "narration_target_lufs": joining.TARGET_LUFS if levels else None, "normalized": normalized,
+                      "measured_lufs": joining.lufs(out)}}

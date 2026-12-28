@@ -664,8 +664,8 @@ class Dialogue:
         Only the description's shape is checked; which words describe the sound is the model's choice.
         """
         description = proposal.description
-        if not sound_request.nonverbal(description):
-            return self.invalid()
+        if issue := sound_request.problem(description):
+            return dict(action="clarify", title=self.t("Check the sound description", "检查声音描述"), detail=self.t(*issue))
         lang = written_in(description)
         executor = self.studio.workflow.plans
         generated = proposal.source == "generate" or proposal.role == "effects"

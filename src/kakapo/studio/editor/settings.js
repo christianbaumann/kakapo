@@ -2,11 +2,14 @@
 const DIRECT_HELP = () => ({
   words: t("For {model}, which is directed in words. The director reads the whole text, then gives each character line a few words on how it is said (“slightly slower, soft voice”), or none for an ordinary line. Edit them in the inspector.", {model: voxName()}),
   clips: t("Each line copies the delivery of one of the voice's real clips: the narrator's own way of saying it, when the voice has a clip like it."),
+  mood: t("{model} takes a mood by name. The director reads the whole text, then gives each line a mood and how strong it is, or none for an ordinary line.", {model: voxName()}),
+  "": t("{model} takes no direction: it speaks each line in its own way.", {model: voxName()}),
 });
-// VoxCPM2 and Drama 3 are directed only by the director's words: the menu shows that and cannot be changed; IndexTTS copies delivery clips
-const directMode = () => { if (vox()) return "words"; const m = pref("direction"); return DIRECT_HELP()[m] && m !== "words" ? m : "clips"; };
+// The speech model's manifest says how it is directed ("": it takes no direction). The menu shows that and cannot be changed.
+const directMode = () => INFO?.facts?.direct ?? (vox() ? "words" : "clips");
 function showDirectMode() {
   const sel = $("m-direct");
+  $("dirkv").style = ["words", "clips"].includes(directMode()) ? "" : "display:none";  // the help says it all for the others
   sel.value = directMode(); sel.disabled = vox();
   [...sel.options].forEach(o => { o.disabled = vox() ? o.value !== "words" : o.value === "words"; o.hidden = !vox() && o.value === "words"; });
   $("m-direct-help").textContent = DIRECT_HELP()[directMode()];
@@ -44,10 +47,10 @@ function showRefClips() {
   ["chapters-h", "batchkv", "m-batch-help"].forEach(id => $(id).hidden = !batch);
   const m = {model: voxName()};
   if (refs) {
-    const sel = $("m-refs"), top = Math.min(INFO.ref_clips_max || 5, INFO.facts.refs), def = INFO.ref_clips_default || 3;
-    sel.innerHTML = Array.from({length: top}, (_, k) => k + 1).map(n => `<option value="${n}">${
-      n === 1 ? t("1: the line's clip only") : n === def ? t("{n} (default)", {n}) : n}</option>`).join("");
-    sel.value = String(INFO.ref_clips);
+    const sel = $("m-refs"), top = INFO.facts.refs;
+    sel.max = String(top);
+    sel.value = String(Math.min(top, INFO.ref_clips));
+    sel.title = t("{n} (default)", {n: Math.min(top, INFO.ref_clips_default)});
     $("m-refs-help").innerHTML = modelNote("refs") ? rich(modelNote("refs")) : esc(t("How many of the voice's clips {model} hears per line.", m));
   }
   if (batch) {
@@ -191,10 +194,17 @@ function directionTarget(line) {
   return current => current === line && line.res === take && !line.busy && !composingWords.has(line) && fields() === before;
 }
 function applyDirection(l, x) {  // a line's direction from /api/direct; false when there is none for it
-  if (!x || !(x.delivery_id || typeof x.words === "string")) return false;
+  if (!x || !(x.delivery_id || x.mood || typeof x.words === "string")) return false;
   l.sheet = x.sheet; l.res = null; l.dhow = x.reason || ""; delete l.manner;
+  l.mood2 = null; l.mix = null; l.mstr = null;
   if (typeof x.words === "string") { l.words = x.words; l.sound = x.sound && x.sound !== "none" ? x.sound : ""; l.delivery_id = null; l.delivery_text = null; l.mood = "auto"; return true; }  // VoxCPM2: the words go to the model with the line
-  l.delivery_id = x.delivery_id; l.delivery_text = x.delivery_text;
+  if (!x.delivery_id && x.mood) {
+    Object.assign(l, {mood: x.mood, mood2: x.mood2 || null, mix: x.mood_mix ?? 0, mstr: x.mood_strength ?? null,
+      words: null, delivery_id: null, delivery_text: null, sound: x.sound && x.sound !== "none" ? x.sound : ""});
+    return true;
+  }
+  Object.assign(l, {delivery_id: x.delivery_id, delivery_text: x.delivery_text, words: null, sound: ""});
+  if (l.req && typeof l.req === "object") Object.assign(l.req, {delivery_id: x.delivery_id, words: null, sound: "none", mood2: null, mood_mix: 0, mood_strength: null});
   return true;
 }
 async function directAll() {
@@ -211,6 +221,7 @@ async function directAll() {
   const speech = INFO.speech;
   const here = () => L === lines() && targets.length === L.length && abChapterShown() && INFO.speech === speech;
   try {
+    if (!directMode()) return toast(DIRECT_HELP()[""], 5000);
     for (let c = 0; c < L.length && !STOP; c += CH) {  // one passage at a time, each with the lines around it as context
       if (!here()) return;
       const el = (Date.now() - t0) / 1000, eta = c ? Math.round(el / c * (L.length - c)) : null;
@@ -229,6 +240,7 @@ async function directAll() {
     }
     toast(STOP ? tn(done, "Stopped: the 1 line directed so far keeps its direction", "Stopped: the {n} lines directed so far keep their direction")
       : directMode() === "words" ? tn(done, "Directed 1 line: a line gets the director's words where the scene calls for them; edit them in the inspector", "Directed {n} lines: a line gets the director's words where the scene calls for them; edit them in the inspector")
+      : directMode() === "mood" ? tn(done, "Directed 1 line by mood; change it in the inspector", "Directed {n} lines by mood; change them in the inspector")
       : clips === done ? tn(done, "Directed 1 line: each copies the delivery of one of the voice's real clips", "Directed {n} lines: each copies the delivery of one of the voice's real clips")
       : tn(done, "Directed 1 line: {k} copy the delivery of one of the voice's real clips", "Directed {n} lines: {k} copy the delivery of one of the voice's real clips", {k: clips}), 5000);
   } catch (e) { toast(t("Directing failed: {err}", {err: e.message}), 5000); }
@@ -248,7 +260,7 @@ function pausePlayAll() {  // the line stops where it is; Resume (or the line's 
 }
 function resumePlayAll() {
   PLAYALL_PAUSED = false; const p = PLAYER;
-  if (p.src && !p.ended && p.currentTime > 0 && p.paused && PLAY_I != null) p.play();  // in the middle of a line: from there
+  if (p.src && !p.ended && p.position !== 0 && p.paused && PLAY_I != null) p.play();  // within a line or its scheduled lead-in
   else wakePlayAll();  // between lines: the next one
   markPlaying();
 }
@@ -263,6 +275,14 @@ function followRow(i) {  // Play All: the playing line stays on screen (brought 
 const AHEAD = 2;  // Play All generates up to this many lines beyond the one playing: one at a time until it is that far
 // ahead (the first line sounds as soon as it can), then the lines after them Batch at a time (Drama 3), each batch started
 // as soon as the made lines still to play after the one playing are down to AHEAD
+function linePause(layout, i) {
+  const row = layout?.lines?.[i], line = lines()[i];
+  // A stale layout can be used for levels, never for a different chapter's pauses.
+  if (row && (layout === AB.lay || layout === LV.lay) && row.path === line.res?.path && Number.isFinite(row.gap_s)) return row.gap_s;
+  const gap = line.production_gap_s;
+  if (Number.isFinite(gap) && gap >= 0 && gap <= 60) return gap;
+  return i === 0 ? 0 : line.voice === lines()[i - 1].voice ? INFO.gap_same : INFO.gap_change;
+}
 async function playAll() {
   const p = PLAYER; p.wake();
   if (PLAYALL) return PLAYALL_PAUSED ? resumePlayAll() : pausePlayAll();
@@ -272,7 +292,7 @@ async function playAll() {
   // from the selected line to the end. The last line selected (where the last Play All ended) means from the top.
   const from = AB.cue && (AB.cue.i === SEL[MODE] || abClipSel()) ? AB.cue.i
     : SEL[MODE] > 0 && SEL[MODE] < L.length - 1 ? SEL[MODE] : 0;
-  const cue = abCueOf(from);  // the strip's playhead placed inside that line: it starts from there
+  const cursor = abCueOf(from);  // the strip's playhead placed inside that line: it starts from there
   let at = from;  // the line playing (or waited for)
   let due = 0;  // when the next line is to start on the audio clock: the end of the last one and the pause
   (async () => {  // generation runs ahead of playback, so the next line is ready when this one ends
@@ -302,6 +322,7 @@ async function playAll() {
       if (!PLAYALL) break;
       while (PLAYALL && PLAYALL_PAUSED) await wait();
       if (!PLAYALL) break;
+      const cue = cursor ?? (i === 0 ? -linePause(layout, i) : undefined);
       await playUrl(r.url, i, i === from ? cue : undefined, {when: due, db, pan});  // it starts on the sample the pause ends on
       if (made[i + 1] && made[i + 1].url) lineBuffer(made[i + 1].url);  // the next line is decoded while this one plays
       const url = p.dataset.url;
@@ -319,7 +340,7 @@ async function playAll() {
       if (!PLAYALL || p.dataset.url !== url) break;
       const nx = lines()[i + 1];  // pause between lines (lines end without silence): longer when the voice changes
       if (nx && !PLAYALL_PAUSED) {
-        due = p.endsAt + (nx.voice === lines()[i].voice ? INFO.gap_same : INFO.gap_change);  // on the audio clock, from the line's last sample
+        due = p.endsAt + linePause(layout, i + 1);  // on the audio clock, from the line's last sample
         if (made[i + 1] && made[i + 1].url) lineBuffer(made[i + 1].url);
         await wait(Math.max(0, (due - pjCtx().currentTime) * 1000 - 150));  // the next line is selected and drawn, then waits for the clock
       }
@@ -327,8 +348,11 @@ async function playAll() {
     }
   } finally { p.onended = p.onpause = p.onplay = null; PLAYALL = false; PLAYALL_PAUSED = false; PLAYALL_WAKE = null; PLAYALL_LOOP--; markPlaying(); }
 }
-// Never infer a delivery from the audition. A chapter without a backing take
-// keeps one-click export, even if its companion project already has empty tracks.
+function chapterQuality(result) {
+  const a = result.audio;
+  if (a && a.measured_lufs != null) toast(t("Exported MP3 · {rate} kbps · measured {level} LUFS", {rate:a.bitrate_kbps, level:a.measured_lufs}), 5000);
+}
+// Never infer a delivery from the audition.
 async function chapterMixChoice(ch) {
   let backing = abHasMix();
   if (!abPj()) {  // the strip may be collapsed, or still reading this chapter
@@ -340,7 +364,8 @@ async function chapterMixChoice(ch) {
   }
   const dialog = $("chapter-mix");
   if (ch !== abBook() || !abChapterShown() || dialog.open) return null;
-  if (!backing) return "current";
+  dialog.querySelector('[value="narration"]').hidden = !backing;
+  $("chapter-mix-info").hidden = !backing;
   dialog.returnValue = "";
   const choice = new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue), {once: true}));
   dialog.showModal();
@@ -359,7 +384,7 @@ async function exportMp3() {
     if (!(await flushChapter(ch))) return;
     const mix = await chapterMixChoice(ch);
     if (!mix || !(await flushChapter(ch))) return;
-    let r; try { r = await pjApi("POST", abUrl(ch, "/export"), {title, mix}); }
+    let r; try { r = await pjApi("POST", abUrl(ch, "/export"), {title, mix, profile: $("chapter-quality").value}); }
     catch (e) {
       if (e.status === 409 && e.body && e.body.report && abPj()) openLicence({detail: e.body.detail, report: e.body.report});
       else toast(t("Export failed: {err}", {err: e.message}), 5000);
@@ -367,6 +392,7 @@ async function exportMp3() {
     }
     if (mix === "narration" && r.mix !== mix) return toast(t("This version cannot export narration separately."), 5000);
     const a = document.createElement("a"); a.href = r.url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+    chapterQuality(r);
     return loadExports();
   }
   const r = await api("/api/export", {paths: L.map(l => l.res.path), voices: L.map(l => l.voice), asked: L.map(l => (l.volume || 0) + (l.gain || 0)), title, kind: "chapter"});

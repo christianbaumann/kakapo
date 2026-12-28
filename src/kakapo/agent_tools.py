@@ -1,7 +1,7 @@
 """kakapo mcp-audio: the studio's typed operations as Model Context Protocol tools for an outside agent, run on
 local models by default with no studio running.
 
-    kakapo mcp-audio [--allow DIR ...] [--session NAME] [--keep-loaded] [--allow-remote HOST ...]
+    kakapo mcp-audio [--allow DIR ...] [--session NAME] [--project ID] [--keep-loaded] [--allow-remote HOST ...]
 
 Hosted models require both a permitted host for this session and a model named in the call. Automatic selection is local.
 
@@ -40,15 +40,10 @@ from pathlib import Path
 
 from kakapo import __version__
 from kakapo.mcp_server import INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR, PROTOCOL_VERSIONS, error, ok
+from kakapo.reviewer import speech_profiles
 
 OPS_DIR = Path(__file__).resolve().parent / "ops"
 OWN = ("list_models", "verify", "join")
-# verify's thresholds: the studio's own where it has them
-WORDS_FLAG = 0.25        # books.CHECK_FLAG: a line whose recognised text differs by more than this is flagged
-VOICE_SIM = 0.75         # casting/design.CLONE_SIM: CAM++ cosine a neutral clip of a voice must reach
-VOICE_SIM_MOOD = 0.70    # casting/design.MOOD_SIM: and a clip in a mood
-MOOD_RISE = 0.15         # not the studio's: how far above the reference's own score the asked mood must rise when it is not the top label
-MOOD_NAMES = {"fear": "fearful", "surprise": "surprised", "disgust": "disgusted", "calm": "neutral"}  # speak/1's names -> MERaLiON-SER's labels
 
 
 class Refused(Exception):
@@ -152,7 +147,7 @@ def own_tools() -> list:
         "text": {"type": "string", "description": "What the take should say."},
         "lang": {"type": "string", "description": "The language (BCP-47, e.g. en, zh); default: guessed from the text."},
         "reference": {**path, "description": "The voice it should be in: a clip of that voice. Optional; without it the voice is not checked."},
-        "mood": {"type": "string", "description": "The mood asked for (neutral, happy, sad, angry, fear, surprise, disgust, calm). Optional."}},
+        "mood": {"type": "string", "description": "The requested mood, using a label supported by the selected emotion model. Optional."}},
         "required": ["audio", "text"], "additionalProperties": False}
     return [
         {"name": "list_models", "title": "Models here",
@@ -288,24 +283,19 @@ class Places:
 
 # ---------------------------------------------------------------- verify's measures (pure)
 
-def words(text) -> list:
-    return re.findall(r"[a-z0-9']+", (text or "").lower().replace("’", "'"))
-
-
-def is_han(text) -> bool:
-    letters = re.sub(r"[\W_\d]", "", text or "")
-    return bool(letters) and len(re.findall(r"[一-鿿]", letters)) >= 0.5 * len(letters)
-
-
 def error_rate(text, heard, lang) -> tuple:
-    """(rate, unit, what differs): character error rate by sound for Chinese (the studio's line check), word error rate otherwise."""
+    """Return no rate when there are no reference units to verify."""
     import difflib
 
-    if (lang or "").split("-")[0] in ("zh", "yue", "ja") or (not lang and is_han(text)):
-        from kakapo.speech_models import sound_error_rate
+    from kakapo.spoken_words import comparison
 
-        return sound_error_rate(text, heard), "characters", []
-    a, b = words(text), words(heard)
+    a, b, unit = comparison(text, heard, lang)
+    if not a:
+        return None, unit, []
+    if unit == "characters":
+        from kakapo.speech_models import edit_rate
+
+        return edit_rate(a, b), unit, []
     m = difflib.SequenceMatcher(None, a, b, autojunk=False)
     edits = sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in m.get_opcodes() if tag != "equal")
     diffs = []
@@ -319,36 +309,43 @@ def error_rate(text, heard, lang) -> tuple:
     return edits / max(len(a), 1), "words", diffs
 
 
-def verdict(text, heard, rate, unit, diffs, sim=None, mood=None, scores=None, ref_scores=None) -> dict:
+def verdict(text, heard, rate, unit, diffs, sim=None, mood=None, scores=None, ref_scores=None, *, reference=False,
+            speaker_profile=speech_profiles.DEFAULT_SPEAKER, emotion_profile=speech_profiles.DEFAULT_EMOTION, recognition_profile=speech_profiles.STANDARD) -> dict:
     """The verdict on one take: pass, check (look at it: the reasons say what) or fail (make it again), with reasons."""
     fail, check, good = [], [], []
-    shown = f"{rate:.0%} of the {unit} different"
-    if rate > WORDS_FLAG:
+    shown = f"{rate:.0%} of the {unit} different" if rate is not None else ""
+    if rate is None:
+        check.append("the reference contains no comparable speech. Provide the words to verify.")
+    elif rate > recognition_profile.error:
         fail.append(f"the words differ: heard \"{heard}\" ({shown})")
     elif diffs or rate > 0:
         check.append(f"the words nearly match ({shown}): " + ("; ".join(diffs[:4]) if diffs else f"heard \"{heard}\""))
     else:
         good.append("the words match")
+    if reference and sim is None:
+        check.append("the reference voice could not be checked")
+    if mood and not scores:
+        check.append("the requested delivery could not be checked")
     if sim is not None:
-        need = VOICE_SIM_MOOD if mood and MOOD_NAMES.get(mood, mood) != "neutral" else VOICE_SIM
+        need = speaker_profile.expressive if mood and emotion_profile.target(mood) != emotion_profile.neutral else speaker_profile.neutral
         if sim < need:
             fail.append(f"the voice is not the reference's (similarity {sim:.2f}, needs {need:.2f})")
         else:
             good.append(f"the voice matches the reference ({sim:.2f})")
     if mood and scores:
-        want = MOOD_NAMES.get(mood, mood)
+        want = emotion_profile.target(mood)
         top = max(scores, key=scores.get)
         base = (ref_scores or {}).get(want)
         if want not in scores:
             check.append(f"the mood {mood!r} cannot be measured (the mood model hears {', '.join(scores)})")
-        elif top == want or (base is not None and scores[want] - base >= MOOD_RISE):
+        elif top == want or (base is not None and scores[want] - base >= emotion_profile.rise):
             good.append(f"the mood is heard as {want} ({scores[want]:.2f})")
         else:
             than = f", the reference {base:.2f}" if base is not None else ""
             check.append(f"the mood asked for was {mood}, the take is heard as {top} ({top} {scores[top]:.2f}, {want} {scores[want]:.2f}{than})")
     v = "fail" if fail else "check" if check else "pass"
     nxt = {"fail": "Make it again (another seed, or fix the text or the voice) and verify the new take.",
-           "check": "Listen or make another take if the difference matters; the words and voice are within the studio's limits.",
+           "check": "Listen to the take and review the reported differences or missing checks.",
            "pass": "Done."}[v]
     return {"verdict": v, "reasons": fail + check + good, "next": nxt}
 
@@ -358,18 +355,18 @@ def verdict(text, heard, rate, unit, diffs, sim=None, mood=None, scores=None, re
 class Session:
     """What the tools run on: the registry, which plugins are ready, the worker pool, the folders."""
 
-    def __init__(self, places, registry_fn=None, ready_fn=None, pool=None, one_model=True, workspace=None, scorer=None, allow_remote=()):
+    def __init__(self, places, registry_fn=None, ready_fn=None, pool=None, one_model=True, workspace=None, allow_remote=(), project=None):
         from kakapo import config
 
         self.allow_remote = {host.lower() for host in allow_remote}
         self.places = places
+        self.project = project
         self.workspace = workspace or config.workspace()
         self._registry_fn = registry_fn
         self._ready_fn = ready_fn
         self._pool = pool
         self.one_model = one_model
         self.run_lock = threading.RLock()
-        self._scorer = scorer
         self.registry = None
         self.ready = {}
         self.refresh()
@@ -424,19 +421,41 @@ class Session:
 
     def choose(self, contract, needs=(), model=None):
         """The plugin to run: the one asked for, else the one select.choose picks among the ready ones; and why."""
+        from kakapo import budgets
+        from kakapo.runtime import policy, select
+        from kakapo.services import steps
+
+        # A project is a policy scope, never permission to read its files or
+        # contact a service. Re-read it so a policy change takes effect now.
+        project = None
+        attested = ()
+        if self.project is not None:
+            from kakapo.project.store import ProjectStore
+
+            try:
+                project = ProjectStore(self.workspace).load(self.project)
+                attested = policy._attested_set(policy.project_attested(project))
+            except (OSError, ValueError) as exc:
+                raise Refused("Unable to read the requested project's model policy.") from exc
+        scope = project.policy if project else "personal"
         plugins = self.serving(contract)
         if model:
             hit = next((p for p in plugins if p.id == model), None)
             if hit is None:
                 raise Refused(f"{model} is not a ready model for {contract} here; choose one of: {', '.join(p.id for p in plugins) or 'none'}.")
+            if not select.allowed(hit.manifest, scope, attested):
+                raise Refused(f"{hit.name} is excluded by the {scope} licence setting.")
+            if hit.remote and project and not project.remote:
+                raise Refused("The project keeps all processing on this computer.")
             if hit.remote:
                 return hit, f"Sending input to {self.remote_host(hit)} for {hit.name}, as asked."
             return hit, f"Using {hit.name}, as asked."
-        from kakapo import config
-        from kakapo.runtime import select
-
         plugins = [p for p in plugins if not p.remote]
-        c = select.choose(contract, needs, plugins, "personal", config.backend(), None, None, {p.id for p in plugins})
+        ready = {p.id for p in plugins}
+        preferred, default = steps.for_op(contract, self.registry, ready, workspace=self.workspace)
+        budget = budgets.effective(self.workspace).memory_gb or None
+        c = select.choose(contract, needs, plugins, scope, self.registry.backend, self.registry.platform, budget,
+                          ready, preferred=preferred, default=default, attested=attested)
         if not c:
             raise Refused(c.reason["en"])
         return c.plugin, c.reason["en"]
@@ -475,13 +494,6 @@ class Session:
             if "e" in box:
                 raise box["e"]
             return box["r"]
-
-    def scorer(self):
-        if self._scorer is None:
-            from kakapo.speech_models import Scorer
-
-            self._scorer = Scorer(asr=False)
-        return self._scorer
 
     def stop(self):
         if self._pool is not None:
@@ -547,7 +559,7 @@ class Tools:
 
         try:
             explicit = model_options.validate(plugin, contract, options)
-            options = model_options.resolve(self.s.workspace, plugin, contract, overrides=explicit)
+            options = model_options.resolve(self.s.workspace, plugin, contract, overrides=explicit, project=self.s.project)
         except ValueError:
             raise BadArguments(f"Check the settings for {plugin.id} in {name}.") from None
         reserved = []
@@ -603,7 +615,8 @@ class Tools:
                          "memory_gb": p.variant.memory_gb if p.variant else None,
                          "state": (st.get("next") or {}).get("en", "")})
         rows.sort(key=lambda r: (not r["ready"], r["id"]))
-        return {"models": rows, "session": str(self.s.places.session), "allowed": [str(r) for r in self.s.places.roots]}
+        return {"models": rows, "session": str(self.s.places.session), "allowed": [str(r) for r in self.s.places.roots],
+                "selection_scope": {"project": self.s.project} if self.s.project is not None else {"standalone": "personal"}}
 
     def verify(self, args, progress=None, cancelled=None):
         takes = []
@@ -612,60 +625,86 @@ class Tools:
             t["audio"] = self.s.places.check(t["audio"], must_exist=True, field=f"takes[{i}].audio")
             if t.get("reference"):
                 t["reference"] = self.s.places.check(t["reference"], must_exist=True, field=f"takes[{i}].reference")
-            t["lang"] = t.get("lang") or ("zh" if is_han(t["text"]) else "en")
+            from kakapo.language import resolve
+
+            t["lang"] = resolve(t["text"], t.get("lang"))
             takes.append(t)
         out = [{"audio": t["audio"]} for t in takes]
         notes = []
         step = lambda frac, stage: progress and progress(frac, stage)
         # 1. the words: the recogniser the studio picks for each language
-        for lang in sorted({t["lang"] for t in takes}):
+        for lang in dict.fromkeys(t["lang"] for t in takes):
             group = [i for i, t in enumerate(takes) if t["lang"] == lang]
-            asr, _ = self.s.choose("transcribe/1", [f"lang:{lang.split('-')[0]}"])
+            from kakapo.runtime.select import DETECT
+
+            asr, _ = self.s.choose("transcribe/1", [f"lang:{lang}" if lang else DETECT])
             step(0.05, f"hearing the words ({asr.name})")
-            r = self.s.run(asr, "transcribe/1", [{"key": f"t{i}", "audio": takes[i]["audio"], "lang": lang.split("-")[0], "words": False} for i in group],
+            r = self.s.run(asr, "transcribe/1", [{"key": f"t{i}", "audio": takes[i]["audio"], "lang": lang, "words": False} for i in group],
                            progress=lambda f, s: step(0.05 + 0.4 * f, s), cancelled=cancelled)
             for i, got in zip(group, r.get("items") or []):
-                heard = " ".join(seg.get("text", "").strip() for seg in got.get("segments") or []).strip() if got.get("ok") else None
+                heard = None
+                if got.get("ok"):
+                    heard = " ".join(seg.get("text", "").strip() for seg in got.get("segments") or []).strip()
+                    if not heard and isinstance(got.get("text"), str):
+                        heard = got["text"].strip()
+                    if "truncated" in (got.get("flags") or ()):
+                        out[i]["incomplete"] = True
                 out[i]["heard"] = heard
                 out[i]["asr"] = asr.id
+                out[i]["language"] = got.get("lang") or lang
                 if heard is None:
                     out[i]["error"] = (got.get("error") or {}).get("message", "the recogniser failed")
-        # 2. the mood: the take's scores, and the reference's (the voice's usual delivery, which the mood model hears as a mood too)
-        moods = [i for i, t in enumerate(takes) if t.get("mood")]
-        if moods:
+        # Compare each group with a single calibrated worker under the
+        # project's current policy. Never mix embedding spaces or partial takes.
+        profiles = {}
+        for op, field, resolve_profile, frac in (
+            ("emotion/1", "mood", speech_profiles.emotion, .5),
+            ("embed_speaker/1", "reference", speech_profiles.speaker, .85),
+        ):
+            group = [i for i, t in enumerate(takes) if t.get(field)]
+            if not group:
+                continue
             try:
-                ser, _ = self.s.choose("emotion/1")
-                files = sorted({takes[i]["audio"] for i in moods} | {takes[i]["reference"] for i in moods if takes[i].get("reference")})
-                step(0.5, f"hearing the mood ({ser.name})")
-                r = self.s.run(ser, "emotion/1", [{"key": f"e{n}", "audio": f} for n, f in enumerate(files)], progress=lambda f, s: step(0.5 + 0.3 * f, s), cancelled=cancelled)
-                score = {f: got.get("scores") for f, got in zip(files, r.get("items") or [])}
-                for i in moods:
-                    out[i]["mood_scores"] = score.get(takes[i]["audio"])
-                    out[i]["reference_mood_scores"] = score.get(takes[i].get("reference"))
-            except Refused as ex:
-                notes.append(f"The mood was not checked: {ex}")
-        # 3. the voice: CAM++ voice prints (speech_models.Scorer; no operation serves them yet)
-        refs = [i for i, t in enumerate(takes) if t.get("reference")]
-        if refs:
-            step(0.85, "comparing the voices (CAM++)")
-            try:
-                with self.s.run_lock:
-                    sc = self.s.scorer()
-                    emb = {}
-                    for f in {takes[i]["audio"] for i in refs} | {takes[i]["reference"] for i in refs}:
-                        emb[f] = sc.emb(f)
-                for i in refs:
-                    out[i]["similarity"] = round(float(emb[takes[i]["audio"]] @ emb[takes[i]["reference"]]), 3)
-            except Exception as ex:  # noqa: BLE001 - the voice is then not checked, and the result says so
-                notes.append(f"The voice was not checked: CAM++ could not run here ({type(ex).__name__}: {ex}).")
+                model, _ = self.s.choose(op)
+                profile = resolve_profile(model)
+                if not profile:
+                    notes.append(f"No {op} calibration for {model.name}. Listen to these takes.")
+                    continue
+                files = sorted({takes[i]["audio"] for i in group} | {takes[i]["reference"] for i in group if takes[i].get("reference")})
+                step(frac, f"checking {field} ({model.name})")
+                items = [{"key": f"v{n}", "audio": f} for n, f in enumerate(files)]
+                reply = self.s.run(model, op, items, cancelled=cancelled)
+                results = {row.get("key"): row for row in reply.get("items", []) if row.get("ok") and "truncated" not in (row.get("flags") or ())}
+                by_file = {item["audio"]: results.get(item["key"], {}) for item in items}
+                for i in group:
+                    dst, src = by_file[takes[i]["audio"]], by_file.get(takes[i].get("reference"), {})
+                    if field == "mood":
+                        out[i]["emotion_model"] = model.id
+                        if profile.accepts(dst.get("scores")):
+                            out[i]["mood_scores"] = dst["scores"]
+                        if profile.accepts(src.get("scores")):
+                            out[i]["reference_mood_scores"] = src["scores"]
+                        profiles["emotion_profile"] = profile
+                    else:
+                        out[i]["speaker_model"] = model.id
+                        a, b = dst.get("vector"), src.get("vector")
+                        if len(a or []) == len(b or []) == profile.dim:
+                            out[i]["similarity"] = speech_profiles.match(a, b)
+                        profiles["speaker_profile"] = profile
+            except Refused as exc:
+                notes.append(f"The {field} was not checked: {exc}")
         for i, t in enumerate(takes):
             o = out[i]
             if o.get("heard") is None:
                 o.update(verdict="fail", reasons=[f"the take could not be heard: {o.get('error', 'no words')}"], next="Check the file plays; make it again.")
                 continue
-            rate, unit, diffs = error_rate(t["text"], o["heard"], t["lang"])
-            o["error_rate"], o["error_unit"] = round(rate, 3), unit
-            o.update(verdict(t["text"], o["heard"], rate, unit, diffs, o.get("similarity"), t.get("mood"), o.get("mood_scores"), o.get("reference_mood_scores")))
+            if o.get("incomplete"):
+                o.update(verdict="check", reasons=["only part of the recording was heard"], next="Check the full recording in shorter sections.")
+                continue
+            rate, unit, diffs = error_rate(t["text"], o["heard"], t["lang"] or o.get("language"))
+            o["error_rate"], o["error_unit"] = round(rate, 3) if rate is not None else None, unit
+            o.update(verdict(t["text"], o["heard"], rate, unit, diffs, o.get("similarity"), t.get("mood"), o.get("mood_scores"), o.get("reference_mood_scores"),
+                             reference=bool(t.get("reference")), recognition_profile=speech_profiles.recognition(o.get("asr")), **profiles))
         res = {"takes": out, "passed": sum(o["verdict"] == "pass" for o in out), "to_check": sum(o["verdict"] == "check" for o in out),
                "failed": sum(o["verdict"] == "fail" for o in out)}
         if notes:
@@ -852,6 +891,7 @@ def main(argv=None):
     ap.add_argument("--allow", action="append", default=[], help="a folder the tools may also read and write (repeatable)")
     ap.add_argument("--allow-remote", action="append", default=[], metavar="HOST", help="permit explicitly named models at this host (include port if configured, repeatable)")
     ap.add_argument("--session", default=None, help="the session folder's name under <workspace>/mcp-audio (default: the date and time)")
+    ap.add_argument("--project", metavar="ID", help="apply a saved project's licence, remote restrictions and model options (default: standalone personal use)")
     ap.add_argument("--keep-loaded", action="store_true", help="keep every model loaded once used (default: one heavy model at a time)")
     a = ap.parse_args(argv)
     proto = os.fdopen(os.dup(1), "w", encoding="utf-8")  # the protocol's stream; fd 1 becomes stderr, so nothing else can write on it
@@ -863,7 +903,7 @@ def main(argv=None):
     folder = config.workspace() / "mcp-audio" / (a.session or time.strftime("%Y%m%d-%H%M%S"))
     places = Places(folder, a.allow)
     print(f"kakapo mcp-audio: session folder {places.session}; allowed {', '.join(map(str, places.roots[1:])) or 'nothing else'}", file=sys.stderr, flush=True)
-    session = Session(places, one_model=not a.keep_loaded, allow_remote=a.allow_remote)
+    session = Session(places, one_model=not a.keep_loaded, allow_remote=a.allow_remote, project=a.project)
     try:
         Server(Tools(session), proto).serve()
     except KeyboardInterrupt:

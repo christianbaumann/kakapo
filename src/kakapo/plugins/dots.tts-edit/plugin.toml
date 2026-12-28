@@ -67,6 +67,7 @@ store = "cache"
 
 [[op]]
 contract = "edit_speech/1"
+max_s = 40
 languages = ["zh", "en"]
 batch = 1
 

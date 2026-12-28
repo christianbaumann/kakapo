@@ -1,4 +1,4 @@
-// ---- Edit Recording: a generated line changed by dots.tts.edit (speech_edit.py), each result a new take of the line.
+// ---- Edit Recording: a generated line changed by an edit_speech/1 provider (speech_edit.py), each result a new take of the line.
 // Positions are in Unicode code points (as the server counts them); the line's words are split with Intl.Segmenter.
 const EK = () => ({emotion: t("Emotion"), pitch: t("Pitch"), rate: t("Speed"), replace: t("Replace"), delete: t("Delete"), insert: t("Insert"), pause: t("edit|Pause")});
 const ESPAN = ["emotion", "pitch", "rate", "replace", "delete"], EPOINT = ["insert", "pause"];
@@ -74,7 +74,8 @@ function edHide() {  // folds the editor away; an edit being made carries on (it
 const NEW_ED = () => ({ops: [], sel: null, form: null, enhance: false, note: "", plan: null, prev: null, err: null, busy: false, job: null, opts: edLoadOpts(), anchor: null,
   mode: "ui", code: "", codeInfo: null, codeErr: null, preview: null});
 async function edReady() {
-  if (!EDINFO) { try { EDINFO = await api("/api/edit/info"); } catch (e) { toast(t("Editing is not available: {err}", {err: e.message}), 5000); return false; } }
+  try { EDINFO = await api("/api/edit/info"); }
+  catch (e) { toast(t("Editing is not available: {err}", {err: e.message}), 5000); return false; }
   return true;
 }
 // A proposed edit may prefill a fresh editor, never replace a user's draft or
@@ -101,6 +102,7 @@ async function openEdit(i, still = null) {
   if (edIsOpen() && ED && ED.i === i) { edHide(); return; }  // Edit again on the open line folds it
   if (!l.res) { const r = await gen(i); if (!r) return; }
   const saved = l.res;
+  if (!edHistoryOk(l)) return toast(t("The saved take history is incomplete. Existing recordings are unchanged."));
   if (!saved || !await edReady() || lines()[i] !== l || l.res !== saved || ED?.busy || (still && !still())) return;
   if (!edHistoryOk(l)) return toast(t("The saved take history is incomplete. Existing recordings are unchanged."));
   edTakes(l);
@@ -157,7 +159,8 @@ function edCur() {  // {T: the takes, res: the take the edits apply to, k: its i
 function edResume() {  // the take in use: an edit's origin and edits come back (tags to change or add to); otherwise none
   const {T, use} = edCur(), e = use && use.edit, base = e && e.from ? T.find(t => t.res.path === e.from) : null;
   Object.assign(ED, {request: null, sel: null, form: null, prev: null, plan: null, preview: null, codeInfo: null, codeErr: null});
-  if (base && (e.uops || e.code)) {
+  if (base && (e.uops || e.code) && (!e.code || EDINFO.controls?.includes("instructions")) &&
+      (!e.uenhance || EDINFO.controls?.includes("enhance"))) {
     ED.base = base; ED.ops = (e.uops || []).map(o => ({...o})); ED.enhance = !!e.uenhance;
     ED.mode = e.code ? "code" : "ui"; ED.code = e.code || "";
   } else { ED.base = null; ED.ops = []; ED.enhance = false; ED.mode = "ui"; ED.code = ""; }
@@ -301,10 +304,10 @@ function edFoot() {
     st.innerHTML = ED.err ? `<span class="ed-err">${esc(ED.err)}</span>` : "";
     return;
   }
-  if (pv) { pv.innerHTML = `${ic("play")}${edPreviewOk() ? t("Play Preview") : t("Preview")}`; pv.disabled = ED.busy || !EDINFO.available || !n; pv.title = t("Hear these edits now: a quick draft (10 steps), not used until you keep it"); }
+  if (pv) { pv.innerHTML = `${ic("play")}${edPreviewOk() ? t("Play Preview") : t("Preview")}`; pv.disabled = ED.busy || !EDINFO.available || !n; pv.title = EDINFO.sampler ? t("Hear these edits now: a quick draft (10 steps), not used until you keep it") : t("Preview"); }
   if (ED.busy) { go.innerHTML = `${ic("stop")}${t("Stop")}`; go.className = "btn"; go.disabled = false; if (pv && ED.busyPreview) pv.innerHTML = `<span class="spin"></span>${t("Preview")}`; return; }
   go.className = "btn primary"; go.innerHTML = `${ic("wave")}${n > 1 ? t("Apply {n} Edits", {n}) : t("Apply Edit")}`;
-  go.title = edPreviewOk() ? t("Keep the preview you heard as the new take (it is not made again)") : t("Make these edits at {n} steps", {n: ED.opts.num_steps});
+  go.title = edPreviewOk() ? t("Keep the preview you heard as the new take (it is not made again)") : EDINFO.sampler ? t("Make these edits at {n} steps", {n: ED.opts.num_steps}) : t("Apply Edit");
   if (edPreviewOk()) go.innerHTML = `${ic("check")}${t("Apply Preview")}`;
   go.disabled = !EDINFO.available || !n;
   const passes = code ? (ED.codeInfo ? ED.codeInfo.passes.length : 1) : (ED.prev && ED.prev.passes ? ED.prev.passes.length : 1);
@@ -436,7 +439,7 @@ async function edApply(preview = false, remake = false) {
   if (!base) return;
   const code = ED.mode === "code" ? (ED.code || "").split("\n").filter(x => x.trim()) : null;
   const snap = {ops: ED.ops.map(o => ({...o})), enhance: ED.enhance, code: code ? ED.code : null};  // the edits as you made them
-  const opts = preview ? {...ED.opts, num_steps: Math.min(ED.opts.num_steps, 10)} : ED.opts;
+  const opts = !EDINFO.sampler ? {seed: ED.opts.seed} : preview ? {...ED.opts, num_steps: Math.min(ED.opts.num_steps, 10)} : ED.opts;
   if (remake) ED.preview = null;
   ED.request = null; ED.busy = true; ED.busyPreview = preview; ED.stopped = false; ED.err = null; ED.job = `ed_${Date.now()}_${i}`; ED.statusMsg = null; renderEdit();
   const row = !preview ? source : null;  // applying to a line: carried on in its row, the sheet goes away

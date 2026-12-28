@@ -61,7 +61,7 @@ def propose(studio, project, request, t):
     stem = exports.safe_title(re.sub(r"[^\w -]", "_", clip.name or clip.id))
     filename = f"{stem or clip.id}.{request.fmt}"
     fmt = request.fmt.upper()
-    label = t(*LANGS[language][:2]) if language else t("Original language", "原文")
+    label = t(*LANGS.get(language, (language, language))[:2]) if language else t("Original language", "原文")
     detail = f"{fmt} · {label} · " + t(f"{count} cues from the start of this clip", f"{count} 条字幕，从片段起点计时")
     scope = f"{project.name} · {clip.name or clip.id} · {clip.id}"
 

@@ -312,7 +312,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.context is not None:
         if not mcp_actions.local(a.url):
-            ap.error("--context requires a local Studio on localhost or 127.0.0.1")
+            ap.error("--context requires a local Studio on localhost, 127.0.0.1 or [::1]")
         try:
             a.context = mcp_actions.parse_context(a.context)
         except ValueError:

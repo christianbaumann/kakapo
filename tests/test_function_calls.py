@@ -379,7 +379,9 @@ def test_discovery_loads_only_bound_tools_and_preserves_reads_and_approval(desk,
     assert all("studio_preview_actions" not in names(request) for request in sent)
     query, report = loaded["messages"][-2:]
     assert query["tool_calls"][0]["id"] == report["tool_call_id"]
-    assert "studio_project_licenses" in json.loads(report["content"])["loaded"]
+    page = json.loads(report["content"])
+    assert "studio_project_licenses" in page["loaded"]
+    assert 0 < page["deferred"] < page["total"] and page["remaining_searches"] > 0
     assert json.loads(observed["messages"][-1]["content"])["source"] == "inspect"
     changed = act(desk, result)
     assert desk.store.load(desk.p.id).clip("c1").gain_db == 24
@@ -560,6 +562,27 @@ def test_malformed_or_mixed_discovery_call_never_edits(desk, provider, bad):
     # A malformed search loads nothing: every tool result is the refusal, never search matches.
     tool_results = [json.loads(m["content"]) for request in sent for m in request["messages"] if m["role"] == "tool"]
     assert tool_results and all(r["status"] == "invalid" and r["nothing_ran"] for r in tool_results)
+
+
+def test_discovery_honors_local_limits_and_keeps_the_bound_menu(monkeypatch):
+    monkeypatch.setenv("KAKAPO_TOOL_DISCOVERY", "on")
+    monkeypatch.setenv("KAKAPO_TOOL_PAGE_SIZE", "2")
+    monkeypatch.setenv("KAKAPO_TOOL_SEARCHES", "2")
+    monkeypatch.setattr(discovery, "_rank", lambda functions, *_: list(functions))
+    monkeypatch.setattr(discovery, "fits", lambda _: False)
+    menu = {f"studio_op{i}": str(i) for i in range(30)}
+    tools = [dict(function=dict(name=name, description="Record", parameters={"properties": {}})) for name in menu]
+    index = discovery.Discovery()
+    visible, more = index.open(tools, menu, "record")
+    assert more and names({"tools": visible}) == {"tool_search", "studio_op0", "studio_op1"}
+    visible, more, result = index.search(tools, menu, "record")
+    assert more and result["remaining_searches"] == 1 and result["loaded"] == ["studio_op2", "studio_op3"]
+    visible, more, result = index.search(tools, menu, "record")
+    assert not more and visible == tools and result["remaining_searches"] == 0
+    monkeypatch.setenv("KAKAPO_TOOL_PAGE_SIZE", "0")
+    monkeypatch.setenv("KAKAPO_TOOL_SEARCHES", "10000")
+    index = discovery.Discovery()
+    assert index.page_size == discovery.PAGE_SIZE and index.remaining == discovery.MAX_SEARCHES
 
 
 def test_discovery_uses_new_registry_labels_and_closes_on_budget():

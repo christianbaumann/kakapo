@@ -38,8 +38,9 @@ def prepare(chat, step):
     start = step.get("start_s", scene.start)
     duration = step.get("dur_s", scene.end - start)
     if start < scene.start or not 0 < duration <= MAX_DUR_S or start + duration > scene.end + 1e-6:
-        raise ProjectError.refused(t("Keep the music inside the selected passage, up to ten minutes.",
-                             "请将配乐限制在选中片段内，最长十分钟。"))
+        limit = min(scene.end - scene.start, MAX_DUR_S)
+        raise ProjectError.refused(t(f"Keep the music inside the selected passage, up to {limit:g} s.",
+                                     f"请将配乐限制在选中片段内，最长 {limit:g} 秒。"))
     rows = layout["lines"]
     cues.require_audio(t, ch, rows, (i for i in indices if rows[i]["start_s"] < start + duration
                                      and rows[i]["start_s"] + rows[i]["dur_s"] > start))

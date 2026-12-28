@@ -34,5 +34,6 @@ size_mb = 0
 
 [[op]]
 contract = "edit_speech/1"
+max_s = 40
 languages = ["en", "zh"]
 batch = 1

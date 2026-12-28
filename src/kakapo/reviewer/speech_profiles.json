@@ -1,0 +1,30 @@
+{
+  "schema": "kakapo.speech-profiles/1",
+  "defaults": {
+    "speaker": "funasr.campplus:mean-1.5s",
+    "emotion": "astar.meralion-ser"
+  },
+  "speakers": {
+    "funasr.campplus:mean-1.5s": {
+      "dim": 192,
+      "weak": 0.3,
+      "separation": 0.05,
+      "neutral": 0.75,
+      "expressive": 0.7
+    }
+  },
+  "emotions": {
+    "astar.meralion-ser": {
+      "labels": ["neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised"],
+      "aliases": {"fear": "fearful", "surprise": "surprised", "disgust": "disgusted", "calm": "neutral"},
+      "neutral": "neutral",
+      "strong": 0.7,
+      "weak": 0.15,
+      "contrast": 0.2,
+      "rise": 0.15
+    }
+  },
+  "recognizers": {
+    "*": {"error": 0.25, "units_per_second": {"zh": 7.0, "en": 4.5}}
+  }
+}

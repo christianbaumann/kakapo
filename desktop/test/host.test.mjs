@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { bundledLaunch, endpoint, localLaunch } from '../src/main/backend.ts'
-import { allowedResource, approvedLink, owned } from '../src/main/policy.ts'
+import { allowedResource, approvedLink, owned, webLink } from '../src/main/policy.ts'
 
 const origin = 'https://127.0.0.1:53771'
 test('bundled editor uses only the shipped interpreter, even for a workspace containing Python', t => {
@@ -74,4 +74,14 @@ test('startup rejects wrong protocol, workspace, version, fingerprint and ambigu
     assert.throws(() => parse(fields))
   }
   assert.throws(() => parse({ type: 'error', message: 'Another Studio' }), /Another Studio/)
+})
+
+test('third-party plugin and licence links require confirmation and stay outside the automatic allowlist', () => {
+  for (const url of ['https://github.com/acme/example-plugin', 'https://www.apache.org/licenses/LICENSE-2.0']) {
+    assert.equal(webLink(url), url)
+    assert.equal(approvedLink(url), false)
+  }
+  for (const url of ['file:///etc/hosts', 'http://example.com', 'https://a:b@example.com/', 'javascript:alert(1)', '//site.tld']) {
+    assert.equal(webLink(url), undefined)
+  }
 })

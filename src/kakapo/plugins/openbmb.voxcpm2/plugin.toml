@@ -139,6 +139,13 @@ auto = false
 [op.direction]
 style_text = "emulated"    # how the take is said: joined to the description, in the model's one place for words
 
+# Median pitch (Hz) a take must keep to when a man, a woman or a child was asked for: the bars the studio held it to before
+# they were each model's own. A take outside them is made again with another seed.
+[op.direction.vocabulary.calibration]
+male_max_f0 = "185"
+female_min_f0 = "140"
+child_min_f0 = "220"
+
 [op.options]
 steps = {type = "integer", default = 10, minimum = 4, maximum = 32, label = {en = "Steps", zh = "步数"}}
 cfg = {type = "number", default = 2.0, minimum = 1.0, maximum = 4.0, label = {en = "Guidance", zh = "引导强度"}}

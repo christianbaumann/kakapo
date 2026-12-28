@@ -342,3 +342,17 @@ def test_the_judge_and_the_voiceprint_are_answered_once_the_recognition_plugin_p
     assert other == ["judge"], "vectors of another space: the studio's thresholds are not theirs (steps.VALUES)"
     both = answering('untimed = true\nown_text = true\n\n[[op]]\ncontract = "embed_speaker/1"\ndim = 192\nspace = "funasr.campplus:mean-1.5s"\n')
     assert both == ["judge", "voiceprint"] and steps.plugin("judge").id == steps.plugin("voiceprint").id == src.name
+
+
+@pytest.mark.parametrize("vocab", [{"voice": "loud"}, {"voice": {"pitch": ["low"]}}, {"samples": {"fr": "oops"}}, {"moods": {"ja": ["slow"]}}])
+def test_design_vocabulary_checks_tables_before_display(vocab):
+    with pytest.raises(mf.ManifestError, match="vocabulary"):
+        mf.parse(manifest_with({"contract": "design_voice/1", "languages": ["fr"], "sample_rate": 24000,
+                                "direction": {"vocabulary": vocab}}))
+
+
+def test_design_pitch_aliases_are_literal_words():
+    from kakapo.casting.design import repitch
+
+    words = {"low": "a.b", "high": r"pitch\1"}
+    assert repitch("a.b axb", "en", "high", words) == r"pitch\1 axb"

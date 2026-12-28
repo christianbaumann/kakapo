@@ -152,6 +152,9 @@ struct JobCard: View {
             }
             .buttonStyle(.glass)
             .controlSize(.small)
+        } else if job.requiresStudio && (job.state == "paused" || job.state == "failed") {
+            Text("Resume this workflow in Studio to keep its settings and chapter range.")
+                .font(.footnote).foregroundStyle(.secondary)
         } else if job.state == "paused" || job.state == "failed" {
             Button {
                 Task {

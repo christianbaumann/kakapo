@@ -172,13 +172,13 @@ def _bind(chat, call, actors, index, *, preset=False, derived=False):
         actors[index] = actor
         params[key] = str(actor.path)
     if op == "speak/1":
-        params.setdefault("lang", speech.language(params["text"], chat.ctx["lang"]))
+        params.setdefault("lang", speech.language(params["text"], "und"))
     if op == "sfx/1":
         idea = agent.Sound(description=params["prompt"], source="generate",
                            role="ambience" if placement == "background" else "effects")
         # A picker value is a literal key. Translating it would select a different sound.
-        if preset and not sound_request.nonverbal(idea.description):
-            raise ProjectError.refused(t("Choose a nonverbal sound.", "请选择非语言音效。"))
+        if issue := sound_request.problem(idea.description):
+            raise ProjectError.refused(t(*issue))
         suggestion = idea if preset else chat.sound(idea)
         if not isinstance(suggestion, agent.Sound):
             raise ProjectError.refused(t("Use a nonverbal sound description.", "请描述非语言音效。"))

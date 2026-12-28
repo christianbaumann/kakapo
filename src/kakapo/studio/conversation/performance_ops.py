@@ -42,6 +42,7 @@ def _capabilities(engine):
             fx["refs"] = 0
         else:
             fx["needs_text"] = operation.voice.needs_text
+        fx["ranges"] = getattr(operation, "x", {})
         direction = operation.direction
         for key in ("mood", "strength"):
             fx[key] = direction.get(key, "none") != "none"
@@ -58,7 +59,14 @@ def _controls(fx):
         ("hold", 1, 4, "Last syllable duration multiplier"),
     ):
         if fx.get(key):
-            fields[key] = (float, Field(default=None, ge=lo, le=hi, description=help_text))
+            if bounds := fx.get(key + "_range"):
+                lo, hi = max(lo, bounds[0]), min(hi, bounds[1])
+            spec = fx.get("ranges", {}).get(key, {})
+            if spec.get("type") in ("number", "integer"):
+                lo = max(lo, spec.get("minimum", lo))
+                hi = min(hi, spec.get("maximum", hi))
+            if lo <= hi:
+                fields[key] = (float, Field(default=None, ge=lo, le=hi, description=f"{help_text} Range {lo:g} to {hi:g}."))
     if fx.get("mood", fx.get("mix")):
         fields["mood"] = (Literal["auto", *director.MOODS], Field(default=None, description="Primary mood. Replaces words or a delivery clip."))
         if fx.get("strength", fx.get("mix")):

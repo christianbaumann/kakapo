@@ -285,9 +285,18 @@ class Executor:
         ex.reason = reason
         raise ex
 
+    def _source_needs(self, step, binding, project):
+        if not hasattr(binding, "source_needs"):
+            return []
+        providers = self.candidates(binding.op)
+        if step.get("plugin"):
+            providers = [p for p in providers if p.id == step["plugin"]]
+        return binding.source_needs(step, project, self.artifacts, providers)
+
     def pick(self, step, binding, project):
         """(plugin, reason {en, zh}) for a step; StepError, with the reason, when none can be used. Nothing is run: the
         plan preview asks this for steps whose references are not resolved yet."""
+        source_needs = self._source_needs(step, binding, project)
         name = step.get("plugin")
         if name:
             p = self.registry.get(name)
@@ -315,7 +324,7 @@ class Executor:
         installed = self._installed()
         chosen, default = self.prefer(binding.op, installed) if self.prefer else (None, None)
         more.update({k: v for k, v in (("preferred", chosen), ("default", default)) if v})
-        c = self.choose(binding.op, binding.needs(step, project), self.candidates(binding.op),
+        c = self.choose(binding.op, binding.needs(step, project) + source_needs, self.candidates(binding.op),
                         self._policy(project), self.registry.backend, self.platform, self._budget(), installed, **more)
         if not c:
             ex = ops.StepError(c.reason.get("en") or "No model here can do this yet.")
@@ -388,6 +397,7 @@ class Executor:
                     b.static(step)  # the rest is checked when the step starts and its references are known
                 else:
                     b.validate(step, project, self.artifacts)
+                    self._source_needs(step, b, project)
             except ops.StepError as ex:
                 raise PlanError(f"Step {i}: {ex}") from None
         return project
@@ -594,7 +604,7 @@ class Executor:
         other = None
         if code in (protocol.OUT_OF_MEMORY, protocol.UNSUPPORTED) and not step.get("plugin"):
             try:
-                chosen = self.local_choice(b.op, b.needs(step, project), self.ready(), project, exclude=(plugin.id,))
+                chosen = self.local_choice(b.op, b.needs(step, project) + self._source_needs(step, b, project), self.ready(), project, exclude=(plugin.id,))
                 other = chosen.plugin if chosen else None
             except Exception as ex:
                 self.log(f"executor: no recovery suggestion for {b.op}: {ex!r}")
@@ -613,7 +623,14 @@ class Executor:
 
     def _make(self, job, i, step, b, plugin, settings, project, tmp, options):
         startup = model_options.resolve(self.workspace, plugin, "load/1")
-        ctx = ops.Context(tmp=tmp, artifacts=self.artifacts, store=job.store)
+        ctx = ops.Context(tmp=tmp, artifacts=self.artifacts, store=job.store, operation=plugin.manifest.op(b.op))
+        if hasattr(b, "_voice_span"):
+            for consumer in job.plan[i + 1:]:
+                if consumer["op"] != "speak/1" or not consumer.get("plugin") or not any(r["step"] == i for r in plans.references(consumer)):
+                    continue
+                voice = self.registry.get(consumer["plugin"]).manifest.op(consumer["op"]).voice
+                ctx.reference_seconds = voice.seconds if voice else None
+                break
         prepared = b.prepare(step, project, ctx)
         lic = plugin.manifest.licence
         licence = {"name": plugin.name, "outputs": lic.outputs, "commercial_use": lic.commercial_use, "weights": lic.weights,

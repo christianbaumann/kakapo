@@ -439,10 +439,10 @@ def voice_card(refs, bank, gender, age, about, narrator="NARRATOR"):
     return {"profile": profile, "sound": sound, "custom": True}
 
 
-def choose(cands, keep):
+def choose(cands, keep, atypical=ATYPICAL):
     """Of a long upload's stretches (measured as recorded: quality, own_sim and the pace and pitch levels), the `keep`
     worth cleaning: the best by recording quality, taken in turns from the voice's pace x pitch cells, the least typical
-    fifth left out while enough others remain. Returns their indices, in the order of the recording."""
+    fraction left out while enough others remain. Set atypical=0 to include unusual performances in the pool."""
     import numpy as np
 
     from kakapo.pipeline.voices import spread_pick
@@ -451,7 +451,7 @@ def choose(cands, keep):
     if len(idx) <= keep:
         return idx
     sim = [c.get("own_sim", 0) for c in cands]
-    cutoff = np.percentile(sim, 100 * ATYPICAL)
+    cutoff = np.percentile(sim, 100 * atypical)
     typical = [i for i in idx if sim[i] >= cutoff]
     pool = typical if len(typical) >= keep else idx
     return sorted(spread_pick(pool, keep, lambda i: (cands[i].get("rate_level"), cands[i].get("f0_level")), lambda i: cands[i].get("quality") or 0))
@@ -482,11 +482,14 @@ def clean_stretches(spots, work, progress=None):
     return out
 
 
-def build_voice(name, files, clean=False, spans=None, gender=None, age=None, about="", bank=None, keep_work=False, clean_clips=CLEAN_CLIPS):
+def build_voice(name, files, clean=False, spans=None, gender=None, age=None, about="", bank=None, keep_work=False, clean_clips=CLEAN_CLIPS,
+                *, atypical=ATYPICAL, preserve_level=False):
     """Recordings of one speaker -> clips of the voice `name` in the studio's voice bank. spans: {file: [[start, end], ...]}
     restricts each file to one speaker's time spans (from diarization); files missing from it are used whole.
     clean_clips: with clean, an upload longer than this many clips amount to has only its best stretches cleaned, at most
     this many (module text); 0 = the whole recording is cleaned whatever its length.
+    atypical: similarity exclusion fraction for that selection only. This is not a test for noise.
+    preserve_level: skip loudness normalization, including after optional music removal.
     Returns {voice, clips (added), total (clips of the voice), dropped, secs, gain_db (the loudness change per file),
     chosen (None, or when some stretches of a long upload were not cleaned {clips, of, mins, of_mins}: the stretches cleaned
     and kept of those found, and their minutes of the upload's), stages (seconds per step)}."""
@@ -496,6 +499,8 @@ def build_voice(name, files, clean=False, spans=None, gender=None, age=None, abo
     from kakapo.speech_models import Scorer
     from kakapo.tts.base import VoiceBank, portable
 
+    if clean_clips < 0 or not 0 <= atypical < 1:
+        raise ValueError("clean_clips must be nonnegative and atypical in [0, 1)")
     t0 = time.time()
     bank = bank or VoiceBank()
     name = name.strip()
@@ -525,7 +530,7 @@ def build_voice(name, files, clean=False, spans=None, gender=None, age=None, abo
             stage("remove music", 0.05, f"{len(files)} file(s), {mins:.1f} min")
             wavs = decode(files, work, True, lambda k, n: emit(stage="remove music", frac=round(0.05 + 0.3 * k / n, 3), msg=f"file {k} of {n}"))
         stage("level")
-        gains = level(wavs)
+        gains = [0.0] * len(wavs) if preserve_level else level(wavs)
         print("loudness: " + ", ".join(f"{os.path.basename(f)} {g:+.1f} dB" for f, g in zip(files, gains)), flush=True)
         raised = [g for g in gains if g >= 6]
         stage("recognise", 0.1 if late else 0.35, "finding sentences and pauses" + (f" (a quiet recording was made {max(raised):.0f} dB louder)" if raised else ""))
@@ -553,7 +558,7 @@ def build_voice(name, files, clean=False, spans=None, gender=None, age=None, abo
                     digest.update(chunk)
                 digests.append(digest.hexdigest())
             plan = snap_to_pauses(plan, y, sr)
-            if plan:  # the voice's own clips at the target level: in a recording of several speakers one may be quieter than the rest
+            if plan and not preserve_level:  # the voice's own clips at the target level: in a recording of several speakers one may be quieter than the rest
                 own = speech_gain(np.concatenate([y[int(c["start"] * sr): int(c["end"] * sr)] for c in plan]).astype(np.float32), sr)
                 y, gains[k] = y * 10 ** (own / 20), round(gains[k] + own, 1)
             for c in plan:
@@ -570,7 +575,7 @@ def build_voice(name, files, clean=False, spans=None, gender=None, age=None, abo
             if len(new) > clean_clips:
                 stage("choose", 0.35, f"{len(new)} stretches found: choosing the {clean_clips} best recorded across the voice's pace and pitch")
                 measure(new, bank.root, scorer)
-                pick = choose(new, clean_clips)
+                pick = choose(new, clean_clips, atypical)
                 chosen = {"clips": len(pick), "of": len(new), "of_mins": round(mins, 1)}
             stage("remove music", 0.45, f"{len(pick)} clips")
             cleaned = clean_stretches([(files[spots[i][0]], *spots[i][1:]) for i in pick], work,
@@ -578,7 +583,7 @@ def build_voice(name, files, clean=False, spans=None, gender=None, age=None, abo
             found, new = new, []
             for k in sorted({spots[i][0] for i in pick}):  # one gain per file, from its cleaned clips
                 mine = [(i, c) for i, c in zip(pick, cleaned) if spots[i][0] == k]
-                gains[k] = speech_gain(np.concatenate([c[0] for _, c in mine]), 32000)
+                gains[k] = 0.0 if preserve_level else speech_gain(np.concatenate([c[0] for _, c in mine]), 32000)
                 for i, (y, start, end) in mine:
                     r = ref(k, found[i]["id"], found[i]["text"], start, end)  # the id it has uncleaned: uploading again replaces it
                     if chosen:
@@ -597,7 +602,8 @@ def build_voice(name, files, clean=False, spans=None, gender=None, age=None, abo
         bank.add_custom_clips(name, refs, card)
         stage(None)
         result = {"voice": name, "clips": len(new), "total": len(refs), "dropped": dropped, "secs": round(time.time() - t0, 1), "card": card is not None,
-                  "gain_db": gains, "chosen": chosen, "stages": took}
+                  "gain_db": gains, "chosen": chosen, "stages": took,
+                  "selection": {"clean_clips": clean_clips, "atypical": atypical, "preserve_level": preserve_level}}
         emit(done=True, **result)
         return result
     finally:
@@ -616,6 +622,8 @@ def main(argv=None):
     ap.add_argument("--about", default="", help="one sentence about the character (for the voice card)")
     ap.add_argument("--clean_clips", type=int, default=CLEAN_CLIPS, help="with --clean, of an upload longer than this many clips amount to "
                     "(%(default)s: over about 7 minutes), clean only its best recorded stretches, at most this many; 0 = clean the whole recording")
+    ap.add_argument("--atypical", type=float, default=ATYPICAL, help="fraction excluded by speaker similarity in limited cleanup; 0 keeps expressive outliers eligible")
+    ap.add_argument("--preserve-level", action="store_true", help="skip loudness normalization and keep the recorded level")
     ap.add_argument("--keep_work", action="store_true", help="keep the intermediate audio (debugging)")
     ap.add_argument("--relabel", action="store_true", help="no recordings: label the moods of the voice's recorded clips "
                     "(for a voice added before clips had moods)")
@@ -646,7 +654,8 @@ def main(argv=None):
         with open(args.spans) as f:
             spans = {os.path.abspath(k): v for k, v in json.load(f).items()}
     try:
-        r = build_voice(args.name, files, args.clean, spans, args.gender, args.age, args.about, keep_work=args.keep_work, clean_clips=args.clean_clips)
+        r = build_voice(args.name, files, args.clean, spans, args.gender, args.age, args.about, keep_work=args.keep_work, clean_clips=args.clean_clips,
+                        atypical=args.atypical, preserve_level=args.preserve_level)
     except (ValueError, steps.Unavailable) as ex:
         print(f"error: {ex}", file=sys.stderr, flush=True)
         return 2

@@ -27,7 +27,6 @@ about = {en = "Keeps the music and sounds, and says every sentence again in anot
 name = "to"
 label = {en = "Language", zh = "语言"}
 type = "lang"
-default = "zh"
 required = true
 
 [[intent.step]]

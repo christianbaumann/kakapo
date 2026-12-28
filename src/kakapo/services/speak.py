@@ -38,6 +38,7 @@ which is not part of a line's key: RUN_SETTINGS).
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
@@ -124,18 +125,22 @@ def facts(plugin) -> dict:
     [op.direction.vocabulary]); its Batch setting ([op.options] batch: default and choices) or None; its memory
     figure (the variant here); its name; the sentences it asks the page to show at a control ([op.notes]); and, for a
     model that speaks in its own voices, those voices (`presets`: [{id, label, gender, lang}], each voice of the bank is
-    given one; empty for a model that clones)."""
+    given one; empty for a model that clones). `mood` and `strength`: it takes a mood by name, and how strongly a direction
+    is applied. `direct`: how the director reaches it (director.MODES), by the first it has of words, a clip to copy and a
+    mood by name; "" for a model with none of them, whose lines are made as they are."""
     m, o = plugin.manifest, plugin.manifest.op(OP)
     own = own_voices(o)
     d = o.direction
     words = d.get("style_text", "none") != "none"
+    exemplar, mood = d.get("exemplar", "none") != "none", d.get("mood", "none") != "none"
     batch = _option(plugin, "batch")
     return {"plugin": m.id, "name": m.name, "words": words, "takes": d.get("takes", "none") != "none",
             "sounds": list(o.events) if d.get("events", "none") != "none" else [], "sound_labels": dict(o.event_labels),
-            "mix": d.get("mood", "none") == "native", "delivery": d.get("exemplar", "none") != "none" and not words,
+            "mix": d.get("mood", "none") == "native", "delivery": exemplar and not words,
+            "mood": mood, "strength": d.get("strength", "none") != "none", "direct": "words" if words else "clips" if exemplar else "mood" if mood else "",
             "speed": "speed" in o.x, "speed_range": _range(o.x.get("speed")), "pitch": "target" in o.x, "volume": True, "hold": "hold" in o.x,
             "refs": o.voice.refs_max if o.voice is not None else 1, "reference_pair": accepts_pair(o),
-            "vocabulary": dict(o.vocabulary),
+            "vocabulary": dict(o.vocabulary), "prompting": dict(getattr(o, "prompting", {})),
             "batch": {"default": batch.get("default"), "choices": batch.get("enum")} if isinstance(batch, dict) else None,
             "memory_gb": plugin.variant.memory_gb if plugin.variant is not None else None, "notes": dict(o.notes),
             "presets": [{"id": x.id, "label": x.label or x.id, "gender": x.gender, "lang": x.lang} for x in o.voice.presets] if own else []}
@@ -144,7 +149,8 @@ def facts(plugin) -> dict:
 def no_facts(version) -> dict:
     """facts() of a model no manifest describes: nothing beyond the plain line."""
     return {"plugin": None, "name": str(version), "words": False, "takes": False, "sounds": [], "sound_labels": {}, "mix": False, "delivery": False,
-            "speed": False, "speed_range": None, "pitch": False, "volume": True, "hold": False, "refs": 1, "reference_pair": False, "vocabulary": {},
+            "mood": False, "strength": False, "direct": "",
+            "speed": False, "speed_range": None, "pitch": False, "volume": True, "hold": False, "refs": 1, "reference_pair": False, "vocabulary": {}, "prompting": {},
             "batch": None, "memory_gb": None, "notes": {},
             "presets": []}
 
@@ -309,11 +315,11 @@ class SpeakService:
             return {}
         return self.engine.presets(plugin.id, o.voice.presets, o.voice.default_preset, lang)
 
-    def preset(self, plugin, voice, text=None):
+    def preset(self, plugin, voice, text=None, lang=None):
         """The model's own voice that `voice` speaks in (of the line's language, when the model lists languages)."""
         from kakapo.tts.engine import language
 
-        return self.presets(plugin, language(text).lower() if text else None).get(voice) or plugin.manifest.op(OP).voice.default_preset or \
+        return self.presets(plugin, language(text, lang).lower() if text or lang else None).get(voice) or plugin.manifest.op(OP).voice.default_preset or \
             plugin.manifest.op(OP).voice.presets[0].id
 
     def measured_bank(self, voice):
@@ -330,7 +336,7 @@ class SpeakService:
 
     def plan(self, plugin, text, voice, ref_id=None, emotion=None, speed=1.0, delivery_id=None, delivery_alpha=None, mood_strength=None, gain_db=0.0,
              emotion2=None, mood_mix=0.0, energy=0.0, features=None, hold=1.0, offset=None, offset_relative=False, instruct=None, take=0, sound="none",
-             x=None, preset=None, support_ref_id=None):
+             x=None, preset=None, support_ref_id=None, lang=None):
         """What a line needs: its clips, the neutral speak/1 item (and the run's options), its key and its place in the
         audio cache. speed, delivery_alpha, energy, features, hold, offset and offset_relative have no field in speak/1:
         each goes in direction.x[<plugin id>] when the plugin's manifest declares a control of that name in [op.x] and
@@ -340,6 +346,7 @@ class SpeakService:
         from kakapo.runtime.executor import request_key
         from kakapo.tts.engine import language
 
+        lang = language(text, lang).lower()
         e = self.engine
         op = plugin.manifest.op(OP)
         defaults = model_options.resolve(e.root, plugin, OP)
@@ -353,7 +360,7 @@ class SpeakService:
             said, ref, more = self.reference_pair(plugin, voice, ref_id, support_ref_id)
         else:
             said, ref = self.choose_ref(op, voice, ref_id, emotion, instruct)
-            preset = self.preset(plugin, said, text) if own_voices(op) else None
+            preset = self.preset(plugin, said, text, lang) if own_voices(op) else None
             if preset is None and op.voice is not None and op.voice.needs_text and not str(ref.get("text") or "").strip():
                 raise ValueError(f"{plugin.name} needs the words of the voice's clip: this clip has none (choose another under the voice's clips)")
             most = min(op.voice.refs_max, int(defaults.get("refs", getattr(e, "ref_clips", 1)) or 1)) if op.voice is not None and preset is None else 1
@@ -369,6 +376,7 @@ class SpeakService:
                 mood["intensity"] = float(mood_strength)
             d["mood"] = mood
         exemplar = e.find_ref(delivery_id) if delivery_id else None
+        missing = ["exemplar"] if delivery_id and exemplar is None else []
         if exemplar is not None:
             d["exemplar"] = exemplar  # made a clip below
         if sound and sound != "none":
@@ -376,11 +384,15 @@ class SpeakService:
         # as the manifest normalises it: a control the model does not have is left out. (Not a sound outside its events
         # vocab: that list is what the page offers, and a sound offered as another one is still made, e.g. Drama 3's
         # Surprise-yo, spoken as Surprise-wa's tag.)
+        requested = set(d)
         d = {k: v for k, v in d.items() if op.direction.get(k, "none") != "none"}
+        unsupported = sorted(requested - d.keys())
+        disabled = []
         if "exemplar" not in d:
             exemplar = None
         strength = float(getattr(e, "direction", 1.0))  # the studio's direction strength (Strength under Models)
         if not strength:  # none: the plain line (a sound is not a strength, so it stays)
+            disabled = sorted(d.keys() & DIRECTED)
             d = {k: v for k, v in d.items() if k not in DIRECTED}
             exemplar = None
         if any(k in d for k in DIRECTED):
@@ -388,6 +400,9 @@ class SpeakService:
         own = {}  # the plugin's own controls ([op.x])
         asked = {"speed": speed, "delivery_alpha": delivery_alpha, "energy": energy, "features": features, "hold": hold, "offset": offset,
                  "offset_relative": offset_relative}
+        unsupported.extend(name for name, value in asked.items()
+                           if name not in op.x and value is not None and value != _PLAN_PARAMETERS[name].default)
+        unsupported.extend(sorted((x or {}).keys() - op.x.keys()))
         for name, spec in op.x.items():
             if name not in HOST_X and asked.get(name) is not None and asked[name] != spec.get("default"):
                 own[name] = asked[name]
@@ -411,9 +426,11 @@ class SpeakService:
                 dd["x"] = {plugin.id: dict(own, bank=bank(own["bank"], absolute)) if "bank" in own else dict(own)}
             # a model of its own voices is sent the one this voice is given, and no clip (its key does not change with the clips)
             said_as = {"preset": preset} if preset is not None else {"refs": [self._clip(r, absolute) for r in (ref, *more)]}
-            return {"text": text, "lang": language(text).lower(), "seed": seed, "voice": said_as, "direction": dd}
+            return {"text": text, "lang": lang, "seed": seed, "voice": said_as, "direction": dd}
 
         options = {**self._options(plugin, OPTION_SETTINGS), **defaults}
+        if "refs" in options and op.voice and op.voice.refs_max:
+            options["refs"] = min(op.voice.refs_max, options["refs"])
         keyed = item(False)  # clips as the bank names them (relative to the workspace), so the key survives a moved workspace
         settings = self._settings(plugin)  # what its worker reports (remembered; the worker is started the first time only)
         key = request_key(OP, plugin, {"worker": settings, "options": options}, keyed)[:16]
@@ -421,7 +438,10 @@ class SpeakService:
         if ref:
             e.remember(f"{PREFIX}{key}", ref["audio"], *[r["audio"] for r in more], exemplar["audio"] if exemplar else None)
         run = self._options(plugin, RUN_SETTINGS)
-        return cache.with_gain({"base": base, "voice": said, "ref": ref, "exemplar": exemplar, "more": more,
+        # This is request-specific. Identical audio can be reused by a request with different ignored controls.
+        controls = {"sent": sorted(d.keys() - {"strength"}) + sorted(own), "unsupported": unsupported,
+                    "disabled": disabled, "missing": missing, "strength": d.get("strength"), "refs": len(keyed["voice"].get("refs", []))}
+        return cache.with_gain({"base": base, "direction_status": controls, "voice": said, "ref": ref, "exemplar": exemplar, "more": more,
                                 "item": item(True), "keyed": keyed, "options": options, "run_options": {**run, **options},
                                 "settings": settings, "key": key}, gain_db)
 
@@ -451,7 +471,7 @@ class SpeakService:
         except (OSError, ValueError):
             low = {}
         native = low.get("native") or {}
-        return {"path": p["out"], "ref": p["ref"], "delivery": p["exemplar"] if "exemplar" in (low.get("applied") or []) else None, "cached": cached,
+        return {"path": p["out"], "direction_status": p.get("direction_status"), "ref": p["ref"], "delivery": p["exemplar"] if "exemplar" in (low.get("applied") or []) else None, "cached": cached,
                 "secs": secs, "energy": native.get("energy") or 0.0, "dur": sf.info(p["out"]).duration if dur is None else dur, "pace": None,
                 "mood_by_model": native.get("style") or native.get("emotion"), "continued": bool(native.get("continue_from")), "more_refs": list(p["more"])}
 
@@ -631,3 +651,7 @@ class SpeakService:
             p = self.pool.plugins.get(slot)
             if p is not None and p.manifest.serves(OP):
                 self.pool.stop(p)
+
+
+# Compare directions against the public call defaults, independent of the chosen model.
+_PLAN_PARAMETERS = inspect.signature(SpeakService.plan).parameters

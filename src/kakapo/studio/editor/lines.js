@@ -29,6 +29,7 @@ const sheetText = s => isW(s) ? (s.words || t("usual")) : `${sheetMood(s)}${s.st
 function rowMeta(l, i) {
   const who = voiceName(l.voice), role = voiceNameFor(l.label) || who || t("no voice");
   return `<span class="pop" title="${esc(t("Voice") + (who ? " · " + who : ""))}"><span class="dot" style="background:${color(l.voice)}"></span><select data-act="voice" aria-label="${t("Voice of line {n}", {n: i + 1})}" aria-describedby="speaker${i}" onchange="setVoice(${i}, this.value, this)">${voiceOptions(l.voice)}</select><span class="script-speaker" id="speaker${i}">${esc(role)}</span></span>`
+    + (l.unsure ? `<span class="chk">${ic("warn")}${t("Check the speaker")}</span>` : "")
     + (l.label && !["NARRATOR", "OTHER"].includes(l.label) && l.label !== l.voice ? `<button class="tag" data-act="spk" title="${t("Character in the text. Click to choose one voice for all their lines.")}" onclick="openSpeakers(${q(l.label)})">${esc(t("as {name}", {name: l.label}))}</button>` : "")
     + rowEditTags(l, i)
     + (ownVoices().length && !l.support_ref_id  // a model of its own voices: the one this voice speaks in, chosen for all its lines (no clip is used)
@@ -38,11 +39,20 @@ function rowMeta(l, i) {
     + (dsheet(l) && !plainSheet(dsheet(l)) && !vox() ? `<span class="tag dir" title="${esc(ts(dsheet(l).why))}${l.delivery_text && !vox() ? " — " + esc(t("copies: {text}", {text: l.delivery_text})) : ""}">${ic("sparkles")}${esc(sheetText(dsheet(l)))}</span>` : "");
 }
 const secs = v => Number.isFinite(v) ? t("{n} s", {n: v.toFixed(1)}) : "—";
+const directionStatus = s => {
+  if (!s) return "";
+  const notes = [];
+  if (s.unsupported?.length) notes.push(t("Unsupported controls: {controls}", {controls: s.unsupported.join(", ")}));
+  if (s.missing?.length) notes.push(t("Reference clip unavailable"));
+  if (s.disabled?.length) notes.push(t("Strength is zero: {controls}", {controls: s.disabled.join(", ")}));
+  return notes.length ? ` · <span class="chk" title="${esc(notes.join(" · "))}">${ic("warn")}${t("Some controls skipped")}</span>` : "";
+};
 const rowStatus = l => l.busy ? `<span class="spin"></span>${l.editing ? t("editing…") : t("generating…")}`
   : !l.res && l.failed ? `<span class="bad" title="${esc(ts(l.failed))}">${ic("warn")}${t("failed")}</span>`
   : l.res && l.check && l.check.flag ? `<span class="chk" title="${esc(l.check.why === "extra" ? t("Speech recognition heard words that are not in the text: {heard}. Listen, and regenerate it if it says more than its text.", {heard: l.check.heard})
       : t("Speech recognition heard: {heard} ({pct}% different). Listen, and regenerate it if a word is wrong.", {heard: l.check.heard, pct: Math.round(100 * l.check.cer)}))}">${ic("warn")}${t("check")}</span> · ${secs(l.res.dur)}`
   : l.res ? `${secs(l.res.dur)}${l.res.edit ? ` · <span title="${esc(l.res.edit.label || "")}">${t("edited")}</span>` : l.res.cached ? "" : " · " + t("made in {s}", {s: secs(l.res.secs)})}`
+  + directionStatus(l.res.direction_status)
   + (vox() ? (l.res.composed && l.res.composed.words ? ` · <span title="${esc(t("{model} was told: ({words})", {model: voxName(), words: l.res.composed.words}))}">${t("with words")}</span>`
     : l.res.continued ? ` · <span title="${esc(t("No words: {model} continued from the voice's own clip and its words, for the closest voice", {model: voxName()}))}">${t("from its clip")}</span>` : " · " + t("no words")) : "") : "";
 const isPlaying = i => PLAY_I === i && !PLAYER.paused;

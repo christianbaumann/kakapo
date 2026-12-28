@@ -23,6 +23,10 @@ const downloads = computed(
 const size = (mb: number) =>
   mb >= 100 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`
 
+const overBudget = computed(() => {
+  const local = view.value?.options.filter((o) => o.way !== 'server')
+  return local?.length && local.every((o) => o.fit === 'tight' || o.fit === 'too_large')
+})
 const computer = computed(() => {
   const m = view.value?.memory
   if (!m) return ''
@@ -33,8 +37,8 @@ const computer = computed(() => {
     )
   if (m.where === 'cpu')
     return ui(
-      `No NVIDIA GPU was found. Models run on the processor, which is slower, with about ${m.room_gb} of ${m.total_gb} GB of memory.`,
-      `未找到 NVIDIA 显卡。模型将在处理器上运行，速度较慢，内存 ${m.total_gb} GB，约可用 ${m.room_gb} GB。`,
+      `Models run on the processor, which is slower, with about ${m.room_gb} of ${m.total_gb} GB of memory.`,
+      `模型将在处理器上运行，速度较慢，内存 ${m.total_gb} GB，约可用 ${m.room_gb} GB。`,
     )
   return ui(
     `This Mac has ${m.total_gb} GB of memory, about ${m.room_gb} GB for models.`,
@@ -158,6 +162,14 @@ onMounted(() => {
           )
         }}
         {{ computer }}
+      </p>
+      <p v-if="overBudget" role="status">
+        {{
+          ui(
+            'All listed local narrators exceed the estimated memory budget. Try a smaller model.',
+            '列出的本地旁白模型均超出预计内存预算，请尝试更小的模型。',
+          )
+        }}
       </p>
     </div>
     <div class="sh-body" :inert="busy">

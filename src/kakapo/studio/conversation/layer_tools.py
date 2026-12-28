@@ -24,8 +24,6 @@ from .planning import Args, Operation
 from .quantities import Control, Seconds
 from .workflows import registry
 
-MAX_LOOP_S = 600.
-
 
 class Span(Args):
     start_s: Seconds = Field(default=None, ge=0, lt=MAX_S, description=(
@@ -59,7 +57,7 @@ class SpeakerGain(Span):
 
 
 class Loop(Args):
-    length_s: Seconds = Field(gt=0, le=MAX_LOOP_S, description=(
+    length_s: Seconds = Field(gt=0, le=MAX_S, description=(
         "Total length of the looped clip in seconds, longer than the clip now. Crossfades join the repeats."))
 
 
@@ -135,7 +133,9 @@ def _loop(chat, steps):
     if track.kind == "dialogue" or clip.kind == "speech" or clip.checks.get("transcript"):
         raise ProjectError.refused(t("Loop a music, ambience or effects layer. Speech stays unchanged.",
                                      "请循环音乐、氛围或音效音层，语音保持不变。"))
-    _, length = draft.store.times(draft.after)[cid]
+    start, length = draft.store.times(draft.after)[cid]
+    if seconds > MAX_S - start:
+        raise ProjectError.refused(t(f"The timeline has {MAX_S - start:g} s left.", f"时间线还剩 {MAX_S - start:g} 秒。"))
     if seconds <= length:
         raise ProjectError.refused(t(f"Choose a length longer than the clip's {length:.1f} s.",
                                      f"请选择比当前 {length:.1f} 秒更长的长度。"))

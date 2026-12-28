@@ -473,6 +473,7 @@ const reasons: Record<string, [string, string]> = {
     'Dialogue start unclear. Listen for background noise or a brief sound before speech.',
     '对白起点不明确，请复听是否有底噪或短促的声音。',
   ],
+  uncalibrated_model: ['No calibration for this model', '此模型没有可用的校准数据'],
   mood_or_model_unavailable: ['Emotion or model unavailable', '情感或模型不可用'],
 }
 export const label = (key: string, ui: UI) => (words[key] ? ui(...words[key]) : key.replaceAll('_', ' '))

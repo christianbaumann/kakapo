@@ -11,7 +11,6 @@ from pathlib import Path
 
 import soundfile as sf
 
-from kakapo.action_schema import ToolError
 from kakapo.cinematic.dsp import gain
 from kakapo.cinematic.render import MAX_DURATION, OP, SYNTH, _put
 from kakapo.project import mixdown
@@ -52,12 +51,15 @@ class Layer:
     prompt: str = ""
     role: str = "ambience"
     db: float = 0.
+    allow_loop: bool = True
+    gain: float | None = None
+    fade: float | None = None
 
     @property
     def render_seconds(self):
         # A bounded, reusable texture is cheap to audition. Never repeat a
         # one-shot event, even for a long scene.
-        if self.role == "effects":
+        if self.role == "effects" or not self.allow_loop:
             return self.seconds
         return min(self.seconds, sound_request.TEXTURE_SECONDS if self.prompt else MAX_DURATION)
 
@@ -89,7 +91,9 @@ def described(req, lines, seconds):
     plain = prompt.casefold().strip(" ,.。")
     # The shape of the description only: what it describes is the model's choice. Scope and timing come
     # from the typed fields, so they stay out of the renderer's input, and no script passage is copied into it.
-    if (not sound_request.nonverbal(prompt) or not plain
+    if issue := sound_request.problem(prompt):
+        req.ask(*issue)
+    if (not plain
             or any(p.search(plain) for p in (_LINE, _CHAPTER, _SECONDS, _DB))
             or _private_text(req, lines, prompt.casefold())):
         req.ask("Describe just the new sound, without dialogue, names, timing or file paths.",
@@ -97,10 +101,8 @@ def described(req, lines, seconds):
     role_name = req.layer
     if role_name not in {"ambience", "effects"}:
         req.ask("Choose one sound or ambience layer.", "请选择一种音效或环境声。")
-    if role_name == "effects" and seconds > MAX_DURATION:
-        req.ask("Specify how many seconds the effect should last, or select a shorter passage.",
-                "请指定该音效的持续秒数，或选择更短的片段。", tool_error=ToolError.DURATION)
-    return Layer("sound", prompt[:80], seconds, prompt, role_name)
+    return Layer("sound", prompt[:80], seconds, prompt, role_name,
+                 allow_loop=req.allow_loop, gain=req.sound_gain, fade=req.sound_fade)
 
 
 def _scope(t, n, indices, start, layer):
@@ -185,7 +187,9 @@ def _stage(bound, ch, indices, lay, layer, work, track, clip):
     backing.route(after, track)
     if layer.prompt or layer.source == "wind":
         tasks._balance(work, listening_view(after, lay), clip)
-    clip.gain_db = max(-60., min(24., clip.gain_db + layer.db))
+    clip.gain_db = max(-60., min(24., (clip.gain_db if layer.gain is None else layer.gain) + layer.db))
+    if layer.fade is not None:
+        clip.trim["fade_out_s"] = layer.fade
     return Change(before, after, start, start + layer.seconds, [clip.id])
 
 
@@ -293,8 +297,8 @@ def _setup(bound, scope, retry, destination=None, *, planned=(), warning=""):
         detail = t("No matching local model is ready. Review the suggested setup, then retry this request.",
                    "尚无就绪的匹配本机模型。请查看推荐的安装选项，设置完成后重试本次请求。")
     else:
-        detail = t("Check local sound effects models in Models. Wind, rain and flowing water also work offline without a model.",
-                   "请在模型页面检查本地音效模型。微风、雨声和流水声无需额外模型即可使用。")
+        detail = t("Choose or install a local sound effects generator in Models.",
+                   "请在模型页面选择或安装本地音效生成模型。")
     rows = [scope]
     if planned:
         rows.append(t("Proposed timing · No audio generated or saved", "计划时间 · 尚未生成或保存音频"))
@@ -388,6 +392,12 @@ def propose(bound, ch, indices, lay, layer, *, wave=None, previous=None):
         rows.append(settings.summary())
     if layer.render_seconds < layer.seconds:
         rows.append(t(f"Loop the {layer.render_seconds:g} s sound with crossfades.", f"交叉淡化循环 {layer.render_seconds:g} 秒的声音。"))
+    if not layer.allow_loop:
+        rows.append(t("Generate continuously without looping.", "连续生成，不循环。"))
+    if layer.gain is not None:
+        rows.append(t(f"Clip gain {layer.gain:+g} dB.", f"片段增益 {layer.gain:+g} dB。"))
+    if layer.fade is not None:
+        rows.append(t(f"Fade out {layer.fade:g} s.", f"淡出 {layer.fade:g} 秒。"))
     if layer.db:
         rows.append(t("Level adjustment", "音量调整") + f" · {layer.db:+g} dB")
     return bound.result(t("Preview a separate sound layer", "预览独立的音层"), scope,

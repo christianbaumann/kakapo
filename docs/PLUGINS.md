@@ -1040,6 +1040,7 @@ Every key, with its default:
 | `[[variant]]` | `backend` | required | `mlx` (the Mac's, MLX or PyTorch on the Apple GPU), `cuda`, `cpu` or `remote` |
 | | `name` | the backend | another name when two variants share a backend |
 | | `platforms` | by backend | mlx: `darwin-arm64`; cuda: `linux-x86_64` and `windows-x86_64` (then `preview` is `["windows-x86_64"]` unless you set it); cpu and remote: any |
+| | `compute_api` | optional | Lowercase identifier for the actual compute API, e.g. `vulkan` or `metal`. Descriptive only. The package family remains `backend`. A model using a runtime inherits this from its build. |
 | | `needs_gpu` | false | a cuda build whose worker cannot fall back to the processor: left out on a computer with no NVIDIA GPU. Other cuda builds are offered there and run on the processor |
 | | `python` | required | the Python its environment is made with; not for `remote` or `env` |
 | | `lock` | `locks/<name>.txt` | one file for every platform the variant names; when that file, `locks/<name>.in` or `requirements.in` is in the folder; with none, the environment is Python alone (no lock file needed without packages) |
@@ -1922,8 +1923,9 @@ the step in the workspace's setting answers, else the step's default (the table 
 first by id. The setting is the `"steps"` table of `studio/custom/settings.json`, beside the models chosen under
 Models. A plan's step on the timeline (Remove the Music, a recipe's step) uses the same answer, so a book and a project
 agree: the plugin the setting names ("as chosen"), else the step's default when it is set up here, else the best that
-fits (installed, then `quality`, then less memory). An operation two steps ask of different models (transcribe/1:
-`asr` and `judge`) keeps that ranking until the setting names one plugin for both.
+fits (installed, then `quality`, then less memory). The timeline uses the saved narrator for compatible speech requests and the
+`asr` preference for transcription. The independent `judge` choice applies to script verification.
+A model named for a specific run takes precedence. If it cannot serve the request, the run stops with a reason.
 
 ```
 kakapo steps                                   # who answers each step here, and why not

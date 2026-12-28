@@ -6,7 +6,7 @@ import shutil
 import uuid
 from typing import Literal
 
-from fastapi import File, HTTPException, UploadFile
+from fastapi import File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
@@ -16,12 +16,26 @@ from kakapo.studio.book_workflow import BookWorkflow, casting_of
 from kakapo.studio.voice_jobs import breeze_ready
 
 
+class CastingOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    policy: str | None = Field(default=None, min_length=1, max_length=128)
+    main_lines: int | None = Field(default=None, ge=1, le=1000)
+    share_minor: bool | None = None
+    importance: dict[str, Literal["main", "minor"]] | None = None
+    profiles: dict[str, dict[str, str]] | None = None
+
+
 class BookPatch(BaseModel):
     title: str | None = None
     author: str | None = None
     simplify: bool | None = None  # read a Traditional Chinese book in Simplified characters
     chapters: list[dict] | None = None  # [{n, title?, include?}]
     characters: dict[str, str] | None = None  # character -> voice
+    casting_options: CastingOptions | None = None
+    narrator: str | None = None
+    script_mode: Literal["auto", "script", "prose"] | None = None
+    stage_directions: Literal["cue", "ignore"] | None = None
+    script_options: dict | None = None  # Rules.of validates the merged options against the splitter contract
     casting: str | None = None  # "recorded" | "fit" | "design" (books.py)
 
 
@@ -91,6 +105,7 @@ class BookRunReq(BaseModel):
 
 
 class OwnExportReq(BaseModel):
+    profile: Literal["standard", "high"] = "standard"
     mix: Literal["current", "narration"] = "current"
     title: str | None = None  # an older page's name for a chapter of your own's export: the chapter's own name is used now
 
@@ -244,21 +259,34 @@ def mount(app, workflow: BookWorkflow, library, url_of):
         return {"books": out, "accept": ebook.ACCEPT, "job": book_jobs.view()}
 
     @app.post("/api/books")
-    async def add_book(file: UploadFile = File(...)):
+    async def add_book(file: UploadFile = File(...), preview: bool = False, notes: Literal["drop", "keep"] = "drop",
+                       include: list[int] | None = Query(None), expected: str | None = None):
         """Open an ebook (EPUB, TXT, Markdown, HTML, DOCX, FB2, RTF/DOC/ODT, PDF, MOBI/AZW3): its chapters, to review."""
         name = os.path.basename(file.filename or "book")
         tmp = os.path.join(shelf.dir, f".upload_{uuid.uuid4().hex[:8]}_" + re.sub(r"[^\w.-]", "_", name))
         with open(tmp, "wb") as out:
             shutil.copyfileobj(file.file, out)
         try:
-            b = shelf.add(tmp, name)
-        except ebook.BookError as ex:
+            if preview or expected is not None:
+                with open(tmp, "rb") as source:
+                    digest = hashlib.file_digest(source, "sha256").hexdigest()
+                if preview:
+                    existing = digest[:12] if os.path.isfile(shelf.path(digest[:12], "book.json")) else None
+                    return {**shelf.preview_import(tmp, name, notes=notes), "expected": digest, "existing": existing}
+                if expected != digest:
+                    raise HTTPException(409, "The file changed. Preview it again.")
+            with shelf.lock:
+                b = shelf.add(tmp, name, notes=notes, include=include)
+        except (ValueError, ebook.BookError) as ex:
             raise HTTPException(400, str(ex)) from ex
         finally:
             os.remove(tmp)
         return book_view(b["id"])
 
     def book_view(bid):
+        from kakapo.casting import policy
+        from kakapo.casting.cast import options
+
         # Read a single version even if another tab deletes this book.
         with shelf.lock:
             require_book(shelf, bid)
@@ -266,7 +294,11 @@ def mount(app, workflow: BookWorkflow, library, url_of):
         for c in b["chapters"]:  # each chapter's MP3, as the chapter view gives it: the iPhone app plays the book from this list
             export = c["progress"]["exported"]
             c["export_url"] = url_of(os.path.join(shelf.path(bid, "export"), export)) if export else None
-        return {**b, **cover_urls(b), "estimate_s_per_char": shelf.stats()["split_s_per_char"], "casting": casting_of(b), "can_design": breeze_ready()}
+        saved = b.get("casting_options") or {}
+        active = options(saved, saved=True)
+        unavailable = saved.get("policy") if active["policy"] != saved.get("policy") else None
+        return {**b, **cover_urls(b), "casting_options": active, "casting_policies": sorted(policy.POLICIES), "unavailable_policy": unavailable,
+                "estimate_s_per_char": shelf.stats()["split_s_per_char"], "casting": casting_of(b), "can_design": breeze_ready()}
 
     @app.get("/api/books/job")
     def book_job():
@@ -338,11 +370,49 @@ def mount(app, workflow: BookWorkflow, library, url_of):
     def patch_book(bid: str, r: BookPatch):
         shelf_book_or_404(bid)
         try:
-            shelf.update(bid, r.title, r.author, r.simplify, r.chapters, r.characters, r.casting)
+            shelf.update(bid, r.title, r.author, r.simplify, r.chapters, r.characters, r.casting,
+                         casting_options=r.casting_options.model_dump(exclude_none=True) if r.casting_options else None, narrator=r.narrator,
+                         script_mode=r.script_mode, stage_directions=r.stage_directions, script_options=r.script_options)
         except KeyError as ex:
             raise HTTPException(400, f"no chapter {ex}") from ex
         except ValueError as ex:
             raise HTTPException(400, str(ex)) from ex
+        return book_view(bid)
+
+    def division_source(bid, n):
+        # Caller holds the shelf lock. Do not migrate a project, clear work or alter any takes.
+        book = shelf_book_or_404(bid)
+        try:
+            c = shelf.chapter(book, n)
+        except KeyError:
+            raise HTTPException(404, "No such chapter.") from None
+        if (book.get("locked") or book.get("approved") or c.get("locked") or c.get("approved") or os.path.exists(shelf.path(bid, "state", f"{n}.json"))
+                or shelf.chapters.find(bid, n) is not None):
+            raise HTTPException(409, "Only a chapter without saved work can be divided.")
+        text = shelf.raw(bid, n)
+        return text.split("\n"), hashlib.sha256(text.encode()).hexdigest()
+
+    @app.get("/api/books/{bid}/divide")
+    def division_options(bid: str, n: int):
+        with shelf.lock:
+            rows, version = division_source(bid, n)
+        return {"version": version, "paragraphs": [{"n": i, "opening": text.strip()[:books.OPENING]}
+                for i, text in enumerate(rows, 1) if text.strip()][1:]}
+
+    @app.post("/api/books/{bid}/divide")
+    def divide_chapter(bid: str, n: int, paragraph: int, title: str = "", version: str | None = None):
+        if book_jobs.uses(bid, include_queue=True):
+            raise HTTPException(409, "Pause book production first.")
+        with shelf.lock:
+            rows, current = division_source(bid, n)
+            if version is not None and version != current:
+                raise HTTPException(409, "The chapter changed. Review the split again.")
+            if paragraph < 2 or paragraph > len(rows) or not rows[paragraph - 1].strip():
+                raise HTTPException(400, "Choose the first paragraph of the new chapter.")
+            try:
+                shelf.divide(bid, n, paragraph, title)
+            except (KeyError, StopIteration, ValueError) as ex:
+                raise HTTPException(400, str(ex) or "No such chapter") from ex
         return book_view(bid)
 
     @app.post("/api/books/{bid}/merge")
@@ -414,6 +484,8 @@ def mount(app, workflow: BookWorkflow, library, url_of):
         c = {**c, "minutes": round(books.audio_minutes(c["chars"], zh), 1)}
         clip_text = {r["id"]: r.get("text", "") for refs in engine.bank.values() for r in refs}  # as the bank has them now
         for x in lines:
+            if not x["res"] and not x.get("lang") and (hint := books.book_hint(x["text"], b.get("lang"))):
+                x["lang"] = hint
             if isinstance(x.get("takes"), list):
                 x["takes"] = [history_entry(take) for take in x["takes"]]
             if x["res"]:
@@ -586,7 +658,7 @@ def mount(app, workflow: BookWorkflow, library, url_of):
         require_book(shelf, bid)
         mix = r.mix if r else "current"
         try:
-            out = workflow.export_chapter(bid, n, mix=mix)
+            out = workflow.export_chapter(bid, n, mix=mix, profile=r.profile if r else "standard")
         except BridgeError as ex:
             report = getattr(ex, "report", None)
             if report is not None:
@@ -603,6 +675,6 @@ def mount(app, workflow: BookWorkflow, library, url_of):
                 key = f"narration-{bid}-{n}-{key}"
             path = library.keep(path, key, title, "chapter")
         return {"url": url_of(path), "name": os.path.basename(path), "project": out["project"], "mix": mix,
-                "mix_revision": out.get("mix_revision")}
+                "mix_revision": out.get("mix_revision"), "audio": out.get("audio")}
 
     return repairs, export_book_chapter

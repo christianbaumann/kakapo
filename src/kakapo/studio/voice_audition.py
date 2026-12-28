@@ -75,10 +75,14 @@ def _provenance(engine, voice, refs, plugin):
     # Starter voices need not have been designed by the same model as mood clips.
     # A use statement and a model licence are distinct facts.
     unresolved = set()
+    breeze = config.BREEZE in creators  # old cards store a catalogue name, newer ones the worker ID
     for name in creators:
         if name == config.BREEZE:
             continue  # The sheet explains Breeze's specific restriction separately.
         maker = engine.speech.registry.get(name) if name else None
+        if maker and maker.source == "bundled" and maker.manifest.catalogue.get("id") == config.BREEZE:
+            breeze = True
+            continue
         if not maker or not allowed(maker.manifest, "commercial-safe"):
             unresolved.add(maker.name if maker else name or "unknown")
     if not allowed(plugin.manifest, "commercial-safe"):
@@ -86,7 +90,7 @@ def _provenance(engine, voice, refs, plugin):
     return dict(
         basis=banks.rights(engine.root, engine.bank_name, [voice], cards)[voice]["basis"],
         design=dict(description=design.get("description"), model=design.get("model")) if design else None,
-        breeze=config.BREEZE in creators,
+        breeze=breeze,
         check_models=sorted(unresolved),
     )
 

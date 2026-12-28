@@ -33,11 +33,13 @@ entry = "worker.py"
 memory_gb = 0                  # the library alone; each model gives its own
 
 [[variant]]
+compute_api = "metal"
 name = "metal"                 # Apple silicon: the CPU and the GPU through Metal
 backend = "cpu"
 platforms = ["darwin-arm64"]
 
 [[variant]]
+compute_api = "vulkan"
 name = "vulkan"                # an NVIDIA GPU through Vulkan, which its driver provides, and the CPU. The CUDA build
 backend = "cuda"               # (transcribe-cpp-native-cu12) is on its GitHub release only, not on PyPI, so it is not locked here
 platforms = ["linux-x86_64", "windows-x86_64"]

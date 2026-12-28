@@ -53,6 +53,8 @@ const {
   applyRecommendations,
   inspect,
 } = props.options
+const skipped = computed(() => profile.value?.ignored?.[scope.value])
+const skippedPreset = computed(() => profile.value?.ignored?.presets?.[preset.value])
 const locked = computed(() => props.busy || saving.value)
 const fields = computed(() => Object.entries(profile.value?.schema.properties ?? {}))
 const presetName = ref('')
@@ -174,6 +176,15 @@ defineExpose({ modelKey, reveal })
                 ? t.modelTimelineHint
                 : t.modelSettingsHint
           }}
+        </p>
+        <p v-if="skipped?.length" class="warn" role="status">
+          {{ t.modelIgnored }} {{ skipped.join(', ') }}
+          <button type="button" class="linkbtn" :disabled="locked || dirty" @click="save()">
+            {{ t.modelClearIgnored }}
+          </button>
+        </p>
+        <p v-if="skippedPreset?.length" class="warn" role="status">
+          {{ preset }} · {{ t.modelIgnored }} {{ skippedPreset.join(', ') }}
         </p>
         <form @submit.prevent="save()">
           <fieldset :disabled="locked || removing" :key="selected + scope">

@@ -46,7 +46,7 @@ function abChanged(force) {  // the chapter's lines changed: the layout is read 
 function abAsk() {  // what the layout of the lines on screen is asked with: {ch (a book's chapter), sent (Your own chapter's lines), sig}
   const ch = abBook(), L = lines();
   const sent = ch ? null : L.map(l => ({text: l.text, voice: l.voice, label: l.label, volume: l.volume || 0, gain: l.gain || 0, speed: l.speed || 1, res: l.res && l.res.path ? {path: l.res.path} : null}));
-  return {ch, sent, sig: ch ? abUrl(ch) + JSON.stringify(L.map(l => [l.text, l.voice, l.res && l.res.path])) : MODE + JSON.stringify(sent)};
+  return {ch, sent, sig: ch ? abUrl(ch) + JSON.stringify(L.map(l => [l.text, l.voice, l.res && l.res.path, l.production_gap_s])) : MODE + JSON.stringify(sent)};
 }
 async function abFetch(a) {
   if (!a.ch) return a.sent.length ? pjApi("POST", "/api/own/timeline", {lines: a.sent}) : {lines: [], duration_s: 0};
@@ -170,6 +170,7 @@ function abLineAt(t) {  // the line at time t and the seconds into its audio; in
   const L = abLines(), n = Math.min(L.length, lines().length); let i = 0;
   L.forEach((x, k) => { if (k < n && x.start_s <= t) i = k; });
   const x = L[i], at = t - x.start_s;
+  if (at < 0 && !x.estimated) return {i, at};  // seek into the opening, before the first voice
   if (x.estimated || at <= 0.05) return {i, at: 0};  // a line not made yet starts at its start
   if (at >= x.dur_s - 0.05) return i + 1 < n ? {i: i + 1, at: 0} : {i, at: 0};
   return {i, at};

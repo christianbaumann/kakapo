@@ -52,7 +52,7 @@ VOICE_PAN = "voice_pan"  # in a chapter project's extra: each line's stereo posi
 MADE, HEARD, CHAPTER, MIRROR, KEPT = "made", "heard", "chapter", "mirror", "kept"
 FOLLOW = "follow"  # in a project's extra before clips were anchored: notes no longer kept
 STATE_KEYS = ("lines", "results", "failures", "checks", "project")  # what is not kept as extra["chapter"]
-VIEW_KEYS = ("res", "failed", "check")  # what Shelf.view adds to a line: never stored with it
+VIEW_KEYS = ("res", "failed", "check", "production_gap_s")  # what Shelf.view adds to a line: never stored with it
 EMPTY = {"lines": [], "results": {}, "failures": {}, "checks": {}, "split": None}
 ART_RE = re.compile(r"(?:^|/)studio/artifacts/[0-9a-f]{2}/([0-9a-f]{64})\.[a-z0-9]{1,8}$")
 DEFAULT_SR = 44100
@@ -62,6 +62,16 @@ MIN_EST_S = 0.5  # the shortest a line without audio is expected to last
 DIRECTION = ("mood", "mood2", "mood_mix", "mood_strength", "delivery_id", "delivery_text", "delivery_strength", "words", "sound",
              "sheet", "dhow", "manner", "speed", "pitch", "volume", "gain", "gain_db", "hold", "mix", "dstr", "mstr")
 NEUTRAL = {"mood": "auto", "sound": "none", "speed": 1, "gain": 0, "gain_db": 0, "hold": 1, "mood_mix": 0}  # left out: they ask nothing
+
+
+def line_with_pause(project, clip, line):
+    """Overlay only pauses retained in this project, including in a refresh preview."""
+    current = dict(line)
+    current.pop("production_gap_s", None)
+    gaps = project.extra.get("production_gaps")
+    if isinstance(gaps, dict) and clip.id in gaps:
+        current["production_gap_s"] = gaps[clip.id]
+    return current
 
 
 def direction(line) -> dict:
@@ -74,12 +84,10 @@ def direction(line) -> dict:
     return out
 
 
-def lang_of(text: str, given: str | None) -> str:
-    if given:
-        return given
-    letters = re.sub(r"[\W\d_]", "", text or "")
-    han = sum(1 for ch in letters if "一" <= ch <= "鿿" or "㐀" <= ch <= "䶿")
-    return "zh" if letters and han >= 0.5 * len(letters) else "en" if letters else ""
+def lang_of(text: str, given: str | None, book=None) -> str:
+    from kakapo.language import book_hint, resolve
+
+    return given or resolve(text, book_hint(text, book), default="")
 
 
 def record_of(line, res) -> tuple[str | None, dict]:
@@ -251,7 +259,7 @@ class Chapters:
         kept = p.extra.get(KEPT) or {}
         loose = []
         for c in narration_clips(p):
-            line = dict(c.payload.get("line") or {})
+            line = line_with_pause(p, c, c.payload.get("line") or {})
             st["lines"].append(line)
             k = line.get("key")
             if not k:
@@ -397,7 +405,7 @@ class Chapters:
                 c.extra.pop("error", None)
         text = line.get("text") or (line.get("req") or {}).get("text") or ""
         c.kind, c.name = "speech", f"{i}. {text[:40]}"
-        c.payload = {"line": {x: v for x, v in line.items() if x not in VIEW_KEYS}, "text": text, "lang": lang_of(text, line.get("lang")),
+        c.payload = {"line": {x: v for x, v in line.items() if x not in VIEW_KEYS}, "text": text, "lang": lang_of(text, (line.get("req") or {}).get("lang") or line.get("lang"), lang),
                      "speaker": line.get("label") or line.get("voice") or "", "voice": {"name": line.get("voice") or "", "refs": []},
                      "direction": direction(line), "source": {"book": book_id, "chapter": int(chapter), "line": i, LINE_ID: line[LINE_ID], "key": k}}
         c.checks = dict(heard.get(heard_key(c.take, k)) or {}) if c.status == "ok" else {}

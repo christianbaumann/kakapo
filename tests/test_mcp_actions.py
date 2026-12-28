@@ -175,3 +175,11 @@ def test_cli_scoped_stdio(monkeypatch):
     assert not result["result"]["isError"] and blocked["error"]["code"] == INVALID_PARAMS
     assert studio.calls[-1][2]["context"] == context
     assert "private" not in out.getvalue()
+
+
+def test_ipv6_loopback_only():
+    from kakapo.mcp_actions import local
+
+    assert local("https://[::1]:8770/")
+    for url in ("https://[::2]:8770", "https://[::1]@example.com", "http://[::1]/path"):
+        assert not local(url)

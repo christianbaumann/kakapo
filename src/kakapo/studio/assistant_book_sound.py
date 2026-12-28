@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from kakapo.action_schema import ToolError
 from kakapo.cinematic import foley
 from kakapo.cinematic.dsp import fade, frames
 from kakapo.cinematic.plan import Plan
+from kakapo.project.model import MAX_S
 
 from . import chapter_strip
 
@@ -95,9 +97,13 @@ def ambience(bound):
         layer = _revise(req, prior["plan"])
         return effect.propose(bound, ch, indices, lay, layer, previous=prior.get("change"))
 
-    seconds = round(available, 6)
-    if not .2 <= seconds <= 600:
-        req.ask("Choose a passage between 0.2 seconds and 10 minutes long.", "请选择 0.2 秒到 10 分钟的片段。")
+    limit = min(round(available, 6), MAX_S)
+    seconds = limit if req.sound_duration is None else req.sound_duration
+    if not .2 <= seconds <= limit:
+        req.ask(f"Choose a sound between 0.2 and {limit:g} seconds within this selection.",
+                f"请在所选范围内选择 0.2 到 {limit:g} 秒的声音。", tool_error=ToolError.DURATION)
+    if req.sound_fade is not None and req.sound_fade > seconds:
+        req.ask("Keep the fade within the sound.", "请将淡出时长限制在声音长度内。")
     if req.kind == "sound":
         layer = effect.described(req, ch.lines, seconds)
     else:
@@ -105,7 +111,9 @@ def ambience(bound):
         name = req.bed
         if name not in _BEDS:
             req.ask("Choose a built-in texture or generate the described sound.", "请选择内置环境声，或生成所描述的声音。")
-        layer = effect.Layer(name, req.say(*_BEDS[name]), seconds)
+        if not req.allow_loop and seconds > effect.MAX_DURATION:
+            req.ask("Choose a generator for a longer continuous sound.", "请选择生成模型来制作较长的连续声音。")
+        layer = effect.Layer(name, req.say(*_BEDS[name]), seconds, allow_loop=req.allow_loop, gain=req.sound_gain, fade=req.sound_fade)
         wave = _synthesize(bound, ch, indices, name, layer.render_seconds)
         return effect.propose(bound, ch, indices, lay, layer, wave=wave)
     return effect.propose(bound, ch, indices, lay, layer)

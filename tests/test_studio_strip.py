@@ -147,7 +147,7 @@ class StripPage(unittest.TestCase):
         at = function(self.js, "abPlayAt")
         self.assertIn("if (i === lines().length - 1) play(i, at); else { AB.cue = {i, at}; playAll(); }", at)
         self.assertIn("if (at != null) p.currentTime = at;", function(self.src, "playUrl"))
-        self.assertIn("const cue = abCueOf(from);", self.src)
+        self.assertIn("const cursor = abCueOf(from);", self.src)
         self.assertIn("await playUrl(r.url, i, i === from ? cue : undefined, {when: due, db, pan});", self.src, "only the first line starts part-way")
         self.assertIn("for (let k = 0; PLAYALL_LOOP && k < 100; k++)", at, "a running Play All ends before it starts again")
         play_all = self.src[self.src.index("async function playAll()"):self.src.index("async function exportMp3()")]
@@ -182,7 +182,7 @@ class StripPage(unittest.TestCase):
 
     def test_a_chapter_explicitly_selects_its_mix_on_one_export_route(self):
         ex = function(self.src, "bookExport")
-        self.assertIn('const r = await pjApi("POST", `/api/books/${ch.book.id}/chapters/${ch.chapter.n}/export`, {mix});', ex)
+        self.assertIn('const r = await pjApi("POST", `/api/books/${ch.book.id}/chapters/${ch.chapter.n}/export`, {mix, profile: $("chapter-quality").value});', ex)
         self.assertRegex(ex, r'if \(mix === "current"\) \{\s*ch\.export_url = r\.url;\s*ch\.progress = [^;]*export_revision: r\.mix_revision')
         self.assertIn("await chapterMixChoice(ch)", ex)
         self.assertNotIn("AB.monitor", function(self.src, "chapterMixChoice"), "playback never sets the export mode")
@@ -337,6 +337,40 @@ assert.equal(ctx.state, "running");
 src.dispatchEvent(new Event("ended"));
 timer();
 assert.equal(ctx.state, "suspended");
+"""
+        result = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_play_and_seek_into_the_lead_in_keep_the_same_clock_even_after_pause(self):
+        src = page()
+        js = src[src.index("class LinePlayer extends EventTarget"):src.index("const PLAYER = new LinePlayer();")]
+        js += "\n".join(function(src, name) for name in ("abLineAt", "abLines", "linePause", "playUrl"))
+        js += """
+const assert = require("node:assert/strict");
+const ctx = {currentTime: 2, createGain: () => ({gain:{}}),
+             createBufferSource: () => ({connect(){}, start(){}, stop(){}})};
+const pjCtx = () => ctx, pjOutput = () => {}, lineBuffer = async () => ({duration: 2}), markPlaying = () => {};
+const PLAYER = new LinePlayer(), LV = {}, INFO = {gap_same: .5, gap_change: .8};
+let PLAY_I = null;
+const AB = {lay: {lines: [{start_s: 1.5, gap_s: 1.5, dur_s: 2, path: "a"},
+                          {start_s: 6, gap_s: 2.5, dur_s: 2, path: "b"}]}};
+const lines = () => [{voice: "A", res:{path:"a"}}, {voice: "A", res:{path:"b"}}];
+assert.equal(linePause(AB.lay, 0), 1.5);
+assert.equal(linePause(AB.lay, 1), 2.5);
+assert.equal(linePause(null, 0), 0);
+assert.equal(linePause(null, 1), .5);
+const cue = abLineAt(.5);
+assert.deepEqual(cue, {i:0, at:-1});
+(async () => {
+  await playUrl("a", 0, cue.at);
+  assert.ok(Math.abs(PLAYER.t0 - 3.02) < 1e-6);
+  ctx.currentTime = 2.42;
+  PLAYER.pause();
+  ctx.currentTime = 4;
+  await PLAYER.play();
+  assert.ok(Math.abs(PLAYER.t0 - 4.62) < 1e-6);
+  PLAYER.pause();
+})().catch(e => { console.error(e); process.exit(1); });
 """
         result = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -9,16 +9,16 @@ import time
 import uuid
 
 from kakapo import config, memory, portable
-from kakapo import models as catalog
 from kakapo.storage import write_json
 
 
-def design_plugin():
-    """The plugin whose worker designs voices (services/steps.py, the "design" step) here, whatever its state, or None."""
+def design_plugin(*, ready_only=False):
+    """The actual design worker, or the first compatible install candidate when allowed."""
     from kakapo.services import steps
 
     try:
-        return steps.candidate("design")
+        active = steps.plugin("design")
+        return active if active or ready_only else steps.candidate("design")
     except Exception:  # the plugins cannot be read: the catalogue says the rest
         return None
 
@@ -33,12 +33,8 @@ def design_languages():
 
 
 def breeze_ready():
-    """Voices can be designed here: the design step's plugin (Breeze TTS 2) has its environment and weights, as its
-    row in the Models sheet says (models.py reads them from its manifest). Its worker runs in that environment (the
-    mlx-audio runtime's, made from its lock) from those weights."""
-    p = design_plugin()
-    m = catalog.BY_ID.get(p.manifest.catalogue.get("id") if p is not None else config.BREEZE)
-    return bool(m) and catalog.env_state(m)[1] and catalog.weights_ready(m)
+    """Availability must match the registered worker the design subprocess would run."""
+    return design_plugin(ready_only=True) is not None
 
 
 def why_failed(st, code):
@@ -66,7 +62,9 @@ class VoiceJobs:
     @staticmethod
     def design_gb():
         # The designer, listener and scorers are resident together for the duration of a design.
-        return memory.need_of(config.BREEZE, 11.0) + memory.need_of("asr", 7.0) + memory.need_of("emotion", 5.0)
+        p = design_plugin()
+        peak = p.variant.memory_gb if p and p.variant else 0
+        return (peak or 11.0) + memory.need_of("asr", 7.0) + memory.need_of("emotion", 5.0)
 
     def close(self):
         self.stop_bank_build()

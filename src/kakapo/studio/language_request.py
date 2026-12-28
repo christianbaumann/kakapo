@@ -37,12 +37,13 @@ def lang_code(value) -> str | None:
     v = str(value or "").strip().lower()
     if not v:
         return None
-    if v in LANGS:
-        return v
+    from kakapo.language import tag
+
     for code, (_, _, names) in LANGS.items():
-        if v in names or v.split("-")[0] == code:
+        if v in names:
             return code
-    return None
+    # Names are UI vocabulary. Operation manifests may declare additional codes.
+    return tag(v)
 
 
 def find_lang(text: str) -> str | None:

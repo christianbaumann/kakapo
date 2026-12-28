@@ -128,7 +128,7 @@ class ShelfTest(WorkspaceCase):
     def test_adding_a_book_again_fills_in_a_cover_found_since(self):
         shelf, path = books.Shelf(self.ws), epub(self.ws)
         real = books.ebook.read_book
-        with mock.patch.object(books.ebook, "read_book", lambda *a: {**real(*a), "cover": None}):  # an older reader found none
+        with mock.patch.object(books.ebook, "read_book", lambda *a, **kw: {**real(*a, **kw), "cover": None}):  # an older reader found none
             b = shelf.add(path, "b.epub")
         self.assertIsNone(b["cover"])
         shelf.save_lines(b["id"], 1, [{"text": "天亮了。", "voice": "NARRATOR", "label": "NARRATOR"}])
@@ -296,12 +296,30 @@ class RunnerTest(WorkspaceCase):
         self.runner.direct = pause_after_first
         self.runner.start(self.bid, [1], ["split", "direct"])
         self.assertEqual(self.wait()["state"], "paused")
-        self.assertEqual(self.shelf.state(self.bid, 1).get("directed"), 0)  # stopped during the passage: it is done again
+        self.assertEqual(self.shelf.state(self.bid, 1).get("directed"), 2)  # what was decided before the pause is kept
         self.runner.direct = real
         self.runner.start(self.bid, [1], ["direct"])
         self.wait()
-        self.assertEqual([x[0] for x in self.asked], [[1, 2], [1, 2], [3]])
+        self.assertEqual([x[0] for x in self.asked], [[1, 2], [3]])
         self.assertEqual(self.shelf.state(self.bid, 1)["directed"], 3)
+
+    def test_pausing_mid_passage_resumes_at_the_first_missing_line(self):
+        self.directing_runner()
+        direct = self.runner.direct
+
+        def partial(talk, nums, should_stop):
+            first = direct(talk, nums[:1], should_stop)
+            self.runner.pause()
+            return first
+
+        self.runner.direct = partial
+        self.runner.start(self.bid, [1], ["split", "direct"])
+        self.assertEqual(self.wait()["state"], "paused")
+        self.assertEqual(self.shelf.state(self.bid, 1)["directed"], 1)
+        self.runner.direct = direct
+        self.runner.start(self.bid, [1], ["direct"])
+        self.assertEqual(self.wait()["state"], "done")
+        self.assertEqual([nums for nums, _ in self.asked], [[1], [2, 3]])
 
     def test_a_direction_is_written_as_the_page_writes_it(self):
         line = {"text": "走吧。", "voice": "N", "key": "k", "req": {"text": "走吧。", "words": None, "mood": "happy"}, "manner": "x"}
@@ -582,6 +600,34 @@ class BookApiCase(WorkspaceCase):
 
 
 class BookGenerationTest(BookApiCase):
+    def test_review_import_then_divide_only_before_work_starts(self):
+        files = {"file": ("review.md", b"# First\n\nOne.\n\nTwo.\n\n# Second\n\nThree.", "text/markdown")}
+        path = "/api/books"
+        preview = self.client.post(path, params={"preview": True, "notes": "keep"}, files=files).json()
+        self.assertEqual([c["n"] for c in preview["chapters"]], [1, 2])
+        self.assertIsNone(preview["existing"])
+        self.assertEqual(self.client.get(path).json()["books"], [])
+        self.assertEqual(self.client.post(path, params={"expected": "obsolete"}, files=files).status_code, 409)
+        result = self.client.post(path, params={"notes": "keep", "include": [1], "expected": preview["expected"]}, files=files).json()
+        self.assertEqual([c["include"] for c in result["chapters"]], [True, False])
+        self.assertEqual(result["import"]["notes"], "keep")
+        bid = result["id"]
+        self.assertEqual(self.client.post(path, params={"preview": True}, files=files).json()["existing"], bid)
+        url = f"{path}/{bid}/divide?n=1"
+        options = self.client.get(url).json()
+        paragraph = options["paragraphs"][0]["n"]
+        self.assertEqual(self.client.post(url, params={"n": 1, "paragraph": paragraph, "version": "old"}).status_code, 409)
+        params = {"n": 1, "paragraph": paragraph, "title": "New part", "version": options["version"]}
+        result = self.client.post(url, params=params).json()
+        self.assertEqual([c["title"] for c in result["chapters"]], ["First", "New part", "Second"])
+        self.assertEqual(self.client.post(url, params=params).status_code, 409)
+        # A projectless chapter with a saved legacy state must never be reset.
+        saved = {"lines": [{"text": "My edit"}]}
+        self.write_json(f"studio/books/{bid}/state/1.json", saved)
+        self.assertEqual(self.client.get(url).status_code, 409)
+        self.assertEqual(self.client.post(url, params=params).status_code, 409)
+
+
     def test_open_a_book_save_lines_generate_in_the_background_and_export(self):
         b = self.upload(epub(self.ws)).json()
         self.assertEqual(([c["title"] for c in b["chapters"]], b["totals"]["chapters"]), (["第一章 出发", "第二章 山路"], 2))

@@ -58,6 +58,8 @@ class Context:
     tmp: Path                                      # a folder of this step's own, for output paths
     artifacts: object                              # the ArtifactStore
     store: object                                  # the ProjectStore
+    operation: object = None                       # selected provider's operation
+    reference_seconds: tuple | None = None         # reference range of a known downstream speech model
 
 
 def path_of(uri: str) -> str:
@@ -480,7 +482,7 @@ class Separate(Binding):
         out = {s: str(ctx.tmp / f"{s}.wav") for s in stems}
         item = {"audio": src, "stems": stems, "out": dict(out)}
         return [Prepared(item=item, inputs={src: c.take}, outputs=out,
-                         target={"source": cid, "stems": stems, "original": self._original(step), "input": _input_facts(src)})]
+                         target={"source": cid, "stems": stems, "roles": ctx.operation.stem_roles if ctx.operation else {}, "original": self._original(step), "input": _input_facts(src)})]
 
     def outputs(self, result):
         stems = result.get("stems")
@@ -579,7 +581,7 @@ class Separate(Binding):
                     touched.append(existing.id)
                     continue
                 kind = STEM_TRACK_KIND.get(stem, "effects") if legacy else ("dialogue" if stem == "speech" else "music")
-                track = store.stem_track(p, src, stem, kind)
+                track = store.stem_track(p, src, stem, prepared.target.get("roles", {}).get(stem, kind))
                 c = Clip(id=p.next_clip_id(), track=track.id, kind="audio", name=track.name,
                          payload={"source": source, "stem": stem}, takes=[key], chosen=0, status="ok",
                          gain_db=src.gain_db, pan=src.pan)
@@ -684,7 +686,6 @@ class ConvertVoice(NewTake):
 
 
 # ---------------- edit_speech/1: the words of a take, or how they are said, changed in the same voice
-EDIT_MAX_S = 40.0  # the longest recording an editing model is given at once (dots.tts.edit's playground: 40 s)
 
 
 def take_script(c) -> str:
@@ -788,16 +789,23 @@ class EditSpeech(NewTake):
     def validate(self, step, project, artifacts):
         super().validate(step, project, artifacts)
         c = project.clip(self.source(step))
-        path = artifacts.path(c.take)
-        try:
-            import soundfile as sf
-
-            dur = sf.info(str(path)).duration
-        except Exception:  # noqa: BLE001 - a recording that cannot be read is the worker's to report
-            dur = 0.0
-        if dur > EDIT_MAX_S:
-            raise StepError(f"The recording is {dur:.0f} s; the editing model changes at most {EDIT_MAX_S:.0f} s at once: split the clip first.")
         self.edits(step, c)
+
+    def source_needs(self, step, project, artifacts, providers):
+        cid = self.source(step)
+        if not isinstance(cid, str) or cid not in project.clips:
+            return []
+        take = project.clip(cid).take
+        if not take or not artifacts.exists(take):
+            return []
+        facts = _input_facts(artifacts.path(take))
+        if not facts:
+            return []
+        dur = facts[0] / facts[1]
+        limits = [p.manifest.op(self.op).max_s for p in providers]
+        if limits and all(limits) and dur > max(limits):
+            raise StepError(f"The recording is {dur:.0f} s; the editing model changes at most {max(limits):g} s at once: split the clip first.")
+        return [select.length_need(dur)]
 
     def item(self, step, project, ctx, src):
         old, ops, _ = self.edits(step, project.clip(self.source(step)))
@@ -921,17 +929,18 @@ class Translate(DataBinding):
         return out
 
     @staticmethod
-    def _voice_span(seg, segs):
-        """Where to cut a segment's voice from: itself, or when it is shorter than SHORTEST_VOICE_S the nearest longer
-        segment of the same speaker (itself when there is none)."""
-        if seg["end"] - seg["start"] >= SHORTEST_VOICE_S:
-            return seg["start"], seg["end"]
-        mid = (seg["start"] + seg["end"]) / 2
-        longer = [s for s in segs if s.get("speaker") == seg.get("speaker") and s["end"] - s["start"] >= SHORTEST_VOICE_S]
-        if not longer:
-            return seg["start"], seg["end"]
-        best = min(longer, key=lambda s: abs((s["start"] + s["end"]) / 2 - mid))
-        return best["start"], best["end"]
+    def _voice_span(seg, segs, seconds=None):
+        """Keep the speaker, borrowing only when short and trimming to the receiving model’s maximum."""
+        low, high = seconds or (SHORTEST_VOICE_S, None)
+        chosen = seg
+        if seg["end"] - seg["start"] < low:
+            mid = (seg["start"] + seg["end"]) / 2
+            # Prefer the nearest usable span. If all are short, keep the most speech available.
+            usable = (s for s in segs if s.get("speaker") == seg.get("speaker"))
+            chosen = min(usable, key=lambda s: (max(0., low - (s["end"] - s["start"])),
+                                                abs((s["start"] + s["end"]) / 2 - mid)), default=seg)
+        start, end = chosen["start"], chosen["end"]
+        return start, min(end, start + high) if high else end
 
     def prepare(self, step, project, ctx):
         a = _args(step)
@@ -947,7 +956,7 @@ class Translate(DataBinding):
         else:
             voices = {}
             for s in segs:
-                lo, hi = self._voice_span(s, segs)
+                lo, hi = self._voice_span(s, segs, ctx.reference_seconds)
                 voices[str(s["id"])] = [cut(ctx.artifacts, ctx.tmp, c.take, lo, hi, name=f"voice of {c.name or c.id} {lo:.2f}-{hi:.2f}.wav")]
         return [Prepared(item=item, outputs={self.RESULT: self.result_path(ctx, "translation")},
                          target={"clip": c.id, "to": to, "segments": segs, "voices": voices})]
@@ -1054,15 +1063,20 @@ class Speak(AudioOut, Binding):
                 check_voice_ref(r["audio"], project, artifacts)
 
     def needs(self, step, project=None):
+        from kakapo.language import resolve
+
         a = step.get("args") or {}
+
         langs, clone = [], bool(a.get("voice") or a.get("refs"))
         for cid in self._targets(step) or [None]:
             spec = self._spec(step, project, cid)
-            langs.append(spec.get("lang") or "zh")
+            langs.append(resolve(spec.get("text"), spec.get("lang"), default="und"))
             clone = clone or bool(_voice_refs(spec, pending=True))
         return [f"lang:{x}" for x in dict.fromkeys(langs)] + (["voice:clone"] if clone else [])
 
     def prepare(self, step, project, ctx):
+        from kakapo.language import resolve
+
         out = []
         for n, cid in enumerate(self._targets(step)):
             a = self._spec(step, project, cid)
@@ -1073,7 +1087,7 @@ class Speak(AudioOut, Binding):
                 inputs[path] = key
                 refs.append({"audio": path, "text": r["text"] or said})
             wav = str(ctx.tmp / f"speech-{n}.wav")
-            item = {"text": a["text"], "lang": a.get("lang") or "zh", "seed": int(a.get("seed") or 0),
+            item = {"text": a["text"], "lang": resolve(a["text"], a.get("lang"), default="und"), "seed": int(a.get("seed") or 0),
                     "voice": {"refs": refs}, "direction": dict(a.get("direction") or {}), "out": wav}
             target = {"clip": cid, "track": a.get("track"), "start_s": a.get("start_s"), "fit_s": a.get("fit_s"),
                       "payload": {"text": item["text"], "lang": item["lang"],
@@ -1125,16 +1139,10 @@ class Speak(AudioOut, Binding):
 
 # ---------------- music/1 and sfx/1: a new clip from a description
 def written_in(text) -> str:
-    """The language a description is written in, as an operation's `languages` names it: by its script (kana: ja,
-    hangul: ko, other Han characters: zh); else en."""
-    s = str(text or "")
-    if re.search(r"[぀-ヿ]", s):
-        return "ja"
-    if re.search(r"[가-힯]", s):
-        return "ko"
-    if re.search(r"[一-鿿㐀-䶿]", s):
-        return "zh"
-    return "en"
+    """A script hint for descriptions and lyrics, shared with spoken text."""
+    from kakapo.language import resolve
+
+    return resolve(str(text or ""), default="und")
 
 
 class Describe(AudioOut, Binding):

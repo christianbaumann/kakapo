@@ -113,20 +113,17 @@ def _mentioned(term, text):
     return re.search(left + re.escape(term) + right, text, re.I) is not None
 
 
-def context(story, book, chapter, lines):
-    """Give each speaking role a turn. Include complete instructions or leave them out."""
-    # A reused summary must never carry the previous passage's instructions.
-    if isinstance(story, dict) and "direction_notes" in story:
-        story = {k: v for k, v in story.items() if k != "direction_notes"}
+def select(book, chapter, lines, limit=MAX_CHARS, count=MAX_NOTES):
+    """The notes that bear on these lines, whole and never shortened -> ([(note, as it is shown)], how many were left out).
+    What the user fixed for a word spoken here (its pronunciation) always goes in; the rest takes turns by speaker, the
+    latest first, while there is room."""
     roles = cast(lines)
-    labels_only = set(roles)
     spoken = defaultdict(list)
     for line in lines:
         speaker = line.get("label") or line.get("voice")
         if isinstance(speaker, str):
             spoken[speaker].append(line.get("text") or "")
-            if "voice" in line or "req" in line:
-                labels_only.discard(speaker)
+    assigned = {line.get("label") or line.get("voice") for line in lines if "voice" in line or "req" in line}
     groups = defaultdict(list)
     for row in recall(book, chapter, lines):
         speaker, kind, subject = row["speaker"], row["kind"], row.get("subject")
@@ -135,19 +132,29 @@ def context(story, book, chapter, lines):
             continue
         # A label-only preview can request book casting hints. An explicitly
         # unassigned line must not inherit an actor from a later chapter.
-        voice = book.get("characters", {}).get(speaker, "") if speaker in labels_only else " / ".join(roles[speaker])
+        voice = " / ".join(roles[speaker]) if speaker in assigned else book.get("characters", {}).get(speaker, "")
         actor = f"{speaker} ({voice})" if voice else speaker
         topic = f"{kind} [{subject}]" if subject else kind
-        groups[speaker].append((not term, f"{actor} · {topic} · {row['note']}"))
-    if not groups:
-        return story
+        groups[speaker].append((bool(term), row, f"{actor} · {topic} · {row['note']}"))
     # Exact pronunciation matches first, then recent direction in chapter order.
-    queues = (sorted(groups[s], key=lambda item: item[0]) for s in roles if s in groups)
-    text = []
-    for batch in zip_longest(*queues):
-        for item in batch:
-            if item and len(text) < MAX_NOTES and len("\n".join([*text, item[1]])) <= MAX_CHARS:
-                text.append(item[1])
-    if not text:
+    queues = [sorted(groups[s], key=lambda item: not item[0]) for s in roles if s in groups]
+    out, size, left = [], 0, 0
+    for must, row, shown in (item for batch in zip_longest(*queues) for item in batch if item):
+        if must or (len(out) < count and size + len(shown) + bool(out) <= limit):
+            out.append((row, shown))
+            size += len(shown) + bool(size)
+        else:
+            left += 1
+    return out, left
+
+
+def context(story, book, chapter, lines):
+    """The story with the notes select() gives. It says when some did not fit, so that nobody takes them for all."""
+    # A reused summary must never carry the previous passage's instructions.
+    if isinstance(story, dict) and "direction_notes" in story:
+        story = {k: v for k, v in story.items() if k != "direction_notes"}
+    kept, left = select(book, chapter, lines)
+    if not kept:
         return story
-    return {**(story or {"summary": ""}), "direction_notes": "\n".join(text)}
+    more = [f"({left} more notes did not fit here)"] if left else []
+    return {**(story or {"summary": ""}), "direction_notes": "\n".join([*(shown for _, shown in kept), *more])}

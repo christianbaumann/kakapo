@@ -79,6 +79,23 @@ def test_preferences_validate_and_survive_reopen(tmp_path, monkeypatch):
     assert mo.resolve(tmp_path, reg.get("test.music"), "music/1") == {}
 
 
+def test_stale_options_are_visible_by_scope_and_retained_until_reset(tmp_path):
+    entry = dict(model="test.model", op="speak/1", schema={"properties": {"speed": {"type": "number"}}})
+    for scope in ("defaults", "project", "preset"):
+        mo.save(tmp_path, entry, values={"speed": 1.5}, scope=scope, project="one", preset="fast")
+    changed = dict(entry, schema={"properties": {}})
+    profile, = mo.profiles(tmp_path, [changed], "one")
+    assert profile["ignored"] == {"defaults": ["speed"], "project": ["speed"], "presets": {"fast": ["speed"]}}
+    assert profile["defaults"] == profile["project"] == profile["presets"]["fast"] == {}
+    other, = mo.profiles(tmp_path, [changed], "two")
+    assert "project" not in other["ignored"]
+    original, = mo.profiles(tmp_path, [entry], "one")
+    assert original["project"] == {"speed": 1.5}
+    mo.save(tmp_path, changed, scope="project", project="one", values=None)
+    updated, = mo.profiles(tmp_path, [changed], "one")
+    assert "project" not in updated["ignored"] and "defaults" in updated["ignored"]
+
+
 def test_mlx_sampling_is_scoped_to_exact_local_folder(tmp_path, monkeypatch):
     import sys
     from types import SimpleNamespace

@@ -61,36 +61,130 @@ async function toggleBook(bid) {
 function bookFile() { $("book-file").value = ""; $("book-file").click(); }
 $("book-file").onchange = e => { const f = e.target.files[0]; if (f) uploadBook(f); };
 function uploadBook(file) {
-  BOOK = null; BSEL = null; $("bk-up").hidden = false; $("bk-listbox").hidden = true; $("bk-simp").hidden = true;
-  $("bk-title").value = file.name; $("bk-meta").textContent = `${(file.size / 1048576).toFixed(1)} MB`; $("bk-cover").innerHTML = "";
-  $("bk-uptxt").textContent = t("Uploading…"); $("bk-upbar").style.width = "0"; $("bk-open").disabled = $("bk-del").disabled = true; $("bk-note").textContent = "";
-  openSheet("booksheet");
-  const x = new XMLHttpRequest(), fd = new FormData(); fd.append("file", file);
-  x.upload.onprogress = e => { if (e.lengthComputable) { $("bk-upbar").style.width = (100 * e.loaded / e.total) + "%"; if (e.loaded === e.total) $("bk-uptxt").innerHTML = working(t("Reading the book: its chapters, cover and text…")); } };
-  x.onload = () => {
-    let r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
-    if (x.status !== 200) { $("bk-uptxt").textContent = t("This book could not be opened: {err}", {err: ts(r.detail || x.statusText)}); $("bk-upbar").style.width = "0"; return; }
-    $("bk-up").hidden = true; BOOK = r; BSEL = (r.chapters.find(c => c.include) || r.chapters[0] || {}).n; renderBookSheet(); loadBooks();
+  const sheet = $("bookimport"), notes = $("bk-keep-notes"), go = $("bk-import-go"), list = $("bk-import-list");
+  if (sheet.open) return;
+  let current, preview, selected;
+  const status = $("bk-import-status"), cancel = $("bk-import-cancel");
+  $("bk-import-name").textContent = file.name;
+  $("bk-import-policy").hidden = notes.checked = false;
+  cancel.onclick = () => sheet.close();
+  sheet.oncancel = e => { if (cancel.disabled) e.preventDefault(); };
+  sheet.onclose = () => {
+    current?.abort();
+    current = preview = selected = null;
+    setHtml(list, "");
+    sheet.oncancel = sheet.onclose = go.onclick = notes.onchange = list.onchange = cancel.onclick = null;
   };
-  x.onerror = () => { $("bk-uptxt").textContent = t("The upload failed: is the studio still running?"); };
-  x.open("POST", "/api/books"); x.send(fd);
+  function selection() {
+    selected = [...list.querySelectorAll("input:checked")].map(el => Number(el.value));
+    go.disabled = !selected.length;
+    go.textContent = t("Import book") + " · " + selected.length;
+  }
+  function show(result) {
+    const previous = preview;
+    preview = result;
+    const existing = !!preview.existing;
+    $("bk-import-policy").hidden = $("bk-import-help").hidden = list.hidden = existing;
+    if (existing) {
+      status.textContent = t("Already imported. Open your saved book with its existing chapters, settings and recordings.");
+      go.textContent = t("Open saved book");
+      go.disabled = false;
+      return;
+    }
+    const divisions = {contents: t("Table of contents"), documents: t("Document boundaries"), headings: t("Chapter headings"), parts: t("Divided by length")};
+    status.textContent = [preview.title, divisions[preview.division], tn(preview.chapters.length, "1 chapter", "{n} chapters"),
+      preview.notes_removed ? t("Footnotes omitted · {n}", {n: preview.notes_removed}) : ""].filter(Boolean).join(" · ");
+    const keep = previous && previous.chapters.length === preview.chapters.length &&
+      previous.chapters.every((c, i) => c.title === preview.chapters[i].title && c.n === preview.chapters[i].n);
+    const chosen = new Set(selected);
+    setHtml(list, preview.chapters.map(c => `<label class="gr">
+      <input type="checkbox" value="${c.n}" ${(keep ? chosen.has(c.n) : c.include) ? "checked" : ""}>
+      <span class="glabel">${c.n}. ${esc(c.title)}<span class="hint">${esc(c.opening)}</span></span>
+      <span class="small">${esc(t("{n} characters", {n:c.chars.toLocaleString()}))}</span></label>`).join(""));
+    selection();
+  }
+  function send(save) {
+    if (current || (save && (!preview || !selected?.length))) return;
+    const params = new URLSearchParams({notes:notes.checked ? "keep" : "drop"});
+    if (save) {
+      params.set("expected", preview.expected);
+      for (const n of selected) params.append("include", n);
+    } else params.set("preview", "true");
+    const x = current = new XMLHttpRequest(), fd = new FormData();
+    fd.append("file", file);
+    notes.disabled = go.disabled = true;
+    cancel.disabled = save;
+    status.textContent = "";
+    list.hidden = $("bk-import-help").hidden = true;
+    $("bk-up").hidden = false;
+    $("bk-uptxt").textContent = t("Uploading…");
+    $("bk-upbar").style.width = "0";
+    x.upload.onprogress = e => {
+      if (x !== current || !e.lengthComputable) return;
+      $("bk-upbar").style.width = (100 * e.loaded / e.total) + "%";
+      if (e.loaded === e.total) $("bk-uptxt").innerHTML = working(t("Reading the book: its chapters, cover and text…"));
+    };
+    x.onerror = x.onload = () => {
+      if (x !== current || !sheet.open) return;
+      current = null;
+      notes.disabled = cancel.disabled = false;
+      $("bk-up").hidden = true;
+      let r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status !== 200 || !Array.isArray(r.chapters)) {
+        if (save) show(preview);
+        status.textContent = x.status ? t("This book could not be opened: {err}", {err: ts(r.detail || x.statusText)}) :
+          t("The upload failed: is the studio still running?");
+        return;
+      }
+      if (!save) return show(r);
+      sheet.close();
+      BOOK = r;
+      BSEL = (r.chapters.find(c => c.include) || r.chapters[0] || {}).n;
+      $("bk-search").value = "";
+      renderBookSheet(); openSheet("booksheet"); loadBooks();
+    };
+    x.open("POST", "/api/books?" + params);
+    x.send(fd);
+  }
+  notes.onchange = () => send(false);
+  list.onchange = selection;
+  go.onclick = () => {
+    if (preview?.existing) { sheet.close(); openBookSheet(preview.existing); }
+    else send(true);
+  };
+  openSheet("bookimport");
+  send(false);
 }
 async function openBookSheet(bid) {
   try { BOOK = await api("/api/books/" + bid); } catch (e) { return toast(e.message, 4000); }
   BSEL = BOOKCH && BOOKCH.book.id === bid ? BOOKCH.chapter.n : (BOOK.chapters.find(c => c.include) || {}).n;
-  $("bk-up").hidden = true; renderBookSheet(); openSheet("booksheet");
+  renderBookSheet(); openSheet("booksheet");
 }
 function renderBookSheet() {
   const b = BOOK, tt = b.totals;
+  enableDivision();
   $("bk-cover").innerHTML = coverHtml(b, "huge"); $("bk-title").value = b.title;
   $("bk-meta").textContent = [b.author, b.format, tn(b.chapters.length, "1 chapter", "{n} chapters"), t("{n} characters read", {n: tt.chars.toLocaleString()}), t("about {h} of audio", {h: hours(tt.est_s)})].filter(Boolean).join(" · ");
   $("bk-simp").hidden = !b.traditional; $("bk-simpsw").checked = !!b.simplify;
+  const narrator = $("bk-narrator");
+  narrator.replaceChildren(new Option(t("Follow voice bank"), ""), ...INFO.voices.map(v => new Option(voiceName(v.name), v.name)));
+  if (b.narrator && !INFO.voices.some(v => v.name === b.narrator)) narrator.add(new Option(t("Unavailable · {id}", {id: b.narrator}), b.narrator));
+  narrator.value = b.narrator || "";
   $("bk-casting").value = b.casting || "recorded";
+  $("bk-cast-options").hidden = $("bk-casting").value === "recorded" || !b.casting_options;
+  $("bk-format").value = b.script_mode || "auto";
+  $("bk-directions").checked = b.stage_directions !== "ignore";
+  const names = {open: t("Character description"), bands: t("Age and gender bands")};
+  $("bk-policy").replaceChildren(...(b.casting_policies || []).map(key =>
+    new Option(names[key] || key, key, false, key === b.casting_options?.policy)));
+  $("bk-main-lines").value = b.casting_options?.main_lines ?? "";
+  $("bk-share").checked = !!b.casting_options?.share_minor;
   [...$("bk-casting").options].forEach(o => { o.disabled = o.value !== "recorded" && !b.can_design && o.value !== b.casting; });
   $("bk-casthint").textContent = {recorded: t("Each new character gets the voice of the bank that suits them best, even one another character speaks with."),
-    fit: t("Only a voice of the character's gender and age that no other main character has. When none fits, a voice is designed for them; minor characters share one per gender and age."),
-    design: t("Every character with 3 or more lines gets a voice designed for them; the others as with fitting voices.")}[$("bk-casting").value]
-    + (b.can_design ? "" : " " + t("Designing voices needs Breeze TTS 2 (Models)."));
+    fit: t("Match main characters to distinct voices. Design a voice when none fits."),
+    design: t("Design a new voice for each main character and match the others to available voices.")}[$("bk-casting").value]
+    + (b.can_design ? "" : " " + t("Set up a compatible voice design model in Models."));
+  if (b.unavailable_policy) $("bk-casthint").textContent += " " + t("Unavailable · {id}", {id: b.unavailable_policy});
   $("bk-listbox").hidden = false; $("bk-open").disabled = $("bk-del").disabled = false;
   $("bk-count").textContent = `${t("Chapters")} · ${t("{k} of {n} read", {k: tt.chapters, n: b.chapters.length})}`;
   const f = $("bk-search").value.trim().toLowerCase();
@@ -98,11 +192,19 @@ function renderBookSheet() {
       onclick="if (!event.target.closest('input,button')) { BSEL = ${c.n}; renderBookSheet(); }" ondblclick="if (!event.target.closest('input,button')) bookOpenSel()">
       <input type="checkbox" ${c.include ? "checked" : ""} aria-label="${esc(t("Read {title}", {title: c.title}))}" title="${t("Read this chapter")}" onchange="bookPatch({chapters: [{n: ${c.n}, include: this.checked}]})">
       <span class="n">${k + 1}</span>
-      <input class="bk-ct" value="${esc(c.title)}" aria-label="${t("Title of chapter {n}", {n: k + 1})}" spellcheck="false" onfocus="BSEL = ${c.n}" onchange="bookPatch({chapters: [{n: ${c.n}, title: this.value}]})" onkeydown="if (event.key === 'Enter') this.blur()">
+      <input class="bk-ct" value="${esc(c.title)}" aria-label="${t("Title of chapter {n}", {n: k + 1})}" spellcheck="false" onfocus="BSEL = ${c.n}; enableDivision()" onchange="bookPatch({chapters: [{n: ${c.n}, title: this.value}]})" onkeydown="if (event.key === 'Enter') this.blur()">
       <span class="small">${esc(t("{n} characters", {n: c.chars.toLocaleString()}))} · ~${hours(c.minutes * 60)}</span>${chStatus(c)}
       ${k + 1 < b.chapters.length ? `<button class="ib sm" title="${t("Join with the next chapter (both start over)")}" aria-label="${esc(t("Join {title} with the next chapter", {title: c.title}))}" onclick="bookMerge(${c.n})">${ic("plus")}</button>` : "<span></span>"}</div>`).join(""));
 }
+$("bk-narrator").onchange = e => bookPatch({narrator: e.target.value});
 $("bk-casting").onchange = () => bookPatch({casting: $("bk-casting").value});
+$("bk-format").onchange = e => bookPatch({script_mode: e.target.value});
+$("bk-directions").onchange = e => bookPatch({stage_directions: e.target.checked ? "cue" : "ignore"});
+$("bk-main-lines").onchange = e => {
+  if (e.target.reportValidity()) bookPatch({casting_options: {main_lines: e.target.valueAsNumber}});
+};
+$("bk-policy").onchange = e => bookPatch({casting_options: {policy: e.target.value}});
+$("bk-share").onchange = e => bookPatch({casting_options: {share_minor: e.target.checked}});
 async function bookPatch(change) {
   try {
     const r = await fetch("/api/books/" + BOOK.id, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(change)});
@@ -112,6 +214,56 @@ async function bookPatch(change) {
   renderBookSheet(); loadBooks();
   if (BOOKCH && BOOKCH.book.id === BOOK.id && change.simplify !== undefined) openChapter(BOOK.id, BOOKCH.chapter.n);
 }
+function enableDivision() {
+  const c = BOOK?.chapters.find(row => row.n === BSEL);
+  $("bk-divide").disabled = !c || c.locked || c.approved || c.progress.state !== "new" || c.progress.split_partial;
+}
+$("bk-divide").onclick = async () => {
+  const book = BOOK, n = BSEL, sheet = $("bookdivide"), picker = $("bk-paragraph"), go = $("bk-divide-go");
+  if (!book || !n || sheet.open) return;
+  const url = `/api/books/${encodeURIComponent(book.id)}/divide?n=${n}`;
+  const current = () => $("booksheet").open && book === BOOK && BSEL === n;
+  const active = () => BOOKCH?.book.id === book.id && BOOKCH.chapter.n === n;
+  let data;
+  try { data = await api(url); } catch (e) { return toast(e.message, 5000); }
+  if (!current() || sheet.open) return;
+  if (!data.paragraphs.length) return toast(t("This chapter has no later paragraph to divide at."));
+  $("bk-divide-name").textContent = book.chapters.find(c => c.n === n).title;
+  $("bk-new-title").value = $("bk-paragraph-opening").textContent = "";
+  picker.replaceChildren(...data.paragraphs.map(p => new Option(p.n + ". " + p.opening, p.n)));
+  picker.selectedIndex = -1;
+  picker.onchange = () => {
+    $("bk-paragraph-opening").textContent = data.paragraphs[picker.selectedIndex]?.opening || "";
+    go.disabled = picker.selectedIndex < 0;
+  };
+  go.disabled = true;
+  const cancel = $("bk-divide-cancel");
+  cancel.disabled = false;
+  cancel.onclick = () => sheet.close();
+  sheet.oncancel = e => { if (cancel.disabled) e.preventDefault(); };
+  go.onclick = async () => {
+    if (!current() || !picker.value || (active() && (bookWriter?.dirty() || bookWriter?.pending || LINES.book.length))) {
+      sheet.close(); return toast(t("This chapter changed. Review it again."));
+    }
+    go.disabled = cancel.disabled = picker.disabled = true;
+    const params = new URLSearchParams({version: data.version, paragraph: picker.value, title: $("bk-new-title").value.trim()});
+    try {
+      const result = await api(url + "&" + params, {});
+      if (!current()) return loadBooks();
+      BOOK = result;
+      renderBookSheet(); loadBooks();
+      if (active()) {
+        forgetBookChapter();
+        if (MODE === "book") await openChapter(book.id, n);
+      } else if (BOOKCH?.book.id === book.id) {
+        BOOKCH.order = BOOK.chapters.map(c => c.n);
+        renderBookHead();
+      }
+    } catch (e) { toast(e.message, 5000); }
+    finally { sheet.close(); picker.disabled = cancel.disabled = false; }
+  };
+  openSheet("bookdivide");
+};
 async function bookMerge(n) {
   const k = BOOK.chapters.findIndex(c => c.n === n), a = BOOK.chapters[k], b = BOOK.chapters[k + 1];
   if (!(await ask(t("Join “{a}” and “{b}”?", {a: a.title, b: b.title}), t("They become one chapter with the first title. Lines already split in either are split again (audio already made is reused when a line comes out the same)."), t("Join")))) return openSheet("booksheet");
@@ -340,6 +492,10 @@ function renderBookHead() {
     msg = flagged ? t("{k} to check. Listen to the marked lines where speech recognition heard different words.", {k: flagged}) : "";
     btns = download ? `<a class="btn" href="${esc(download)}" download>${ic("export")}${t("Download MP3")}</a><button class="btn" onclick="bookExport()">${t("Export Again")}</button>` : `<button class="btn primary" onclick="bookExport()">${ic("export")}${t("Export MP3")}</button>`;
   }
+  const unchecked = L.filter(l => l.res && !l.check).length;
+  if (idle && unchecked) {
+    msg += (msg ? " · " : "") + t("Speech recognition has not checked {n} of {all} recordings.", {n: unchecked, all: done});
+  }
   if (idle && done && !L.some(l => l.busy)) btns += `<button class="btn" onclick="reviewChapter()">${t("Review chapter")}</button>`;
   const rest = BOOK && BOOK.id === b.id ? BOOK.chapters.filter(x => x.include && x.progress.state !== "done" && x.n !== c.n).length : 0;
   const more = rest && !here ? `<button class="btn" onclick="bookRemaining()" title="${t("Split, cast, direct, generate and export every chapter that is read and not finished, one after another, in the background")}">${t("Remaining Chapters…")}</button>` : "";
@@ -403,7 +559,8 @@ async function bookExport() {
   ch.exporting = true;  // the banner says so while the chapter is joined and levelled (several seconds)
   renderBookHead();
   try {
-    const r = await pjApi("POST", `/api/books/${ch.book.id}/chapters/${ch.chapter.n}/export`, {mix});
+    const r = await pjApi("POST", `/api/books/${ch.book.id}/chapters/${ch.chapter.n}/export`, {mix, profile: $("chapter-quality").value});
+    chapterQuality(r);
     if (mix === "narration" && r.mix !== mix) throw new Error(t("This version cannot export narration separately."));
     if (mix === "current") {
       ch.export_url = r.url;
@@ -707,6 +864,7 @@ function reviewedTake(url, result) {
   };
   const scores = Object.entries(result.scores || {}).sort((a,b) => b[1]-a[1]);
   const details = [];
+  if (result.models?.["transcribe/1"] && result.language) details.push(t("Language") + " · " + result.language);
   if (result.spelling_only) details.push(t("Spelling differs but the expected sounds match"));
   if (result.confirmation) details.push(t("Second reading") + " · " + result.confirmation.model + " · " + result.confirmation.heard);
   if (scores.length) details.push(t("Mood estimate") + " · " + ml(scores[0][0]) + " " + Math.round(100 * scores[0][1]) + "%");

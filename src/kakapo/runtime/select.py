@@ -87,10 +87,11 @@ def _order(backend, platform) -> tuple:
     """The backends whose builds to look for, best first: the backend's own, then the CPU's. On this computer with no
     NVIDIA GPU, the CPU's first: a CUDA build is several GB larger there, and is for a model that has no other."""
     from kakapo import config
+    from kakapo.runtime import hardware
     from kakapo.runtime.manifest import current_platform
 
-    if backend == "cuda" and platform and platform == current_platform() and config.host_backends()[0] != "cuda":
-        return "cpu", "cuda"
+    if backend == hardware.ADAPTERS["cpu"].package and platform == current_platform() and config.host_backends()[0] != backend:
+        return "cpu", backend
     return backend, "cpu"
 
 
@@ -104,7 +105,7 @@ def local_variant(m, backend, platform):
     order = _order(backend, platform)
     here = [v for b in order for v in m.variants
             if v.backend == b and b != "remote" and (platform is None or not v.platforms or platform in v.platforms)
-            and not (v.needs_gpu and backend == "cuda" and order[0] != "cuda")]
+            and not (v.needs_gpu and order[0] == "cpu")]
     if os.environ.get("KAKAPO_PREVIEW_BUILDS", "").strip() != "1":
         if here and here[0].previewed(platform):
             return next((v for v in here if v.backend in (order[0], "cpu") and not v.previewed(platform)), here[0])
@@ -265,10 +266,9 @@ def choose(op, needs, plugins, policy, backend, platform, budget_gb, installed, 
 
     # A saved local preference should not displace a ready match with a download.
     # Explicit operation pins restrict the candidate pool before ranking.
-    if (preferred and preferred not in installed and fitting and _manifest(fitting[0][0]).id in installed
-            and any(_manifest(p).id == preferred for p, _ in fitting)):
-        preferred = None
-    if preferred:
+    needs_setup = (preferred and preferred not in installed and fitting and _manifest(fitting[0][0]).id in installed
+                   and any(_manifest(p).id == preferred for p, _ in fitting))
+    if preferred and not needs_setup:
         hit = next(((p, v) for p, v in fitting if _manifest(p).id == preferred), None)
         if hit:
             return Choice(hit[0], hit[1], _why(_manifest(hit[0]), hit[1], policy, budget_gb, installed, op, "preferred"))
@@ -286,7 +286,8 @@ def choose(op, needs, plugins, policy, backend, platform, budget_gb, installed, 
     if preferred:
         named = next((_manifest(x) for x in pool if _manifest(x).id == preferred), None)
         label = named.name if named else preferred
-        why = (("needs a local server connection", "需要连接本地服务") if preferred in waiting else
+        why = (("is not set up yet", "尚未设置好") if needs_setup else
+               ("needs a local server connection", "需要连接本地服务") if preferred in waiting else
                _not_used(named, op, needs, policy, attested, backend, platform, budget_gb, remote, set_up))
         reason = {"en": f"{reason['en'][:-1]}; {label}, the one chosen, {why[0]}.", "zh": f"{reason['zh'][:-1]}；你选的 {label} {why[1]}。"}
     return Choice(p, v, reason)

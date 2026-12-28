@@ -60,6 +60,10 @@ class Scope:
     layer: str = "ambience"
     bed: str = ""
     delta_db: float | None = None
+    sound_duration: float | None = None
+    sound_gain: float | None = None
+    sound_fade: float | None = None
+    allow_loop: bool = True
     inferred: tuple = ()
     place_cues: bool = False
     pace_direction: str | None = None

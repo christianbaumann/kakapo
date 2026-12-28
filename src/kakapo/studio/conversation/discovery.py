@@ -24,6 +24,15 @@ class Search:
     query: str
 
 
+def _limit(key, default, ceiling):
+    """A local preference can shrink the default menu or vary it within the context safeguards."""
+    try:
+        value = int(os.environ.get(key, default))
+    except ValueError:
+        return default
+    return value if 1 <= value <= ceiling else default
+
+
 def _terms(text):
     # FTS5 treats an unbroken Han sentence as a single word. Index adjacent pairs
     # in both labels and queries, without requiring a second tokenizer or model.
@@ -66,6 +75,7 @@ class Discovery:
 
     def __init__(self, planner=None, installed=None, *, history=()):
         mode = os.getenv("KAKAPO_TOOL_DISCOVERY", "").strip().lower() or "selection"
+        self.page_size = _limit("KAKAPO_TOOL_PAGE_SIZE", PAGE_SIZE, MIN_OPERATIONS)
         self.labels = {}
         self.pinned = set()
         self.field_labels = {}
@@ -86,14 +96,14 @@ class Discovery:
             for entry in reversed(history[-3:]):
                 keys = [entry.get("tool"), *(item.get("op") for item in entry.get("proposed_settings", ()))]
                 for key in keys:
-                    if len(recent) < PAGE_SIZE and key in planner.operations:
+                    if len(recent) < self.page_size and key in planner.operations:
                         recent.add(key)
             self.pinned.update(recent)
         self.loaded = set()
         # Loaded by the words of a request or search, not by the selection: listed after everything else.
         self.matched = set()
         self.opened = False
-        self.remaining = 0 if mode == "off" else MAX_SEARCHES
+        self.remaining = 0 if mode == "off" else _limit("KAKAPO_TOOL_SEARCHES", MAX_SEARCHES, MAX_SEARCHES)
 
     def open(self, tools, operations, user, shown=()):
         """shown: functions this conversation already lists. They stay loaded, so its tool list only grows."""
@@ -117,6 +127,8 @@ class Discovery:
         added = self._load(functions, operations, query, initial=False)
         menu, searchable = self._menu(tools, functions)
         result = {"loaded": added} if searchable else {"status": "All available functions are now loaded."}
+        result.update(total=len(functions), deferred=len(functions.keys() - self.loaded) if searchable else 0,
+                      remaining_searches=self.remaining if searchable else 0)
         return menu, searchable, result
 
     def _load(self, functions, operations, query, *, initial):
@@ -135,7 +147,7 @@ class Discovery:
             self.remaining = 0
             return []
         exact = [word for word in query.split() if word in functions]
-        additions = [name for name in dict.fromkeys(exact + ranked) if name not in self.loaded][:PAGE_SIZE]
+        additions = [name for name in dict.fromkeys(exact + ranked) if name not in self.loaded][:self.page_size]
         if not initial and not additions:
             self.remaining = 0
         self.loaded.update(additions)
@@ -144,10 +156,11 @@ class Discovery:
 
     def _menu(self, tools, functions):
         deferred = sorted(functions.keys() - self.loaded)
-        if not self.remaining or len(deferred) <= PAGE_SIZE:
+        if not self.remaining or len(deferred) <= self.page_size:
             return tools, False
         search = dict(name=SEARCH, description=(
             "Load more Studio functions by purpose or exact name. Call alone, then use the returned tools. "
+            f"Up to {self.page_size} new functions per search. Repeat for more. {self.remaining} searches left. "
             "Deferred functions: " + ", ".join(deferred)),
             parameters=dict(type="object", properties={
                 "query": dict(type="string", description="Short search terms or function names.", minLength=1, maxLength=QUERY_LIMIT)

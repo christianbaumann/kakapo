@@ -29,7 +29,7 @@ from tests.plugins_speech import host
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS = ROOT / "src" / "kakapo" / "plugins"
-RESULT_KEYS = {"path", "ref", "delivery", "cached", "secs", "energy", "dur", "pace", "mood_by_model", "continued", "more_refs"}
+RESULT_KEYS = {"direction_status", "path", "ref", "delivery", "cached", "secs", "energy", "dur", "pace", "mood_by_model", "continued", "more_refs"}
 
 try:
     import fastapi  # noqa: F401
@@ -92,6 +92,32 @@ class Stand(WorkspaceCase):
 
 # ---------------------------------------------------------------- the neutral item
 class ItemTest(Stand):
+    def test_ignored_controls_are_per_request_even_when_the_audio_is_shared(self):
+        e = self.engine("drama3")
+        e.speech.pool.settings = lambda plugin: {}
+        e.direction = 0
+        p = e.speech.plan(e.plugin(), "走吧。", "W", emotion="fearful", delivery_id="h")
+        plain = e.speech.plan(e.plugin(), "走吧。", "W")
+        self.assertEqual(p["key"], plain["key"])
+        status = e.speech._result(p, True, dur=1.0)["direction_status"]
+        self.assertEqual(status["unsupported"], ["exemplar"])
+        self.assertEqual(status["disabled"], ["mood"])
+        self.assertEqual(plain["direction_status"]["disabled"], [])
+        vox = self.engine("voxcpm2")
+        vox.speech.pool.settings = lambda plugin: {}
+        status = vox.speech.plan(vox.plugin(), "走吧。", "W", speed=1.5, delivery_id="gone")["direction_status"]
+        self.assertIn("speed", status["unsupported"])
+        self.assertEqual(status["missing"], ["exemplar"])
+
+    def test_locale_is_passed_to_the_worker_and_part_of_the_cache_key(self):
+        e = self.engine("voxcpm2")
+        e.speech.pool.settings = lambda plugin: {}
+        plan = lambda lang: e.speech.plan(e.plugin(), "Paris", "W", lang=lang)
+        fr = plan("fr-CA")
+        self.assertEqual(fr["item"]["lang"], "fr")
+        self.assertEqual(fr["keyed"]["lang"], "fr")
+        self.assertNotEqual(fr["key"], plan("en")["key"])
+
     def test_the_item_is_neutral(self):
         """The item carries speak/1's fields only, with speak/1's mood names, and no control the manifest says the model
         lacks; the strength only beside a direction."""

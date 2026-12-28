@@ -78,7 +78,7 @@ from kakapo.tts import degree, joining
 STARTED = round(time.time(), 3)  # when this studio started: one that answers with another time was restarted (Kakapo.app then loads the page again)
 
 class RefClipsReq(BaseModel):
-    n: int  # clips of a voice the speech model is given for a line, the line's own first (1-5)
+    n: int  # clips of a voice the speech model is given for a line, the line's own first
 
 
 class BatchReq(BaseModel):
@@ -104,7 +104,7 @@ class DirectReq(BaseModel):
     chapter: int | None = None
     lines: list[dict]  # the whole text: [{label, voice, text}], for context
     nums: list[int]  # 1-based numbers of the lines to direct now (one passage)
-    mode: str = "clips"  # how the direction reaches the model: "clips" or "words" (facts `words`; director.py)
+    mode: str | None = None  # how the direction reaches the model (director.MODES); left out: as the speech model takes it (facts `direct`)
 
 
 class EditReq(BaseModel):
@@ -157,16 +157,14 @@ LEVELS = f"loudnorm=I={joining.TARGET_LUFS:g}:TP=-3:LRA=11"  # an exported chapt
 
 
 def default_checker(pool=None):
-    """What checks a book's generated lines: a speech_models.Scorer, whose transcribe asks the "judge" step's plugin
-    worker (Paraformer-zh by default; services/steps.py), when KAKAPO_CHECK_LINES is not 0 and a plugin makes that
-    step here (set up, its worker not failed); else None, and the lines are not checked (an optional check: said once in
-    the log). The model lives in that worker, shared with Studio Review when using the same recogniser."""
+    """Opt in when a local recognition step is installed. BookWorkflow picks a ready
+    recogniser per line using the chapter policy, language and shared worker pool."""
     if os.environ.get("KAKAPO_CHECK_LINES", "1") == "0":
         return None
     try:
         from kakapo.services import steps
 
-        if steps.plugin("judge") is not None:
+        if steps.plugin("judge") is not None or steps.plugin("asr") is not None:
             from kakapo.speech_models import Scorer
 
             return Scorer(judge_pool=pool)
@@ -404,7 +402,7 @@ def create_app(engine, sample_ep="", builder=None, splitter=None, bank_builder=N
                 # for a model directed in words (tts/degree.py)
                 "direction": direction(), "direction_level": degree.level(direction()), "direction_default": config.DIRECTION,
                 # how many clips of a voice the model hears for a line (shown when its manifest's refs max is above 1)
-                "ref_clips": getattr(engine, "ref_clips", None), "ref_clips_default": config.REF_CLIPS, "ref_clips_max": config.REF_CLIPS_MAX,
+                "ref_clips": getattr(engine, "ref_clips", None), "ref_clips_default": config.REF_CLIPS, "ref_clips_max": fx.get("refs") or 1,
                 # how many lines of a chapter it makes at once (null when its manifest has no batch option)
                 "batch": batch_now(fx) if fx["batch"] else None, "batch_default": (fx["batch"] or {}).get("default"),
                 "batches": (fx["batch"] or {}).get("choices"),
@@ -486,7 +484,10 @@ def create_app(engine, sample_ep="", builder=None, splitter=None, bank_builder=N
     @app.get("/api/edit/info")
     def edit_info():
         """Every edit and option the model offers, with their limits; whether the editing model is installed."""
-        return {**speech_edit.info(), "available": editor.available, "status": editor.status()}
+        info = {**speech_edit.info(), **editor.capabilities(), "available": editor.available, "status": editor.status()}
+        if not info["sampler"]:
+            info.update(options={}, ode_methods=[])
+        return info
 
     @app.post("/api/edit/compile")
     def edit_compile(r: EditReq):
@@ -600,14 +601,20 @@ def create_app(engine, sample_ep="", builder=None, splitter=None, bank_builder=N
 
     @app.post("/api/direct")
     def direct(r: DirectReq):
-        """The director: how each line should be spoken, from the story around it, and the narrator's real clip to copy it from."""
-        if r.mode not in director.MODES:
+        """The director: how each line should be spoken, from the story around it, as the speech model takes it: in words, by the
+        narrator's real clip to copy, or by a mood. `mode` in the answer says which; "" for a model with none of them, whose lines
+        are left as they are without asking the chat model. A page that sends "clips" for every model not directed in words still
+        gets what its model takes."""
+        if r.mode not in (None, *director.MODES):
             raise HTTPException(400, "mode must be one of " + ", ".join(director.MODES))
-        words = engine.speech.facts()["words"]  # the model is directed in words (its manifest's style_text)
-        if r.mode == "words" and not words:
+        fx = engine.speech.facts()
+        mode = fx["direct"]
+        if r.mode == "words" and mode != "words":
             raise HTTPException(400, "the director's words are for a speech model directed in words: choose one under Models")
-        if r.mode != "words" and words:
+        if r.mode not in (None, "words") and mode == "words":
             raise HTTPException(400, "this speech model is directed in words: the director writes words for each line (mode \"words\")")
+        if not mode:
+            return {"sheets": {}, "stopped": False, "story": None, "model": None, "mode": mode}
         if not ensure_llm():
             raise HTTPException(503, llm.why_not())
         nums = [n for n in r.nums if 1 <= n <= len(r.lines)]
@@ -617,22 +624,23 @@ def create_app(engine, sample_ep="", builder=None, splitter=None, bank_builder=N
             from kakapo.book_memory import context
             book = books_api.require_book(shelf, r.book_id, r.chapter)
             story = context(story, book, r.chapter, [r.lines[i - 1] for i in nums])
-        sheets = director.direct(r.lines, [nums], engine.bank, log=lambda m: print("direct:", m, flush=True), should_stop=direct_stop.is_set, mode=r.mode,
-                                 story=story, sounds=sounds() if r.mode == "words" else None)
+        sheets = director.direct(r.lines, [nums], engine.bank, log=lambda m: print("direct:", m, flush=True), should_stop=direct_stop.is_set, mode=mode,
+                                 story=story, sounds=None if mode == "clips" else sounds(fx), facts=fx)
         loaded = llm.loaded_path()
-        return {"sheets": sheets, "stopped": direct_stop.is_set(), "story": story, "model": loaded.name if loaded else None}
+        return {"sheets": sheets, "stopped": direct_stop.is_set(), "story": story, "model": loaded.name if loaded else None, "mode": mode}
 
-    def story_of(lines):
+    def story_of(lines, *, model=None):
         """The director's summary of the whole text (director.summarize), made once per text and kept in the audio cache."""
         # Reusing a summary from a different model would silently mix two Directors.
-        identity = llm.selection_identity()
+        identity = llm.selection_identity() if model is None else model.identity
         source = [identity, [[x.get("label") or x.get("voice"), x.get("text")] for x in lines]]
         key = hashlib.sha1(json.dumps(source, ensure_ascii=False).encode()).hexdigest()[:16]
         path = os.path.join(CACHE, f"story_{key}.json")
         if os.path.exists(path):
             return read_json(path, None)
-        story = director.summarize(lines, log=lambda m: print("direct:", m, flush=True))
-        if story and identity == llm.selection_identity():
+        options = {"ask": model.structured} if model is not None else {}
+        story = director.summarize(lines, log=lambda m: print("direct:", m, flush=True), **options)
+        if story and (identity == llm.selection_identity() if model is None else model.available):
             write_json(path, story, sync=False)
         return story
 

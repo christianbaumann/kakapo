@@ -38,6 +38,7 @@ export interface Profile {
   defaults: Values
   project: Values
   presets: Record<string, Values>
+  ignored?: { defaults?: string[]; project?: string[]; presets?: Record<string, string[]> }
 }
 export interface CardAdvice {
   repo: string

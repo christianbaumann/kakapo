@@ -218,6 +218,9 @@ class Which(AnyPlugin):
         p, log = self.said(lambda: [steps.plugin("judge"), steps.plugin("judge")][0])
         self.assertEqual(p.id, "test.recogniser")
         self.assertEqual(log.count("acme.gone"), 1)
+        row = next(r for r in steps.report() if r["step"] == "judge")
+        self.assertEqual((row["chosen"], row["plugin"]), ("acme.gone", "test.recogniser"))
+        self.assertIn("acme.gone", row["why"])
         steps.choose("judge", "acme.listener")
         p, log = self.said(lambda: [steps.plugin("judge"), steps.plugin("judge")][0])
         self.assertEqual(p.id, "test.recogniser")
@@ -254,15 +257,15 @@ class ForTheTimeline(AnyPlugin):
         with self.assertRaises(ValueError):
             steps.for_step("embed_speaker/1", "asr", self.reg, workspace)
 
-    def test_an_operation_of_two_steps_answered_by_different_models_keeps_the_ranking(self):
+    def test_ordinary_transcription_and_script_verification_keep_independent_choices(self):
         write_plugin(self.bundled, "test.asr", ["timed"], row="asr")
         write_plugin(self.bundled, "test.recogniser", ["transcribe"], row="recognition")
         self.load()
         here = {"test.asr", "test.recogniser"}
-        self.assertEqual(steps.for_op("transcribe/1", self.reg, here), (None, None))
-        steps.choose("asr", "test.recogniser")  # named for one of its steps only
-        self.assertEqual(steps.for_op("transcribe/1", self.reg, here), (None, None))
-        steps.choose("judge", "test.recogniser")  # and for the other: both agree
+        self.assertEqual(steps.for_op("transcribe/1", self.reg, here), (None, "test.asr"))
+        steps.choose("asr", "test.recogniser")
+        self.assertEqual(steps.for_op("transcribe/1", self.reg, here), ("test.recogniser", None))
+        steps.choose("judge", "test.asr")
         self.assertEqual(steps.for_op("transcribe/1", self.reg, here), ("test.recogniser", None))
 
 

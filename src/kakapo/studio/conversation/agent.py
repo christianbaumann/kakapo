@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from kakapo import llm_functions, model_stream
 from kakapo.action_schema import MAX_MESSAGE_CHARS, MAX_STEPS, inline
+from kakapo.project.model import MAX_S
 from kakapo.reviewer.profiles import PROFILES
+from kakapo.studio import sound_request
 from kakapo.studio.assistant_book_sound import bed_names
 
 from . import drafts, results, views
@@ -326,15 +328,20 @@ SOUND_DESCRIPTION = "Describe the sound alone, including its source and distance
 SOUND_ROLE = "Use ambience for a continuous background or effects for a discrete event."
 
 
-class Sound(Fields):
-    """Only acoustic data. Source and role are checked against the current workspace."""
+class SoundRequest(Fields):
+    """The same sound and mix controls apply to book passages and timeline clips."""
 
-    effect: ClassVar[str] = "draft"
-    # Schema-constrained decoders often emit fields in this order. Preserve
-    # the acoustic idea before choosing a renderer from a small catalog.
-    description: str = Field(min_length=1, max_length=350, description=SOUND_DESCRIPTION)
+    description: str = Field(min_length=1, max_length=sound_request.MAX_DESCRIPTION, description=SOUND_DESCRIPTION)
     role: Literal["ambience", "effects"] = Field(description=SOUND_ROLE)
-    source: str = Field(description="Use generate for events and custom sounds. Built-ins provide continuous textures only.")
+    dur_s: float = Field(default=None, gt=0, le=MAX_S, description="Length in seconds, within the selection.")
+    loop: bool = Field(default=True, description="False for uninterrupted generation without repetition. Only long ambience loops by default.")
+    gain_db: float = Field(default=None, ge=-60, le=24, description="Explicit clip gain in dB. Omit to balance ambience against speech.")
+    fade_out_s: float = Field(default=None, ge=0, le=MAX_S, description="Fade out in seconds. Set 0 for no fade.")
+
+
+class Sound(SoundRequest):
+    effect: ClassVar[str] = "draft"
+    source: str = Field(description="Use generate for events and custom sounds. Other listed sources provide continuous textures only.")
     focus: Literal["selection", "suggestion"] = Field(
         default="selection", description="Use suggestion to continue a previous idea, otherwise selection.")
 
@@ -342,10 +349,8 @@ class Sound(Fields):
 class PlacedSound(Sound):
     """A timeline sound. Its placement is typed, so the request's wording never moves it."""
 
-    start_s: float = Field(default=None, ge=0, le=86400, description=(
+    start_s: float = Field(default=None, ge=0, le=MAX_S, description=(
         "Timeline position in seconds. Omit to start with the selected clip, or at 0 with no clip selected."))
-    dur_s: float = Field(default=None, gt=0, le=600, description=(
-        "Length in seconds. Omit to span the selected clip for ambience, or 2 seconds for an effect."))
 
 
 class LocatedSound(Sound):

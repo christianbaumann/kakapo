@@ -99,7 +99,8 @@ def mount(app, engine):
             "options": [{"id": c["id"], "label": c["name"], "available": c["available"], **({"server": True} if c["server"] else {})}
                         for c in speech_choices()],
         }
-        path, folders = config.llm_path(), config.llm_folders()
+        path, reason = config.llm_selection()
+        folders = config.llm_folders()
         loaded = llm.loaded_path()
         active = loaded.resolve() if loaded else None
         def include(folder):
@@ -119,7 +120,7 @@ def mount(app, engine):
         reviewer = include(independent) if independent else current
         options = [_folder_option(p, active) for p in folders]
         others = llm_providers.options(skip=("folder",))  # chat plugins set up here, and a chosen model server
-        return {"speech": speech, "llm": {"current": current, "options": options},
+        return {"speech": speech, "llm": {"current": current, "options": options, "selection": reason},
                 "reviewer": {"current": reviewer, "follows": not independent,
                              "options": [dict(o, audio=llm.can_listen(Path(o["id"]))) for o in options]},
                 "assistant": {"current": holds, "options": [dict(o, kind="folder") for o in options] + others,
@@ -247,7 +248,8 @@ def mount(app, engine):
         return {
             "uv": bool(catalog.uv()),
             "backend": config.backend(),
-            "gpus": list(config.nvidia_gpus()),
+            "gpus": [{k: g[k] for k in ("name", "vram_gb", "driver")} for g in config.nvidia_gpus()],
+            "compute": config.host_backends()[0],
             # the chat model: its folder, where folders are looked for, and why it cannot run ("" when it can)
             "models_dir": str(config.models_dir()),  # the one folder the downloads are kept in
             "llm": {

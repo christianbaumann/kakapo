@@ -27,7 +27,7 @@ from kakapo.runtime.pool import Pool
 from kakapo.services import steps
 from kakapo.speech_models import Unready
 from tests.helpers import WorkspaceCase
-from tests.test_design import FakeBreeze, FakeScorer
+from tests.test_design import BREEZE, FakeBreeze, FakeScorer
 
 ROOT = Path(__file__).resolve().parent.parent
 SDK = ROOT / "sdk"
@@ -382,7 +382,7 @@ class SameVoiceTest(ThroughThePlugin):
     (which answers with the words heard, as the worker that heard its own takes did), for the same words heard: the
     hearing check is on the host, with the same thresholds."""
 
-    # what the recogniser heard, by take: wrong words in the first anchor (revised: CLEARER), a calm clip and a mood clip
+    # what the recogniser heard, by take: wrong words in the first anchor (revised), a calm clip and a mood clip
     WRONG = {"anchor_0.wav": "something else entirely", "neutral_2.wav": "我把水壶放在了", "angry_1.wav": "你凭什么"}
 
     def heard_as(self, out, text):
@@ -424,7 +424,7 @@ class SameVoiceTest(ThroughThePlugin):
         b = self.plugin_run(spec)
         view = lambda m: (m["description"], m["flag"], m["moods"], [(os.path.basename(c["path"]), c["kind"], c["mood"]) for c in m["clips"]])  # noqa: E731
         self.assertEqual(view(b), view(a))
-        self.assertEqual(a["description"], spec["description"] + " " + design.CLEARER["zh"])  # the wrong words were a failed check
+        self.assertEqual(a["description"], spec["description"] + " " + BREEZE["revise"]["clearer"]["zh"])  # the wrong words were a failed check
         self.assertNotIn("neutral_2.wav", [os.path.basename(c["path"]) for c in a["clips"]])
         made = self.calls()
         self.assertEqual([c["instruct"] for c in made], [t["instruct"].strip() if t["instruct"] else None for t in fake.takes])

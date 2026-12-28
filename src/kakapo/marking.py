@@ -70,6 +70,8 @@ def model_of(path) -> str | None:
                 return json.load(f).get("plugin") or None
         except (OSError, ValueError, AttributeError):
             return None
+    if name.startswith("ed_"):
+        return speech_record(path).get("plugin") or PREFIXES["ed_"]
     for p, m in PREFIXES.items():
         if name.startswith(p):
             return m

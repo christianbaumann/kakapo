@@ -19,6 +19,7 @@ adapters ask a completion for nothing beyond this:
 A new kind is one entry in KINDS. Nothing else in Studio names a kind. No kind leaves this
 computer: a plugin must run locally and a server must be on a loopback address.
 """
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -79,6 +80,11 @@ class Folder:
             return None
         return llm._FolderCompletion(Path(target))
 
+    @classmethod
+    def director_memory(cls, target, project):
+        if _personal(project) and not cls.problem(target):
+            return llm_builtin.need_gb(Path(target))
+
     @staticmethod
     def options():
         return [(str(p), config.llm_label(p)) for p in config.llm_folders()]
@@ -132,6 +138,14 @@ class Plugin:
             return None
         plugin = cls._find(target)
         return llm.worker_completion(plugin) if llm.worker_allowed(plugin, project) else None
+
+    @classmethod
+    def director_memory(cls, target, project):
+        from kakapo import llm
+
+        plugin = cls._find(target)
+        if plugin and not cls.problem(target) and llm.worker_allowed(plugin, project):
+            return plugin.variant.memory_gb
 
     @classmethod
     def options(cls):
@@ -450,6 +464,42 @@ class Endpoint:
 
 
 KINDS = dict(folder=Folder, plugin=Plugin, endpoint=Endpoint)
+
+
+class LocalDirector(NamedTuple):
+    """A discovered local provider. A production receives a handle, never an arbitrary path or endpoint."""
+
+    choice: Choice
+    label: str
+    memory_gb: float
+    snapshot: tuple
+
+    @property
+    def id(self):
+        # A replacement at the same address must invalidate a queued selection and its cached directions.
+        key = repr((self.choice, self.snapshot)).encode("utf-8")
+        return hashlib.sha256(key).hexdigest()[:24]
+
+    def identity(self):
+        return KINDS[self.choice.kind].identity(self.choice.target)
+
+    def completion(self, project):
+        return KINDS[self.choice.kind].completion(self.choice.target, project)
+
+    def public(self):
+        return dict(id=self.id, kind=self.choice.kind, label=self.label, memory_gb=self.memory_gb)
+
+
+def directors(project):
+    """Only providers that opt in to offline direction. Discovery never calls a model or contacts a server."""
+    for kind, provider in KINDS.items():
+        estimate = getattr(provider, "director_memory", None)
+        if estimate is None:
+            continue
+        for target, label in provider.options():
+            memory = estimate(target, project)
+            if memory is not None and (snapshot := provider.identity(target)) is not None:
+                yield LocalDirector(Choice(kind, target), label, memory, snapshot)
 
 
 # ---------------- the choice

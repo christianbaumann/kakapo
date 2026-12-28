@@ -163,11 +163,14 @@ function pjIntent(id, at) {  // at: {track, values} for an Add task whose place 
   intentRender(); openSheet("intentsheet");
   $("intentbody").querySelector("input, textarea, select")?.focus();
 }
-const PJ_LANGS = ["zh", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru"];
-function pjLangs(p) {  // the languages a language picker offers: the parameter's own, else those the models in use speak, else common ones
+function pjLangs(p, it) {
   if (Array.isArray(p.choices) && p.choices.length) return p.choices.map(x => typeof x === "string" ? x : x.value);
-  const have = new Set(); Object.values(PJ.caps || {}).forEach(c => (c && c.languages || []).forEach(l => have.add(l)));
-  return have.size ? [...have] : PJ_LANGS;
+  const have = new Set();
+  for (const op of it.ops || []) {
+    const capability = PJ.caps?.[op] || PJ.caps?.[op.split("/")[0]];
+    for (const code of capability?.languages || []) have.add(code);
+  }
+  return [...have];
 }
 function intentRender() {  // the parameters' fields; what was entered stays when the language changes
   const {it, values} = INTENT;
@@ -182,7 +185,12 @@ function intentRender() {  // the parameters' fields; what was entered stays whe
     if (p.type === "longtext") return `<div>${lab}<textarea class="field" id="${esc(id)}" rows="4" data-p="${esc(p.name)}">${esc(v)}</textarea></div>`;
     if (p.type === "number") return `<div>${lab}<input class="field num" type="number" id="${esc(id)}" data-p="${esc(p.name)}" value="${esc(v)}" style="width:120px"
         ${p.min != null ? `min="${+p.min}"` : ""} ${p.max != null ? `max="${+p.max}"` : ""} step="${p.step != null ? +p.step : "any"}"></div>`;
-    if (p.type === "lang") return `<div>${lab}<select class="field" id="${esc(id)}" data-p="${esc(p.name)}">${pjLangs(p).map(l => `<option value="${esc(l)}"${l === v ? " selected" : ""}>${esc(langName(l))}</option>`).join("")}</select></div>`;
+    if (p.type === "lang") {
+      const codes = pjLangs(p, it), blank = p.required ? t("Choose a language") : t("Auto");
+      if (!codes.length) return `<div>${lab}<input class="field" id="${esc(id)}" data-p="${esc(p.name)}" value="${esc(v)}" placeholder="${esc(p.required ? t("Language code") : blank)}" autocomplete="off"></div>`;
+      if (v && !codes.includes(v)) codes.push(v);
+      return `<div>${lab}<select class="field" id="${esc(id)}" data-p="${esc(p.name)}"><option value="">${esc(blank)}</option>${codes.map(l => `<option value="${esc(l)}"${l === v ? " selected" : ""}>${esc(langName(l))}</option>`).join("")}</select></div>`;
+    }
     if (p.name === "pitch_mode" && it.id === "change-voice") {
       const mode = v || (+values.pitch_shift ? "manual" : "preserve");
       const labels = {preserve: t("Preserve original key"), match: t("Match reference pitch"), manual: t("Manual shift")};
@@ -234,7 +242,7 @@ async function pjIntentPlan(e) {  // the plan for the intent, from the server; s
     $("intentstatus").classList.add("warn");
     return;
   }
-  const empty = (it.params || []).find(p => (p.type === "longtext" || p.type === "voice") && p.required !== false && !String(params[p.name] ?? "").trim());
+  const empty = (it.params || []).find(p => (p.type === "longtext" || p.type === "voice" || p.type === "lang") && p.required !== false && !String(params[p.name] ?? "").trim());
   if (empty && $("intentsheet").open) { $("intentstatus").textContent = t("Fill in {what} first.", {what: loc(empty.label) || empty.name}); $("intentstatus").classList.add("warn"); return; }
   let r;
   try { r = await pjApi("POST", pjUrl(`/intents/${encodeURIComponent(it.id)}/plan`), {...(clip ? {clip} : {}), ...(track ? {track} : {}), ...(INTENT.provider ? {model: INTENT.provider} : {}), params}); }
