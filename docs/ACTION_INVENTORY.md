@@ -127,7 +127,7 @@ manual | Select the skill, line range, brief and direction settings for a draft 
 missing | Generate a scene plan for the selected lines | ScenePlanDialog.write.plan
 manual | Edit the draft intent, delivery, pauses and lines to keep free of effects | ScenePlanEditor.model.plan.intent ScenePlanEditor.editDirection ScenePlanEditor.setPause ScenePlanEditor.toggleClear
 manual | Add or remove cues and choose their type, model and prompt in the draft | ScenePlanEditor.addCue ScenePlanEditor.plan.cues.splice ScenePlanEditor.model.cue.kind ScenePlanEditor.changeKind ScenePlanEditor.chooseModel ScenePlanEditor.model.cue.prompt
-manual | Align each draft cue to a line range and phrase and adjust its duration and level | ScenePlanEditor.model.cue.line_id ScenePlanEditor.changeLine ScenePlanEditor.setEnd ScenePlanEditor.model.cue.anchor ScenePlanEditor.model.cue.duration_s ScenePlanEditor.model.cue.gain_db
+manual | Align each draft cue to a line range and phrase and adjust its duration and level | ScenePlanEditor.model.cue.line_id ScenePlanEditor.changeLine ScenePlanEditor.setPlacement ScenePlanEditor.setEnd ScenePlanEditor.model.cue.anchor ScenePlanEditor.model.cue.duration_s ScenePlanEditor.model.cue.gain_db
 missing | Save edits to a scene plan | ScenePlanDialog.write.save
 missing | Check model availability and render a saved scene preview | ScenePlanDialog.check ScenePlanDialog.render
 manual | Compare takes, audition the preview and approve applying it to the timeline | ScenePlanDialog.compare ScenePlanDialog.play ScenePlanDialog.write.apply
