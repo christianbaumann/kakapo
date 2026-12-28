@@ -367,7 +367,11 @@ def table(specs: Path, md: str, version: str) -> str:
              "# a model of the family too; one with `own_licence` is in another repository, which says its licence.",
              "# `specs` is where the runtime's own model specs are, in its weights entry `specs_in`: the studio reads each family's",
              "# safe tuning settings from them when asked (runtime/runtime_settings.py), so they are not copied here.",
-             'runtime = "audio.cpp"', f'version = "{version}"', 'specs = "audio.cpp/model_specs"', 'specs_in = "program"', ""]
+             'runtime = "audio.cpp"', f'version = "{version}"', 'specs = "audio.cpp/model_specs"', 'specs_in = "program"', "",
+             "[local_gguf]", 'architecture = "audiocpp"', 'family_key = "audiocpp.model_spec.family"',
+             # LiquidAI's original GGUF architectures, checked from Q8_0 file headers.
+             'alternative_architectures = { lfm2_audio = "lfm2", lfm3_audio = "lfm3" }',
+             'non_runtime_files = ["LICENSE", "NOTICE", "README.md", "UPSTREAM.md", "SHA256SUMS"]', ""]
     keys = ("name", "ref", "family", "package", "repo", "gated", "files", "folder", "path", "session", "precision", "task", "route",
             "prompt_as", "length", "langs", "lang_codes", "clone", "ref_text", "instruct", "speed", "voices", "default_voice", "words",
             "lyrics", "sings", "pitch_as", "pitch_integer", "pitch_min", "pitch_max",

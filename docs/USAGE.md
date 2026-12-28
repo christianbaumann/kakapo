@@ -6,17 +6,18 @@ Start with [Last Train Home](../README.md#try-the-scene). It’s a 16-second mix
 
 ## Feature availability
 
-Check your build before looking for a control. The [v0.5.5 installers](https://github.com/xiaozealer/kakapo/releases/tag/v0.5.5) support timeline editing, local model selection and individual model folders. Source builds from `main` also include [shareable skills](ASSISTANT.md#share-a-skill), the [community catalog](COMMUNITY.md#community-registry) and [scene planning](ASSISTANT.md#produce-scenes-from-a-book). The [desktop updater](design/DESKTOP_UPDATES.md) requires a packaged build with an embedded verification key.
+- **[v0.5.5 installers](https://github.com/xiaozealer/kakapo/releases/tag/v0.5.5)** — Choose **Models → Add model → Use local files** (or **Use local files or server**) for a single supported chat, Whisper or VITS folder.
+- **Source builds from `main`** — Choose **Models → Scan a folder** to [find compatible weights](MODELS.md#reuse-a-model-you-already-have) in a ComfyUI, audio.cpp or Hugging Face library. The scan works offline. Review missing files before linking a model. Runtime setup can still require a download. You can also use [shareable skills](ASSISTANT.md#share-a-skill), the [community catalog](COMMUNITY.md#community-registry) and [scene planning](ASSISTANT.md#produce-scenes-from-a-book).
+- **Signed desktop updates** — The [updater](design/DESKTOP_UPDATES.md) requires a packaged build with an embedded verification key. Install your first such build manually.
 
-### Features to try on development branches
+### Optional cloud features
 
-The links point to each feature's own guide. These controls are absent from v0.5.5. Each branch includes its own changes and may omit the others.
+These controls require a build that includes the linked changes. Neither is available in v0.5.5. Local inference remains the default.
 
 | Task | Where to start |
 | --- | --- |
-| [Scan a model library (#25)](https://github.com/xiaozealer/kakapo/pull/25) | **Models → Scan a folder** checks a ComfyUI, audio.cpp or Hugging Face directory offline. Review a match and any missing files before [linking compatible weights in place](https://github.com/xiaozealer/kakapo/blob/db0af39aaef0e1540570813dd0874b9c9bfebd9a/docs/MODELS.md#reuse-a-model-you-already-have). Runtime setup can still require a download. |
 | [Use cloud chat (#24)](https://github.com/xiaozealer/kakapo/pull/24) | In a personal project, choose **AI Kakapo → Use cloud model…** and supply your OpenAI or Anthropic API key. [Start a fresh chat](https://github.com/xiaozealer/kakapo/blob/a5848cb0a379c4fec273f29d2ff8d2139b9f1803/docs/ASSISTANT.md#start-a-cloud-chat) with request and token limits. The local defaults for other chats stay in place. |
-| [Direct a passage (#26)](https://github.com/xiaozealer/kakapo/pull/26) | This branch includes cloud chat. In a saved chapter, choose **Direct passage…**, select lines and a skill, then request [voice suggestions or an editable scene plan](https://github.com/xiaozealer/kakapo/blob/ae6a7abb369cb59d8e407a5f89f346b3646b8228/docs/ASSISTANT.md#direct-a-passage-with-the-chat-model). Review the request and choose **Send once**. Listen to a local preview before applying a scene. |
+| [Direct a passage (#26)](https://github.com/xiaozealer/kakapo/pull/26) | In a cloud chat for a saved chapter, choose **Direct passage…**, select lines and a skill, then request [voice suggestions or an editable scene plan](https://github.com/xiaozealer/kakapo/blob/ae6a7abb369cb59d8e407a5f89f346b3646b8228/docs/ASSISTANT.md#direct-a-passage-with-the-chat-model). Review the request and choose **Send once**. Listen to a local preview before applying a scene. |
 
 **What leaves your computer?** Cloud chat sends messages, selected skill guidance and relevant text such as script lines or a timed transcript. Speaker and track names may be included. Passage direction also sends the approved brief and can include timing and voice controls. Recordings, voice samples, attachments and earlier chats stay local. The API key stays in memory for the connection. Provider charges and retention policies apply.
 

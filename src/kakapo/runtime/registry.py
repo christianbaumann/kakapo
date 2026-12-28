@@ -388,7 +388,7 @@ class Registry:
         stays hidden for the others."""
         m, want = p.manifest, p.manifest.model
         rt = self._plugins.get(want.runtime)
-        if rt is None or rt.manifest.runtime is None:
+        if rt is None or rt.manifest.runtime is None or (p.source == "external" and rt.source != "bundled"):
             raise mf.ManifestError(m.file, "[model] runtime", f"names {want.runtime!r}, which is not a runtime here: add that runtime first")
         if p.source == "bundled" and rt.source == "bundled":
             named = {x for v in m.variants for x in v.platforms}
@@ -439,7 +439,7 @@ class Registry:
     def _runtime_variant_problem(self, p, v) -> str:
         """Why the variant `v` of `p` cannot be run by its runtime, as the end of a sentence; "" when it can."""
         rt = self._plugins.get(v.runtime)
-        if rt is None or rt.manifest.runtime is None:
+        if rt is None or rt.manifest.runtime is None or (p.source == "external" and rt.source != "bundled"):
             return f"names the runtime {v.runtime!r}, which is not a runtime here: add that runtime first"
         if not any(x.backend == v.backend for x in rt.manifest.variants):
             return f"is for {v.backend}, which the runtime {rt.name} has no build for"

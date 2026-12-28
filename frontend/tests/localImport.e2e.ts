@@ -17,6 +17,10 @@ test('use a cached chat folder in place and verify an audio folder only after ex
       },
     }),
   )
+  await page.route('**/api/models/local/scan', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ folder })
+    return route.fulfill({ json: { models: [{ folder, status: 'ready' }] } })
+  })
   await page.route('**/api/models/local/inspect', (route) =>
     route.fulfill({
       json: {
@@ -53,12 +57,13 @@ test('use a cached chat folder in place and verify an audio folder only after ex
   const panel = sheet.locator('.import-local')
   await panel.getByLabel('Found in Hugging Face cache').selectOption(folder)
   expect(assignments).toEqual([])
-  await panel.getByRole('button', { name: 'Check folder' }).click()
+  await panel.getByRole('button', { name: 'Scan folder' }).click()
   await expect(panel.getByText('test/chat', { exact: true })).toBeVisible()
   expect(assignments).toEqual([])
   await panel.getByRole('button', { name: 'Use this folder' }).click()
   await expect(panel.getByRole('status')).toHaveText('Using this folder.')
   expect(assignments).toEqual([{ assistant: folder }])
+  await panel.locator('summary').filter({ hasText: 'Verify and copy' }).click()
   await panel.getByLabel('Use files for').selectOption(id)
   const input = panel.getByLabel('Model folder')
   await expect(input).toHaveValue('')
@@ -109,6 +114,8 @@ test('inspect offline, test an external voice, reconnect and detach without dele
   await page.route('**/api/models/local/**', (route) => {
     const req = route.request(),
       action = req.url().split('/').pop()!
+    if (action === 'scan')
+      return route.fulfill({ json: { models: [{ folder: req.postDataJSON().folder, status: 'ready' }] } })
     calls.push(action)
     if (action === 'inspect') {
       const complete = req.postDataJSON().folder === folder
@@ -154,11 +161,11 @@ test('inspect offline, test an external voice, reconnect and detach without dele
   await sheet.getByRole('button', { name: /Use local files/ }).click()
   const panel = sheet.locator('.import-local')
   await panel.getByLabel('Model folder').fill('D:\\Partial')
-  await panel.getByRole('button', { name: 'Check folder' }).click()
+  await panel.getByRole('button', { name: 'Scan folder' }).click()
   await expect(panel.getByText('vocab.json')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Add to library' })).toHaveCount(0)
   await panel.getByLabel('Model folder').fill(folder)
-  await panel.getByRole('button', { name: 'Check folder' }).click()
+  await panel.getByRole('button', { name: 'Scan folder' }).click()
   await expect(panel.getByText('Fits your hardware')).toBeVisible()
   await panel.getByLabel('Library name').fill('My voice')
   expect(calls).toEqual(['inspect', 'inspect'])

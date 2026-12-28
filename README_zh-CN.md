@@ -134,7 +134,7 @@ https://github.com/user-attachments/assets/00a88f06-bb94-4a50-a78c-8cd6d9e7cca9
 
 在 [GitHub Releases](https://github.com/xiaozealer/kakapo/releases) 下载 macOS、Windows 或 Linux 预览版安装包，其中包括无需 WSL2 和 NVIDIA 显卡的 Windows 与 Linux 桌面应用（实验版）。首次启动和校验下载文件的步骤见[安装指南](docs/USAGE.md#packaged-previews)。
 
-**我需要哪个版本？** 文档以 `main` 分支为准。v0.5.5 安装包尚不支持技能分享、场景计划和[应用内更新](docs/design/DESKTOP_UPDATES.md)。首次升级到支持应用内更新的版本时，需手动安装。其他分支的功能见[版本说明](docs/USAGE.md#feature-availability)。
+**我需要哪个版本？** 文档以 `main` 分支为准。v0.5.5 安装包尚不支持扫描模型目录、技能分享、场景计划和[应用内更新](docs/design/DESKTOP_UPDATES.md)。首次升级到支持应用内更新的版本时，需手动安装。各版本的设置方法见[版本说明](docs/USAGE.md#feature-availability)。
 
 如果想从源码安装，需要 Apple 芯片的 Mac，或配有 NVIDIA 显卡的 x86-64 Linux 或 WSL2。Linux 和 WSL2 仍处于实验阶段。[环境要求](docs/USAGE.md#requirements)
 
@@ -155,7 +155,7 @@ bash scripts/launch.sh start
 
 打开 [localhost:8770](http://localhost:8770)。基础安装在 Mac 上约下载 2 GB，在 Linux 上约 6 GB。安装时可以比较这台电脑可用的语音合成模型，查看下载大小和预计内存占用，也可以跳过模型下载，先试用编辑器。[安装选项与更新](docs/USAGE.md#setup)
 
-已有模型？可直接使用支持的对话、Whisper 和 VITS 模型目录（包括 Hugging Face 缓存快照）。在**模型 → 添加模型 → 使用本地文件**（或**使用本地文件或服务**）中[选择本地目录或缓存](docs/MODELS.md#reuse-a-model-you-already-have)。在 NVIDIA 上使用 Drama 3 时，可直接[连接本地 SGLang-Omni 服务](docs/MODELS.md#local-speech-server)。
+已有模型？选择**模型 → 扫描模型目录**，即可[直接使用 ComfyUI、audio.cpp 或 Hugging Face 目录中的兼容权重](docs/MODELS.md#reuse-a-model-you-already-have)。在 NVIDIA 上使用 Drama 3 时，可直接[连接本地 SGLang-Omni 服务](docs/MODELS.md#local-speech-server)。
 
 ### 试着混一段
 
@@ -190,7 +190,7 @@ Transformers、Diffusers、audio.cpp 等运行环境各自支持多种模型。W
 | --- | --- | --- |
 | 读取时间线，调用工具 | 拆分剧本、选角、指导表演 | 使用兼容的适配器检查预览 |
 
-**开发中的可选云端功能。** [云端对话（#24）](https://github.com/xiaozealer/kakapo/pull/24) 允许你用自己的 OpenAI 或 Anthropic API 密钥开启一次对话。[指导片段（#26）](https://github.com/xiaozealer/kakapo/pull/26) 可为选中的台词生成声音建议或场景草稿。音频仍在本地渲染。[查看会发给服务商的文本](docs/USAGE.md#feature-availability)。
+**可选云端功能（需使用包含相应更改的版本）。** [云端对话（#24）](https://github.com/xiaozealer/kakapo/pull/24) 允许你用自己的 OpenAI 或 Anthropic API 密钥开启一次对话。[指导片段（#26）](https://github.com/xiaozealer/kakapo/pull/26) 可为选中的台词生成声音建议或场景草稿。音频仍在本地渲染。[查看会发给服务商的文本](docs/USAGE.md#feature-availability)。
 
 ## 扩展工作室
 

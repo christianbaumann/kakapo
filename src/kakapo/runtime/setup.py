@@ -611,11 +611,10 @@ def state(plugin, workspace=None, *, discover=True, env_check=env_ready) -> dict
 
             row["problem"] = files.problem(_kept_path(w) if w.store else _own_path(plugin, w, ws), w.files)
     out["weights"] = ws_list
-    missing = round(sum(w["size_mb"] for w in ws_list if not w["present"]), 1)
-    if external.is_external(plugin):
-        missing = 0.0  # never a download
-    out["missing_mb"] = missing
-    out["download_mb"] = round(sum(w["size_mb"] for w in ws_list if not w["present"] and w["on_computer"] != "whole"), 1)  # at most: what a found copy has is not fetched again
+    # A local checkpoint may still need the runtime's own program.
+    needed = [w for w in ws_list if not w["present"] and w["source"] != external.SOURCE]
+    out["missing_mb"] = round(sum(w["size_mb"] for w in needed), 1)
+    out["download_mb"] = round(sum(w["size_mb"] for w in needed if w["on_computer"] != "whole"), 1)  # at most: what a found copy has is not fetched again
     env_ok = out["environment"]["ready"]
     convert = any(w["converted"] is False for w in ws_list)  # downloaded or not, still to be converted
     weights_ok = all(w["present"] for w in ws_list) and not convert
@@ -625,7 +624,6 @@ def state(plugin, workspace=None, *, discover=True, env_check=env_ready) -> dict
                         checked=any(w["on_computer"] == "found" for w in lacking),
                         whole=bool(lacking) and all(w["on_computer"] == "whole" for w in lacking), convert=convert, fetched=not lacking)
     if external.is_external(plugin):
-        out["download_mb"] = 0.0
         if problem := external.state(plugin, ws)[1]:
             out["next"] = dict(problem)
     out["catalogue"] = plugin.manifest.catalogue.get("id") if _catalogued(plugin) else None  # its row in the Models sheet
@@ -1027,7 +1025,7 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
     kept = [w for w in v.weights if w.store]
     if kept and not all(_present(plugin, w, ws) for w in kept):
         _fetch_kept(plugin, kept, ws, say, check, stop, run, adopt, came)
-    todo = [w for w in v.weights if not w.store and not _with_kept(plugin, w) and not _present(plugin, w, ws)]
+    todo = [w for w in v.weights if w.source != external.SOURCE and not w.store and not _with_kept(plugin, w) and not _present(plugin, w, ws)]
     total = sum(max(w.size_mb, 0.001) for w in todo) or 1
     done_mb = 0.0
     for w in todo:
@@ -1083,7 +1081,7 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
             wt.mark(folder, w, found["from"] if found else None)
         done_mb += max(w.size_mb, 0.001)
     for w in v.weights:  # entries with nothing to fetch still get their folder
-        if not w.store and not _with_kept(plugin, w):
+        if w.source != external.SOURCE and not w.store and not _with_kept(plugin, w):
             _own_path(plugin, w, ws).mkdir(parents=True, exist_ok=True)
     for w in v.weights:  # published in a layout its runtime does not load: converted once, before it is ready
         if _converts(plugin, w) and not _converted(plugin, w, ws):

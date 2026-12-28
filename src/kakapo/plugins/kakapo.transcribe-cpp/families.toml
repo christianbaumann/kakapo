@@ -6,6 +6,9 @@
 runtime = "transcribe.cpp"
 version = "0.6.0"
 
+[local_gguf]
+architecture_field = "arch"
+
 [transcribe."breeze-asr-25"]
 name = "breeze-asr-25"
 ref = "handy-computer/Breeze-ASR-25-gguf"
