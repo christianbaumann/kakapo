@@ -9,7 +9,9 @@ See the [user guide](../MODELS.md#reuse-a-model-you-already-have) for the featur
 - Supported chat folders use the existing role and path settings after local inspection. Select a chat folder again if it moves.
 - Transformers Whisper and VITS Safetensors folders can be registered in place, tested, assigned, rechecked, located and detached. Their paths and file fingerprints live in a machine-local registry. The existing verified copy flow remains available for eligible plugins.
 - Managed Hub downloads get file inventory receipts. Shared caches and unverified custom roots are protected. The default workspace retains the legacy uninstall behavior for a single revision in a standard cache layout. An old completion flag alone cannot establish ownership after someone changes their models directory.
-- Other audio runtimes, direct GGUF loading, multi-folder models, watched libraries and migration of chat settings to private records remain future work.
+- **Scan a folder** uses a bounded, local-only walk. The scanner skips directory links, junctions and Hub blob stores. It inspects each snapshot separately. Scan results are temporary. Only models the user adds enter the registry.
+- A bundled listing runtime can opt into GGUF discovery via `[local_gguf]` in its generated families table. The table supplies the architecture or the field naming it, plus an optional family metadata key. The host matches this evidence against `Runtime.builds()` and shares descriptor construction with Hub installation. The models folder supplies no executable code. Multi-file packages keep relative sidecar paths. Multiple packages and tasks may share a directory.
+- Directory watching, assembling packages from unrelated roots and migration of chat settings to private records remain future work.
 
 ## Decision
 

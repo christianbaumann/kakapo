@@ -67,16 +67,21 @@ For audio, Studio reads public file metadata and small configuration files to es
 
 #### Reuse a model you already have
 
-Choose **Models → Add model → Use local files** (or **Use local files or server**). Leave **Use in place** selected. Choose a cached Hugging Face snapshot or select the folder containing the model's config and weights. In a browser, paste the full path on the computer running Kakapo. Examples include `D:\Models\Whisper` on native Windows and `/Volumes/Studio/Whisper` on a Mac. Only use a WSL path like `/mnt/d/Models/Whisper` when the server runs inside WSL.
+Choose **Models → Scan a folder**. Pick a model, a ComfyUI models directory, an audio.cpp library or a Hugging Face cache. In a browser, paste the full path on the computer running Kakapo, such as `D:\Models` on native Windows, `/Volumes/Studio/Models` on a Mac or `/mnt/data/models` on Linux. Use a WSL path only when the server runs inside WSL.
 
-1. **Check folder** reads local files without contacting Hugging Face. Check the detected task, runtime and memory estimate. If a file is missing, finish downloading that checkpoint outside Kakapo and check again.
-2. **Chat** — Choose a role, then **Use this folder**. Kakapo validates the local model before changing the selection. This works with supported chat folders containing a configuration, tokenizer and Safetensors weights. An existing local server remains an option for chat GGUF.
-3. **Speech and transcription** — For Transformers VITS and Whisper Safetensors folders, choose **Add to library**. Kakapo reads the files to calculate their hashes. This can take a while on a slow disk. The original folder stays in place. A VITS checkpoint speaks in its own voice.
-4. In **My models**, install the runtime if needed, then choose **Test model**. Runtime setup can require a separate internet download. Adding the model leaves existing assignments alone. Choose **Use for narration** for a tested voice or **Use for transcription** for a tested Whisper model. **Restore default transcription** clears only that transcription choice.
+1. **Scan folder** checks the selected directory and its subfolders offline. A single result opens directly. For several results, choose **Review**. If a required file is missing, restore it alongside the model and scan again. If the scan reaches its limit, choose a smaller folder.
+2. For audio, **Add to library** checks the files' hashes and remembers their location on this computer. It leaves your current selections alone. Repeat for other folders. In **My models**, use **Install runtime** if needed, then **Test model**. The runtime may require its own download, including the shared audio.cpp program.
+3. Choose **Use for narration** for a tested voice or **Use for transcription** for a tested recognizer. For chat, select a role and choose **Use this folder**.
+
+**Which files work?** Kakapo checks the file contents and available plugins. A ComfyUI library can mix compatible audio models with image checkpoints and unsupported custom nodes. Studio never runs a node from a scanned folder.
+
+- **audio.cpp and transcribe.cpp** use compatible GGUF packages listed by the bundled runtimes. Keep multi-file packages together with their original filenames and subfolders. A renamed audio.cpp file can work when its embedded family identifies one single-file loader.
+- **Whisper and single-voice VITS** use Transformers Safetensors weights with the matching configuration and tokenizer or processor. A single checkpoint may have a custom filename. Sharded weights need their index and every shard.
+- **Chat** uses supported Safetensors folders with a config and tokenizer. For chat GGUF, connect a local server.
 
 Keep the original drive available. A cleanup in another tool can remove a cached snapshot. **Locate folder** reconnects identical files at another location. If timestamps change, **Recheck files** can confirm the contents. For different weights or a changed tokenizer, add a new version. **Remove from Kakapo** forgets an external audio model and keeps its files. Switch any roles using the model before removing it.
 
-**Other audio checkpoints** — Under **Use files for**, select a listed plugin to **Verify and copy** instead. This option checks hashes against Hugging Face online and requires the exact checkpoint for a supported single-repository plugin. Kakapo won't overwrite a partial install or fetch missing weights to complete the import. For Drama 3 on NVIDIA, [connect a local server](#local-speech-server).
+**Other audio checkpoints** — Expand **Verify and copy into Kakapo** and select a listed plugin to **Verify and copy** instead. This option checks hashes against Hugging Face online and requires the exact checkpoint for a supported single-repository plugin. Kakapo won't overwrite a partial install or fetch missing weights to complete the import. For Drama 3 on NVIDIA, [connect a local server](#local-speech-server).
 
 **Uninstall** removes managed weights after confirmation. Kakapo protects shared caches and blocks whole-folder removal when it cannot verify ownership of all revisions. For older downloads in a custom models folder, you may need to remove the files yourself. Studio shows the affected roles and keeps
 your projects, plugins and runtimes. Wait for running jobs to finish. A removed recommendation is still available

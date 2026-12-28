@@ -107,7 +107,23 @@ class Transformers(Worker):
                 import torch
 
                 torch.cuda.is_current_stream_capturing = lambda: False
-            if FACTS["family"] in PROMPTED and CONTRACT == "transcribe/1":
+            if IN_PLACE is not None and FACTS.get("path"):
+                # The host inspected one descriptively named checkpoint. Select
+                # it explicitly without renaming it or creating filesystem links.
+                from transformers import AutoConfig, AutoModelForSpeechSeq2Seq, AutoModelForTextToWaveform
+
+                name = FACTS["path"]
+                if Path(name).name != name or not name.endswith(".safetensors"):
+                    raise WorkerError("invalid", "Choose a local Safetensors checkpoint.")
+                local = {"trust_remote_code": False, "local_files_only": True}
+                config = AutoConfig.from_pretrained(folder, **local)
+                config.transformers_weights = name
+                hears = CONTRACT == "transcribe/1"
+                loader = AutoModelForSpeechSeq2Seq if hears else AutoModelForTextToWaveform
+                model = loader.from_pretrained(folder, config=config, use_safetensors=True, dtype=dtype, **local)
+                self.pipe = pipeline(TASK[CONTRACT], model=model, tokenizer=folder, feature_extractor=folder if hears else None,
+                                     device=self.where, dtype=dtype, **only)
+            elif FACTS["family"] in PROMPTED and CONTRACT == "transcribe/1":
                 from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
                 self.pipe = None

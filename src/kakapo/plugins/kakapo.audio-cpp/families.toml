@@ -11,6 +11,10 @@ version = "0.9.8"
 specs = "audio.cpp/model_specs"
 specs_in = "program"
 
+[local_gguf]
+architecture = "audiocpp"
+family_key = "audiocpp.model_spec.family"
+
 [speak.audio8_tts]
 name = "Audio8 TTS"
 ref = "audio-cpp/Audio8-TTS-Realistic-0.6b-GGUF"

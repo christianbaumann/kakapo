@@ -128,7 +128,7 @@ def add(workspace, record, describe) -> str:
         doc = _read()
         mine = doc["workspaces"].setdefault(ws, {})
         for other, was in mine.items():
-            if was["digest"] == record["digest"] and same(was["real"], record["real"]):
+            if was["digest"] == record["digest"] and was.get("package") == record.get("package") and same(was["real"], record["real"]):
                 return other
         if pid in mine or final.exists():
             raise ValueError("This local model is already registered.")
@@ -195,21 +195,34 @@ def repo_of(folder) -> tuple | None:
     return (m[1].replace("--", "/"), folder.name, folder.parents[2]) if m else None
 
 
+def snapshot(folder) -> tuple | None:
+    """Also recognize packages nested inside a repository's revision."""
+    here = Path(folder)
+    return next((repo for p in (here, *here.parents) if (repo := repo_of(p))), None)
+
+
 def allowed_roots(real) -> list:
     """Where a file of the model may really be: its folder, and for a cache snapshot the cache's own blob stores."""
     real = Path(real)
     out = [real]
-    if repo := repo_of(real):
-        out += [real.parents[1] / "blobs", repo[2] / "blobs"]
+    for parent in (real, *real.parents):
+        if repo := repo_of(parent):
+            out += [parent.parents[1] / "blobs", repo[2] / "blobs"]
+            break
     return out
 
 
 def target(real, name) -> Path:
     """The regular file `name` of a model folder is. ValueError when it leads outside (allowed_roots) or is no file;
     FileNotFoundError when it is not there."""
-    path = Path(real) / name
-    if Path(name).name != name or name in ("", ".", ".."):
+    # Catalog packages may have nested sidecars. Only the final file can
+    # be a link (a snapshot's link to a blob). Reject Windows drives and ADS too.
+    parts = name.split("/")
+    if "\\" in name or ":" in name or any(p in ("", ".", "..") for p in parts):
         raise ValueError(f"{name!r} is not a file name.")
+    path = Path(real).joinpath(*parts)
+    if len(parts) > 1 and Path(os.path.realpath(path.parent, strict=True)) != path.parent:
+        raise ValueError("Linked sidecar directory.")
     final = Path(os.path.realpath(path, strict=True))
     # Only exact resolved ancestors authorize reads. The conservative comparisons
     # used to prevent deletion can conflate distinct names on case-sensitive volumes.
@@ -240,14 +253,17 @@ def status(record) -> tuple:
     except OSError:
         return "missing", MISSING
     files = record["files"]
-    if not files.keys() <= names:
+    if any(n not in names for n in files if "/" not in n):
         return "missing", MISSING
-    if {n for n in names if watched(n)} - files.keys():
+    if not record.get("package") and {n for n in names if watched(n)} - files.keys():
         return "changed", CHANGED
     try:
         real = os.path.realpath(folder)
         for name, was in files.items():
-            now = stat_of(target(real, name))
+            resolved = target(real, name)
+            if was.get("target") and str(resolved) != was["target"]:
+                return "changed", CHANGED
+            now = stat_of(resolved)
             if any(now[k] != was[k] for k in now):
                 return "changed", CHANGED
     except FileNotFoundError:  # a link whose blob was cleaned up

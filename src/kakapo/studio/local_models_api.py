@@ -1,6 +1,7 @@
 """Models used where the user keeps them, over HTTP. Only from this computer (plugins_api.require_local). mount(...) adds
 
-    POST   /api/models/local/inspect       {folder}: what the folder is and whether it can be used here, from its metadata.
+    POST   /api/models/local/scan          {folder}: discover candidates below a selected folder, without registering them
+    POST   /api/models/local/inspect       {folder, package?}: what the folder is and whether it can be used here, from its metadata.
                                            Nothing is written, hashed, started or asked of the network. `token` names the
                                            answer for add (15 minutes, this process)
     POST   /api/models/local/add           {token, name?, language?}: hashes the files in a job, then lists the model. {id, job};
@@ -29,7 +30,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from kakapo.runtime import discovery, external
+from kakapo.runtime import discovery, external, model_library
 from kakapo.runtime import local_inspect as li
 from kakapo.runtime import setup as su
 from kakapo.settings import WorkspaceSettings
@@ -47,6 +48,10 @@ SAID = {"en": "Hello. This is a test of the voice you added.", "zh": "你好，�
 class Folder(BaseModel):
     model_config = ConfigDict(extra="forbid")
     folder: str = Field(..., max_length=4096)
+
+
+class Inspect(Folder):
+    package: str | None = Field(None, min_length=64, max_length=64)
 
 
 class Add(BaseModel):
@@ -136,15 +141,15 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
             raise HTTPException(409, "This model cannot run on this computer.")
         return p
 
-    def look(folder):
+    def look(folder, package=None):
         try:
-            return li.inspect(folder, ws, registry=reg())
+            return li.inspect(folder, ws, registry=reg(), package=package)
         except li.BadFolder as ex:
             raise HTTPException(400, str(ex)) from None
 
-    def same_folder(found):
-        for pid, r in external.records(ws).items():
-            if external.same(r["real"], found.real) and r["family"] == found.family:
+    def same_folder(found, records):
+        for pid, r in records.items():
+            if r.get("package") == found.package and r["family"] == found.family and external.same(r["real"], found.real):
                 yield pid, r
 
     def used(p) -> str | None:
@@ -160,32 +165,55 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
             return "A step uses this model. Choose another one for it first."
         return None
 
-    @router.post("/api/models/local/inspect")
-    def inspect(body: Folder, request: Request):
+    def room_gb():
         from kakapo import memory
 
-        require_local(request)
-        f = look(body.folder)
-        audio = f.task in ("speech", "listening")
-        actions = [] if f.status != "ready" else ["add"] if audio else ["chat"]
+        return memory.budget_gb() if budget is None else budget() if callable(budget) else budget
+
+    def describe(f, registry, records, room, *, review, readiness):
+        from kakapo import memory
+
+        actions = [] if f.status != "ready" else ["chat"] if f.task == "chat" else ["add"]
         token = None
-        if actions:
+        if actions and review:
             token = secrets.token_urlsafe(24)
             with lock:
                 now = time.monotonic()
                 for t in [t for t, (_, until) in tokens.items() if until < now] + list(tokens)[:max(0, len(tokens) - TOKENS_MOST)]:
                     tokens.pop(t, None)
                 tokens[token] = (f, now + TOKEN_S)
-        room = memory.budget_gb() if budget is None else budget() if callable(budget) else budget
-        try:
-            existing = next((pid for pid, _ in same_folder(f)), None)
-        except external.InUse as ex:
-            raise HTTPException(409, str(ex)) from None
-        return {"token": token, "status": f.status, "problem": f.problem, "missing": f.missing, "folder": f.folder, "revisions": f.revisions,
+        existing = next((pid for pid, r in same_folder(f, records) if external.status(r)[0] == "ready"), None)
+        key = (f.runtime, f.folder if f.task == "chat" else None)
+        if f.status == "ready" and key not in readiness:
+            readiness[key] = li.runtime_ready(f, ws, registry)
+        return {"token": token, "package": f.package, "filename": f.filename, "status": f.status, "problem": f.problem, "missing": f.missing, "folder": f.folder, "revisions": f.revisions,
                 "name": f.name, "origin": f.origin, "task": f.task, "family": f.family, "runtime": f.runtime, "runtime_name": f.runtime_name,
-                "runtime_ready": f.status == "ready" and li.runtime_ready(f, ws, reg()), "languages": f.languages,
+                "runtime_ready": f.status == "ready" and readiness.get(key, False), "languages": f.languages,
                 "needs_language": f.needs_language, "bytes": f.bytes,
                 "hardware": memory.hardware(f.memory_gb, room) if f.memory_gb else None, "actions": actions, "existing": existing}
+
+    def registrations():
+        try:
+            return external.records(ws)
+        except external.InUse as ex:
+            raise HTTPException(409, str(ex)) from None
+
+    @router.post("/api/models/local/scan")
+    def scan(body: Folder, request: Request):
+        require_local(request)
+        registry = reg()
+        try:
+            result = model_library.scan(body.folder, ws, registry)
+        except li.BadFolder as ex:
+            raise HTTPException(400, str(ex)) from None
+        records, readiness, room = registrations(), {}, room_gb()
+        return {"models": [describe(f, registry, records, room, review=False, readiness=readiness) for f in result.models],
+                "skipped": result.skipped, "truncated": result.truncated}
+
+    @router.post("/api/models/local/inspect")
+    def inspect(body: Inspect, request: Request):
+        require_local(request)
+        return describe(look(body.folder, body.package), reg(), registrations(), room_gb(), review=True, readiness={})
 
     @router.post("/api/models/local/add")
     def add(body: Add, request: Request):
@@ -194,7 +222,7 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
             found, until = tokens.get(body.token, (None, 0))
         if found is None or until < time.monotonic():
             raise HTTPException(409, "Choose the folder again. This check has expired.")
-        if found.task not in ("speech", "listening"):
+        if not found.files or not found.facts:
             raise HTTPException(400, "Choose this model as a chat model instead.")
         if not li.current(found):
             raise HTTPException(409, "The folder changed after it was checked. Choose it again.")
@@ -204,12 +232,13 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
         name = li.clean_name(body.name or "") or found.name
         with lock:
             try:
-                for pid, r in same_folder(found):
+                for pid, r in same_folder(found, external.records(ws)):
                     if external.status(r)[0] == "ready":
                         return {"id": pid, "job": None}
             except external.InUse as ex:
                 raise HTTPException(409, str(ex)) from None
-            if (was := adding.get(found.real)) and jobs.busy(was["id"]):
+            key = (found.real, found.package)
+            if (was := adding.get(key)) and jobs.busy(was["id"]):
                 return was
 
             pid = li.new_id(found.family)
@@ -225,7 +254,7 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
                 return {"id": kept}
 
             out = {"id": pid, "job": jobs.start_task(pid, name, work)}
-            adding[found.real] = out
+            adding[key] = out
             return out
 
     def rehash(pid, found, where):
@@ -245,8 +274,8 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
 
         return work
 
-    def usable(folder):
-        found = look(folder)
+    def usable(folder, record):
+        found = look(folder, record.get("package"))
         if found.status != "ready" or not found.files:
             raise HTTPException(400, (found.problem or {"en": "This folder is not an audio model."})["en"])
         return found
@@ -282,13 +311,13 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
     @router.post("/api/models/local/{pid}/recheck")
     def recheck(pid: str, request: Request, body: Empty | None = None):
         record = known(pid, request)
-        found = usable(record["folder"])
+        found = usable(record["folder"], record)
         return {"job": jobs.start_task(pid, record["name"], rehash(pid, found, "These files are different. Add the folder as a new model."))}
 
     @router.post("/api/models/local/{pid}/locate")
     def locate(pid: str, body: Folder, request: Request):
         record = known(pid, request)
-        found = usable(body.folder)
+        found = usable(body.folder, record)
         return {"job": jobs.start_task(pid, record["name"], rehash(
             pid, found, "This folder holds different files. Choose the same model, or add this one as a new model."))}
 
@@ -306,15 +335,29 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
             out.parent.mkdir(parents=True, exist_ok=True)
             fresh = out.with_name("testing.wav")
             fresh.unlink(missing_ok=True)
-            hears = p.manifest.serves("transcribe/1")
+            op = record["contract"]
+            hears = op == "transcribe/1"
+            spec = p.manifest.op(op)
+            sample = resources.files("kakapo") / "studio" / "samples" / "local_test.wav"
+            item = {"key": "test"}
             if hears:
-                shutil.copyfile(resources.files("kakapo") / "studio" / "samples" / "local_test.wav", fresh)
-                op, item = "transcribe/1", {"key": "test", "audio": str(fresh), "times": False}
-                if SAMPLE_LANGUAGE in (p.manifest.op(op).languages or ()):
+                shutil.copyfile(sample, fresh)
+                item.update(audio=str(fresh), times=False)
+                if SAMPLE_LANGUAGE in (spec.languages or ()):
                     item["lang"] = SAMPLE_LANGUAGE
             else:
-                lang = (p.manifest.op("speak/1").languages or ("en",))[0]
-                op, item = "speak/1", {"key": "test", "text": sentence(p, ws), "lang": lang, "seed": 0, "voice": {"preset": "default"}, "out": str(fresh)}
+                item.update(out=str(fresh), seed=0)
+                if op in ("music/1", "sfx/1"):
+                    item.update(prompt="A quiet piano melody" if op == "music/1" else "Light rain on a roof", dur_s=5)
+                else:
+                    if "clone" in spec.voice.modes:
+                        item["voice"] = {"refs": [{"audio": str(sample), "text": "The quick brown fox jumps over the lazy dog."}]}
+                    else:
+                        item["voice"] = {"preset": spec.voice.default_preset} if spec.voice.default_preset else {}
+                    if op == "convert_voice/1":
+                        item["audio"] = str(sample)
+                    else:
+                        item.update(text=sentence(p, ws), lang=(spec.languages or ("en",))[0])
             run_id, done = f"local-test-{secrets.token_hex(4)}", threading.Event()
 
             def watch():  # Stop reaches a run the worker is making, too
@@ -339,7 +382,7 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
                     if wrong := faults(listen(fresh)):
                         raise ValueError(f"The test recording is {wrong[0]}.")
                     fresh.replace(out)
-                    result = {"task": "speech", "audio": f"/api/models/local/{pid}/sample?v={time.time_ns()}"}
+                    result = {"task": record["task"], "audio": f"/api/models/local/{pid}/sample?v={time.time_ns()}"}
             except Exception:
                 if stop():
                     raise su.Stopped from None
