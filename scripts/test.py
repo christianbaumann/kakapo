@@ -3,6 +3,7 @@
     .venv/bin/python scripts/test.py                       # every test file, -j the number of cores
     .venv/bin/python scripts/test.py -j 4 tests/test_books.py tests/test_design.py
     .venv/bin/python scripts/test.py --backend both -x     # as on a Mac, then as on Linux; stop at the first failure
+    .venv/bin/python scripts/test.py --shard 1/3           # a third of the files, for one of three computers
     .venv/bin/python scripts/test.py -- -k narration       # anything after -- goes to every pytest
 
 Use a separate process per file and start the slowest files first. Keep parameterized cases
@@ -34,6 +35,22 @@ def test_files(paths) -> list[Path]:
         p = Path(p).resolve()
         out += sorted(p.glob("test_*.py")) if p.is_dir() else [p]
     return out
+
+
+def shard(text: str) -> tuple[int, int]:
+    try:
+        i, n = map(int, text.split("/"))
+    except ValueError:
+        i = n = 0
+    if not 1 <= i <= n:
+        raise argparse.ArgumentTypeError(f"expected a part such as 1/3, got {text!r}")
+    return i, n
+
+
+def part(files: list[Path], i: int, n: int) -> list[Path]:
+    """Part i of n. Every file is in exactly one part, on any computer. The larger files are dealt out first: they tend
+    to take longer, and a new CI runner has no times of its own."""
+    return sorted(files, key=lambda f: (-f.stat().st_size, f.name))[i - 1::n]
 
 
 def read_times() -> dict:
@@ -155,6 +172,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Run the test files in parallel, one pytest per file.")
     ap.add_argument("paths", nargs="*", help="test files or folders (default: tests/)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="files at once (default: the number of cores)")
+    ap.add_argument("--shard", type=shard, metavar="I/N", help="run only part I of N of the files")
     ap.add_argument("--backend", choices=("mlx", "cuda", "both"), help="KAKAPO_BACKEND for the run; both: mlx, then cuda")
     ap.add_argument("-x", "--exitfirst", action="store_true", help="start no more files once one has failed")
     a = ap.parse_args(argv)
@@ -162,6 +180,11 @@ def main(argv=None) -> int:
     if not files:
         print("no test files found", file=sys.stderr)
         return 1
+    if a.shard:
+        files = part(files, *a.shard)
+        if not files:
+            print("no test files in this shard", file=sys.stderr)
+            return 1
     jobs = max(1, a.jobs)
     ok = True
     for backend in (("mlx", "cuda") if a.backend == "both" else (a.backend,)):
