@@ -31,6 +31,7 @@ export interface SavedScene {
   plan: Plan
   applied: boolean
   staged?: boolean
+  direction?: { provider: string; model: string; role: 'scene' }
   directed?: boolean
 }
 export interface ChapterPlans {

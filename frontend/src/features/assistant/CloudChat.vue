@@ -1,21 +1,34 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Cloud, Monitor, X } from '@lucide/vue'
 import { activate, approve, cloud, discard, disconnect, listModels, type Listing } from './cloud'
+import ScenePlanDialog from '../chapters/ScenePlanDialog.vue'
+import type { SkillPin } from '../../api/skills'
 import type { Scope } from './scope'
 import { documentKey } from './sessions'
 
 const props = defineProps<{
   scope: Scope
+  providers?: Record<string, string>
+  skill?: SkillPin
   ui: (en: string, zh: string) => string
   busy: boolean
   local?: string
 }>()
 const emit = defineEmits<{ fresh: []; disconnect: [] }>()
 const onThisComputer = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+const directing = ref(false)
 const dialog = ref<HTMLDialogElement>()
 const defaults = ref({ requests: 0, tokens: 0 })
-const provider = ref('openai')
+const provider = ref('')
+const providerName = computed(() => props.providers?.[provider.value])
+watch(
+  () => props.providers,
+  (available) => {
+    if (available && !available[provider.value]) provider.value = Object.keys(available)[0] ?? ''
+  },
+  { immediate: true },
+)
 const listing = ref<Listing>()
 const key = ref<HTMLInputElement>()
 const model = ref('')
@@ -38,6 +51,7 @@ watch(provider, clear)
 watch(
   () => documentKey(props.scope.context),
   () => {
+    directing.value = false
     clear()
     dialog.value?.close()
   },
@@ -66,7 +80,7 @@ async function submit() {
         if (generation === current) clear()
         return
       }
-      const label = (provider.value === 'openai' ? 'OpenAI' : 'Anthropic') + ' · ' + model.value
+      const label = providerName.value + ' · ' + model.value
       listing.value = undefined
       emit('fresh')
       activate(selected.ticket, label, usage)
@@ -83,7 +97,7 @@ async function submit() {
 </script>
 
 <template>
-  <div v-if="onThisComputer" class="provider-row">
+  <div v-if="onThisComputer && (cloud || providerName)" class="provider-row">
     <template v-if="cloud">
       <Cloud :size="15" />
       <div class="summary">
@@ -96,11 +110,28 @@ async function submit() {
           tokens</small
         >
       </div>
-      <button
-        type="button"
-        class="link"
-        @click="leave"
+      <template
+        v-if="
+          scope.context.workspace === 'script' &&
+          scope.context.book &&
+          scope.context.chapter &&
+          !scope.context.project
+        "
       >
+        <button type="button" class="link" :disabled="busy" @click="directing = true">
+          {{ ui('Direct passage…', '指导片段…') }}
+        </button>
+        <Teleport to="body">
+          <ScenePlanDialog
+            v-if="directing"
+            cloud-direction
+            :initial-skill="skill"
+            @close="directing = false"
+            @disconnect="leave"
+          />
+        </Teleport>
+      </template>
+      <button type="button" class="link" @click="leave">
         {{ ui('Disconnect', '断开连接') }}
       </button>
     </template>
@@ -123,8 +154,7 @@ async function submit() {
       <label
         >{{ ui('Provider', '服务商') }}
         <select v-model="provider" class="field" :disabled="pending">
-          <option value="openai">OpenAI</option>
-          <option value="anthropic">Anthropic · Claude</option>
+          <option v-for="(name, id) in providers" :key="id" :value="id">{{ name }}</option>
         </select>
       </label>
       <template v-if="!listing">
@@ -192,11 +222,11 @@ async function submit() {
           >
         </p>
         <p>
-          <b>{{ provider === 'openai' ? 'OpenAI' : 'Anthropic' }}{{ model ? ' · ' + model : '' }}</b>
+          <b>{{ providerName }}{{ model ? ' · ' + model : '' }}</b>
           {{
             ui(
-              ' receives your new messages, selected skill and relevant script, timeline and transcript text, including speaker and track names. Earlier chats, voice samples and audio stay local. Direction and rendering use local models.',
-              ' 将收到新消息、选定技能及相关剧本、时间线和转写文字，包括说话人和轨道名称。历史对话、声音样本和音频保留在本机。导演和渲染使用本地模型。',
+              ' receives your new messages, selected skill and relevant script, timeline and transcript text, including speaker and track names. Earlier chats, voice samples and audio stay local. Cloud direction requires separate approval. Rendering stays local.',
+              ' 将收到新消息、选定技能及相关剧本、时间线和转写文字，包括说话人和轨道名称。历史对话、声音样本和音频保留在本机。云端导演需要单独授权。渲染在本机完成。',
             )
           }}
         </p>

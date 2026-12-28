@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Pause, Play, Undo2, X } from '@lucide/vue'
 import { useStudio } from '../../stores/studio'
 import { production } from '../production/workspace'
 import { dirty, readScope, reloadChapter, saveDraft } from '../assistant/scope'
+import {
+  cloud,
+  reviewDirection,
+  sendDirection,
+  type DirectionReview,
+  type DirectionResult,
+} from '../assistant/cloud'
 import { localAudio } from '../assistant/protocol'
 import { serverText } from '../../api/shared'
-import { getSkills, skillSource, skillFields, type Skill } from '../../api/skills'
+import { getSkills, skillSource, skillFields, type Skill, type SkillPin } from '../../api/skills'
 import { seconds } from '../../components/audioTime'
 import BookScenes from './BookScenes.vue'
 import ScenePlanEditor from './ScenePlanEditor.vue'
@@ -23,7 +30,8 @@ import {
   type ReviewedLine,
 } from './scenePlan'
 
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ cloudDirection?: boolean; initialSkill?: SkillPin }>()
+const emit = defineEmits<{ close: []; disconnect: [] }>()
 const studio = useStudio()
 const ui = (en: string, zh: string) => (studio.lang === 'zh' ? zh : en)
 const {
@@ -37,15 +45,25 @@ const view = shallowRef<ChapterPlans>()
 const key = ref('')
 const saved = computed(() => view.value?.scenes[key.value])
 const skills = shallowRef<Skill[]>([])
-const skillId = ref('studio:cinematic-storytelling')
+const skillId = ref(props.cloudDirection ? '' : 'studio:cinematic-storytelling')
 const skill = computed(() => skills.value.find((s) => s.id === skillId.value))
 const brief = ref('')
 const staged = ref(true)
+const role = ref<'scene' | 'casting'>('scene')
+const reviewRequest = shallowRef<DirectionReview>()
+const consent = ref(false)
+const cast = ref<DirectionResult['cast']>()
+function clearRequest() {
+  reviewRequest.value = cast.value = undefined
+  consent.value = false
+}
 const first = ref(1)
 const last = ref(1)
 const lines = computed(() => {
   if (!view.value) return []
   if (saved.value) return sceneLines(view.value, saved.value.ids)
+  if (role.value === 'casting')
+    return availableRange({ ...view.value, scenes: {} }, first.value, last.value)
   return availableRange(view.value, first.value, last.value)
 })
 const startLine = (id: string) => (view.value?.lines.findIndex((l) => l.id === id) ?? -1) + 1
@@ -108,7 +126,9 @@ function discard() {
   revision.value = false
 }
 watch([plan, direct, refine], discard, { deep: true, flush: 'sync' })
+watch([first, last, brief, role, skillId, view], clearRequest, { flush: 'sync' })
 function openScene(id: string) {
+  clearRequest()
   discard()
   if (!id && view.value) {
     const range = nextRange(view.value, studio.selected)
@@ -147,8 +167,50 @@ async function load() {
   view.value = data
   const selected = data.lines[studio.selected]
   const existing = Object.entries(data.scenes).find(([, scene]) => scene.ids.includes(selected?.id))
-  openScene(existing?.[0] ?? '')
+  openScene(props.cloudDirection ? '' : (existing?.[0] ?? ''))
   skills.value = (await getSkills()).filter((s) => s.enabled)
+  const pinned = props.initialSkill
+  if (pinned && skills.value.some((s) => s.id === pinned.id && s.revision === pinned.revision))
+    skillId.value = pinned.id
+}
+function directPassage() {
+  const approval = reviewRequest.value
+  if (!cloud.value || !props.cloudDirection || (approval && !consent.value)) return
+  clearRequest()
+  void run(approval ? 'sending' : 'estimate', async () => {
+    if (approval) {
+      const result = await sendDirection(approval.token)
+      if (!current()) return
+      if (result.key) {
+        view.value = await api.read()
+        openScene(result.key)
+      } else {
+        cast.value = result.cast
+      }
+    } else {
+      const result = await reviewDirection({
+        context: readScope('chapter').context,
+        revision: view.value!.revision,
+        first: first.value,
+        last: last.value,
+        brief: brief.value,
+        role: role.value,
+        ...skillFields(skill.value),
+      })
+      if (
+        !current() ||
+        result.lines.length !== lines.value.length ||
+        result.lines.some((line, i) => {
+          const l = lines.value[i]
+          return line.id !== l.id || line.text !== l.text || line.role !== l.role
+        })
+      )
+        throw new Error(ui('The passage changed. Reopen the plan.', '片段已变化，请重新打开计划。'))
+      reviewRequest.value = result
+    }
+    await nextTick()
+    if (body.value) body.value.scrollTop = body.value.scrollHeight
+  })
 }
 function write(action: 'plan' | 'save' | 'apply' | 'undo' | 'forget') {
   void run(action, async () => {
@@ -266,6 +328,7 @@ onBeforeUnmount(() => {
     ref="dialog"
     class="scene-plan"
     aria-labelledby="scene-title"
+    @keydown.stop
     @cancel.prevent="close"
     @close="emit('close')"
   >
@@ -292,6 +355,17 @@ onBeforeUnmount(() => {
         </select>
       </label>
       <template v-if="!saved">
+        <label v-if="cloudDirection">
+          {{ ui('Ask', '请求') }} · {{ cloud?.label }}
+          <select v-model="role">
+            <option value="scene">
+              {{ ui('Scene plan with delivery and sound cues', '场景计划、表演指导和音效') }}
+            </option>
+            <option value="casting">
+              {{ ui('Voice suggestions for each speaker', '为每位说话人推荐声音') }}
+            </option>
+          </select>
+        </label>
         <div class="row">
           <label
             >{{ ui('From line', '起始行')
@@ -345,24 +419,88 @@ onBeforeUnmount(() => {
             "
           />
         </label>
-        <label class="row">
-          <input type="checkbox" v-model="staged" />
-          {{ ui('Plan in stages', '分步规划') }}
-        </label>
-        <p>
-          {{
-            staged
-              ? ui(
-                  'AI Kakapo plans the story, performances, ambience, actions, optional music and mix in separate passes. Uncheck for a quicker single pass.',
-                  'AI Kakapo 分步规划剧情、演绎、环境声、动作音效、可选配乐和混音。取消勾选可快速一次完成。',
+        <template v-if="cloudDirection">
+          <p v-if="role === 'casting'">
+            {{
+              ui(
+                'Get voice descriptions to try in Voice design. Your cast stays unchanged.',
+                '生成可用于声音设计的描述。不会更改当前配音。',
+              )
+            }}
+          </p>
+          <p v-else>
+            {{
+              ui(
+                'Creates an editable scene draft. Audio, preview and refinement stay local.',
+                '创建可编辑的场景草稿。音频、试听与优化均在本地完成。',
+              )
+            }}
+          </p>
+          <section v-if="reviewRequest" class="review" aria-live="polite">
+            <b>{{ cloud?.label }} · {{ ui('Lines', '行') }} {{ first }}–{{ last }}</b>
+            <p>
+              {{ ui('1 request · estimated reservation', '1 次请求 · 预计预留') }}
+              {{ reviewRequest.reserved.toLocaleString() }} tokens ·
+              {{ (reviewRequest.cloudUsage.maxTokens - reviewRequest.cloudUsage.tokens).toLocaleString() }}
+              {{ ui('tokens left across', '剩余 tokens，剩余') }}
+              {{ reviewRequest.cloudUsage.maxRequests - reviewRequest.cloudUsage.requests }}
+              {{ ui('requests', '次请求') }}
+            </p>
+            <p>
+              {{
+                ui(
+                  'Shares the passage above, speaker labels, skill instructions and brief. Provider charges may apply.',
+                  '将发送上述文字、说话人、技能说明和创作要求。服务商可能收费。',
                 )
-              : ui('AI Kakapo plans the whole scene in one pass.', 'AI Kakapo 一次完成整个场景的规划。')
-          }}
-          {{ ui('You can edit the plan before rendering.', '生成音频前可以编辑计划。') }}
-        </p>
+              }}
+              {{
+                role === 'scene'
+                  ? ui(
+                      'Includes timing, duration limits and delivery controls.',
+                      '包括时间、时长限制与表演控制选项。',
+                    )
+                  : ''
+              }}
+            </p>
+            <label class="row"
+              ><input type="checkbox" v-model="consent" />
+              {{
+                ui(
+                  'Use this model for direction too, just for this request',
+                  '仅本次请求也使用该模型进行指导',
+                )
+              }}
+            </label>
+          </section>
+          <section v-if="cast" class="passage" aria-live="polite">
+            <p v-for="voice in cast" :key="voice.role">
+              <b>{{ voice.role }}</b> · {{ voice.description }}
+            </p>
+          </section>
+        </template>
+        <template v-else>
+          <label class="row">
+            <input type="checkbox" v-model="staged" />
+            {{ ui('Plan in stages', '分步规划') }}
+          </label>
+          <p>
+            {{
+              staged
+                ? ui(
+                    'AI Kakapo plans the story, performances, ambience, actions, optional music and mix in separate passes. Uncheck for a quicker single pass.',
+                    'AI Kakapo 分步规划剧情、演绎、环境声、动作音效、可选配乐和混音。取消勾选可快速一次完成。',
+                  )
+                : ui('AI Kakapo plans the whole scene in one pass.', 'AI Kakapo 一次完成整个场景的规划。')
+            }}
+            {{ ui('You can edit the plan before rendering.', '生成音频前可以编辑计划。') }}
+          </p>
+        </template>
       </template>
       <template v-else-if="plan">
         <p>
+          <span v-if="saved.direction"
+            >{{ saved.direction.provider }} · {{ saved.direction.model }} ·
+          </span>
           {{ saved.title }} · {{ saved.skill_revision.slice(0, 8) }} ·
           {{ saved.staged ? ui('Planned in stages', '分步规划') : ui('Quick plan', '快速规划') }}
           {{ saved.brief ? ' · ' + saved.brief : '' }}
@@ -420,6 +558,7 @@ onBeforeUnmount(() => {
           <label class="row">
             <input type="checkbox" v-model="refine" />
             {{ ui('Review and refine the preview', '检查并优化试听') }}
+            {{ saved.direction ? ui('(local)', '（本地）') : '' }}
           </label>
           <p v-if="refine">
             {{
@@ -539,6 +678,9 @@ onBeforeUnmount(() => {
               ? ui('Planning scene…', '正在规划场景…')
               : ui('Working…', '处理中…')
         }}</span>
+        <button v-if="busy === 'sending'" class="btn" @click="emit('disconnect')">
+          {{ ui('Stop and disconnect', '停止并断开连接') }}
+        </button>
         <button v-if="busy === 'preview' || busy === 'plan'" class="btn" :disabled="stopping" @click="stop">
           {{ ui('Stop', '停止') }}
         </button>
@@ -549,6 +691,20 @@ onBeforeUnmount(() => {
         <button class="btn danger" @click="write('forget')">{{ ui('Remove plan', '移除计划') }}</button>
       </template>
       <button v-else-if="!view" class="btn" @click="run('load', load)">{{ ui('Retry', '重试') }}</button>
+      <button
+        v-else-if="!saved && cloudDirection"
+        class="btn primary"
+        :disabled="
+          !cloud ||
+          !lines.length ||
+          !skill ||
+          skill.needs.some((n) => n.status !== 'ready') ||
+          (!!reviewRequest && !consent)
+        "
+        @click="directPassage"
+      >
+        {{ reviewRequest ? ui('Send once', '发送一次') : ui('Review request', '检查请求') }}
+      </button>
       <button
         v-else-if="!saved"
         class="btn primary"

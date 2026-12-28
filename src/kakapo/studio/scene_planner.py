@@ -84,10 +84,17 @@ beat for the whole sound. Give plot-changing sounds this space. Use anchor only 
 overlap the exact words. For music use anchor. Always copy a unique anchor as evidence, even for a separate beat.
 """
 _ONLY = "Return the JSON only.\n"
-_INSTRUCTIONS = (_SCENE + "Return JSON with:\n" + _INTENT + _DIRECTIONS + _DELIVERY + _PAUSES + _SETTINGS + _BACKGROUND +
-                 f"- cues: one-time actions or music only. At most {MAX_CUES} sounds including ambience. " +
-                 _CUES + _PLACEMENT +
-                 f"Supply gain_db ({GAIN_DB[0]} to {GAIN_DB[1]} relative to speech) on cues and backgrounds.\n" + _ONLY)
+
+
+def _whole_rules(delivery):
+    return (_SCENE + "Return JSON with:\n" + _INTENT + _DIRECTIONS + delivery + _PAUSES + _SETTINGS + _BACKGROUND +
+            f"- cues: one-time actions or music only. At most {MAX_CUES} sounds including ambience. " +
+            _CUES + _PLACEMENT +
+            f"Supply gain_db ({GAIN_DB[0]} to {GAIN_DB[1]} relative to speech) on cues and backgrounds.\n")
+
+
+_WHOLE = _whole_rules(_DELIVERY)
+_INSTRUCTIONS = _WHOLE + _ONLY
 
 # Earlier decisions are passed back as data. Each request can only fill its own part of the plan.
 _TASKS = {
@@ -303,7 +310,10 @@ def _read(text):
     text = model_stream.visible(text).strip()
     if fence := _FENCE.fullmatch(text):
         text = fence[1]
-    data = agent.decode(text)
+    return _usual_gaps(agent.decode(text))
+
+
+def _usual_gaps(data):
     # Constrained decoders often skip optional fields. Ask for an explicit
     # choice, then represent "keep the existing gap" the same way as the editor.
     if isinstance(data, dict) and isinstance(data.get("directions"), list):
@@ -386,6 +396,41 @@ def _generated(answer, lines, instructions):
     return plan
 
 
+def _whole(answer, scene, lines, data, instructions):
+    """A complete answer to _WHOLE as a plan. Its settings become the ambience that opens the cue list."""
+    if isinstance(answer, dict) and "cues" in answer:
+        spaces = _spaces(answer.pop("new_setting_lines", []), scene)
+        beds = _backgrounds(answer.pop("backgrounds", []), spaces, data, MAX_CUES)
+        answer["cues"] = beds + _one_shots(answer["cues"])
+    return _generated(answer, lines, instructions)
+
+
+def _delivery_rules(controls):
+    moods = None
+    if controls.get("mode") == "mood":
+        moods = [*controls["choices"], ""]
+        rules = "For delivery copy one exact mood from controls.choices. Use an empty string for a pause alone.\n"
+    elif controls.get("mode") == "words":
+        rules = (f"Write delivery in the line's language unless the brief requests another. "
+                  f"Use a few short playable words about feeling, energy or pace. Maximum {WORDS_MAX} characters. "
+                  "Keep sound design, music and production instructions out of delivery.\n")
+    else:
+        rules = _DELIVERY
+        if controls.get("mode") == "notes":
+            rules += "Delivery is a note for the reader. This voice model cannot perform written instructions.\n"
+    return rules, moods
+
+
+def _check_delivery(plan, controls):
+    _, moods = _delivery_rules(controls)
+    if controls.get("mode") == "words":
+        for row in plan["directions"]:
+            if len(row["delivery"]) > WORDS_MAX:
+                raise ValueError(f"Shorten delivery for {row['line_id']} to at most {WORDS_MAX} characters.")
+    if moods and any(row["delivery"] not in moods for row in plan["directions"]):
+        raise ValueError("Select each delivery from controls.choices.")
+
+
 def _staged(director, scene, lines, data, controls):
     """Each step returns a validated, increasingly complete plan. Only the final plan leaves this function."""
     def step(stage, previous, wanted, *, reserve=0):
@@ -402,17 +447,8 @@ def _staged(director, scene, lines, data, controls):
         rules += _TASKS[stage]
         if stage == "directions":
             request = dict(request, controls=controls)
-            if controls.get("mode") == "mood":
-                moods = [*controls["choices"], ""]
-                rules += "For delivery copy one exact mood from controls.choices. Use an empty string for a pause alone.\n"
-            elif controls.get("mode") == "words":
-                rules += (f"Write delivery in the line's language unless the brief requests another. "
-                          f"Use a few short playable words about feeling, energy or pace. Maximum {WORDS_MAX} characters. "
-                          "Keep sound design, music and production instructions out of delivery.\n")
-            else:
-                rules += _DELIVERY
-                if controls.get("mode") == "notes":
-                    rules += "Delivery is a note for the reader. This voice model cannot perform written instructions.\n"
+            delivery, moods = _delivery_rules(controls)
+            rules += delivery
             rules += _PAUSES
         if stage == "backgrounds":
             # A location recording needs the passage but no acting notes or timing to imitate.
@@ -450,12 +486,8 @@ def _staged(director, scene, lines, data, controls):
             else:
                 candidate.update(answer)
             plan = _generated(candidate, lines, rules)
-            if stage == "directions" and controls.get("mode") == "words":
-                for row in plan["directions"]:
-                    if len(row["delivery"]) > WORDS_MAX:
-                        raise ValueError(f"Shorten delivery for {row['line_id']} to at most {WORDS_MAX} characters.")
-            if moods and any(row["delivery"] not in moods for row in plan["directions"]):
-                raise ValueError("Select each delivery from controls.choices.")
+            if stage == "directions":
+                _check_delivery(plan, controls)
             return plan
 
         return structured(director, rules, request, schema, validate, wanted, stage=stage)
@@ -470,6 +502,20 @@ def _staged(director, scene, lines, data, controls):
     return scene_mix_plan.mix(director, data, plan)
 
 
+def _inputs(skill, brief, lines, timing, max_cue_s):
+    """The scene by line id, and the data a request about it carries. ValueError says which input is wrong."""
+    if not isinstance(skill, skills.Skill):
+        raise ValueError("Choose a skill for this scene.")
+    scene = _scene(lines)
+    _text(brief, "The brief", MAX_BRIEF, empty=True)
+    body = _text(skill.body, "The skill", skills.MAX_BODY)
+    data = dict(lines=lines if not timing else [dict(line, **timing.get(line["id"], {})) for line in lines])
+    if max_cue_s:
+        data["max_cue_s"] = max_cue_s
+    data.update(guidance=body, brief=brief)
+    return scene, data
+
+
 def plan_scene(studio, skill, brief, lines, *, project=None, timing=None, max_cue_s=None, staged=False, controls=None, skill_id=None):
     """One reviewed skill and one scene -> a validated plan, from the local model that holds Studio's conversation.
 
@@ -477,29 +523,13 @@ def plan_scene(studio, skill, brief, lines, *, project=None, timing=None, max_cu
     text, as in every other request. Raises ValueError when the input or both answers are invalid or no suitable
     model is chosen; a stop, a timeout or a model that cannot run is raised unchanged. There is no offline plan.
     """
-    if not isinstance(skill, skills.Skill):
-        raise ValueError("Choose a skill for this scene.")
-    scene = _scene(lines)
-    _text(brief, "The brief", MAX_BRIEF, empty=True)
-    body = _text(skill.body, "The skill", skills.MAX_BODY)
+    scene, data = _inputs(skill, brief, lines, timing, max_cue_s)
     director = Director(project)
     if not director.conversing:
         raise ValueError("Choose a suitable local language model in Models and try again.")
-    scored = lines if not timing else [dict(line, **timing.get(line["id"], {})) for line in lines]
-    data = dict(lines=scored)
-    if max_cue_s:
-        data["max_cue_s"] = max_cue_s
-    data.update(guidance=body, brief=brief)
     if staged:
         if skill_id is not None:
             director.selected_skill = guidance.Selection(studio, skill_id, skill.revision)
         return _staged(director, scene, lines, data, controls or {})
-
-    def quick(answer):
-        if isinstance(answer, dict) and "cues" in answer:
-            spaces = _spaces(answer.pop("new_setting_lines", []), scene)
-            beds = _backgrounds(answer.pop("backgrounds", []), spaces, data, MAX_CUES)
-            answer["cues"] = beds + _one_shots(answer["cues"])
-        return _generated(answer, lines, _INSTRUCTIONS)
-
-    return structured(director, _INSTRUCTIONS, data, _schema(scene), quick, 1500 + 70 * len(scene))
+    return structured(director, _INSTRUCTIONS, data, _schema(scene),
+                      lambda answer: _whole(answer, scene, lines, data, _INSTRUCTIONS), 1500 + 70 * len(scene))

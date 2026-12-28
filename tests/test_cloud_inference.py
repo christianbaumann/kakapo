@@ -411,3 +411,25 @@ def test_cloud_models_are_not_offered_to_local_work():
     from kakapo import llm_providers
 
     assert not set(cloud_inference.PROVIDERS) & set(llm_providers.KINDS)
+
+
+def test_new_adapter_has_its_own_catalog_authentication_and_inference_contract(monkeypatch, server):
+    """Exercise a different transport on loopback without a provider branch in chat or direction."""
+    adapter = cloud_inference._Adapter(
+        label="Test provider", host="example.invalid", catalog="/models", cursor="page",
+        authorization=lambda key: {"X-Test-Auth": key}, endpoint="/infer",
+        encode=lambda model, messages, tools: dict(engine=model, prompt=messages, actions=tools),
+        decode=lambda value: (None, value["answer"], []), input_counts=("used",))
+    monkeypatch.setitem(cloud_inference._ADAPTERS, "fixture", adapter)
+    server.reply = [
+        (200, {}, dict(data=[], has_more=True, last_id="page 2")),
+        (200, {}, dict(data=[dict(id="some-model")])),
+        (200, {}, dict(answer="Ready", usage=dict(used=11, output_tokens=7))),
+    ]
+    assert cloud_inference.models("fixture", KEY) == ["some-model"]
+    assert chat("fixture") == dict(message=dict(role="assistant", content="Ready", tool_calls=[]), usage=SPENT)
+    assert [req.path for req in server.seen] == ["/models", "/models?page=page%202", "/infer"]
+    for req in server.seen:
+        assert req.headers["X-Test-Auth"] == KEY
+        assert not {"Authorization", "x-api-key"} & req.headers.keys()
+    assert server.seen[-1].body == dict(engine="some-model", prompt=MESSAGES, actions=TOOLS)

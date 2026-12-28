@@ -1,6 +1,6 @@
 # Optional cloud models in AI Kakapo
 
-Phase 1 implements foreground cloud chat. Optional cloud direction and account sign-in remain planned. See [the user guide](../ASSISTANT.md#start-a-cloud-chat) for the available controls.
+Phase 1 implements foreground cloud chat. Phase 2 adds separately approved direction for a single passage. Account sign-in remains planned. See [the user guide](../ASSISTANT.md#start-a-cloud-chat) for the available controls.
 
 ### Phase 1 tool permissions
 
@@ -59,6 +59,12 @@ An API key provides inference. Connecting an external agent is a separate route.
 - **Build a small, explicit outbound payload.** Start without earlier messages, compacted summaries, saved drafts or restored tool history. Include only authorized text from the new conversation. Inspect tool definitions, inputs, results and errors as well as the initial prompt. Use opaque handles in place of local paths. Exclude unrelated library items, other documents, raw recordings, voice references, attachments, hook output and secrets. Keep subagents and background work outside the grant.
 - **Keep approvals local.** A skill supplies instructions and a provider can request tools. Studio still validates each action, rights, selection revision, budgets and approval. Consent to send text grants no edit, installation, export or code execution rights.
 - **Bound usage.** Set per-chat request and token limits shared by all attempts. Reserve capacity before sending, account for actual usage, and display counts. Show no dollar estimate without reliable pricing. A missing key, refusal, rate limit, revoked access, unavailable model or uncertain charge pauses work with a clear explanation. Never silently switch providers or fall back to local inference.
+
+## Phase 2 direction
+
+[Direct passage](../ASSISTANT.md#direct-a-passage-with-the-chat-model) is available from the active cloud chat in a saved chapter script. The local review endpoint prepares a bounded request without contacting the provider. Each grant can hold one pending review. Its five-minute, single-use token binds the document revision, selected lines, skill, brief, model, role, usage estimate and exact outbound request. A new chat turn or review invalidates the token.
+
+Sending consumes the token and rebuilds the request before making one call. The provider sees numbered lines, never internal identifiers. The casting role returns descriptions keyed to the existing speaker labels. The scene role uses the quick planner's schema, restores the original identifiers locally and saves a new editable draft after rechecking the source. There is no response cache. Provider, model and role identify the saved draft's origin. Neither role reads chat history or sends its reply to later turns.
 
 ## Integration points
 

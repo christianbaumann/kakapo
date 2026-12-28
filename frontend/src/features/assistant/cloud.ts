@@ -1,4 +1,5 @@
 import { shallowRef } from 'vue'
+import type { SceneLine } from '../chapters/scenePlan'
 import type { Context } from './protocol'
 
 export interface Usage {
@@ -90,3 +91,19 @@ export async function withCloud<T extends { cloudUsage?: Usage }>(ask: (ticket: 
     throw error
   }
 }
+
+export interface DirectionReview {
+  token: string
+  lines: SceneLine[]
+  reserved: number
+  cloudUsage: Usage
+}
+export interface DirectionResult {
+  key?: string
+  cast?: { role: string; description: string }[]
+  cloudUsage: Usage
+}
+export const reviewDirection = (body: object) =>
+  withCloud((ticket) => post<DirectionReview>('direction/review', ticket, body))
+export const sendDirection = (token: string) =>
+  withCloud((ticket) => post<DirectionResult>('direction/send', ticket, { token, accepted: true }))

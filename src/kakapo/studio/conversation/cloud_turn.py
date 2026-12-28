@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import json
-import re
 
 from . import function_calls
 from .cloud import PROVIDERS, Paused
+from .cloud_text import has_local_path
 from .director import Director, project_scope
 
 # Closed, static editor contracts only. Never forward the registry, model overrides,
@@ -28,12 +28,6 @@ INSTRUCTIONS = (
     "Do not claim it ran. If an action is unavailable, explain what is missing. Refer only to visible text, "
     "numbers and times. Transcript segments and script lines are numbered from one. Never guess missing audio."
 )
-# Withhold the entire field if it contains a local path, including spaces.
-# A pronunciation delimited by slashes (e.g. /hɛloʊ/) is ordinary text.
-_PATH = re.compile(r"""(?ix)
-    file:/{2} | (?<![a-z])[a-z]:[\\/] | \\\\ | ~/
-    | (?<![\w:/]) / (?![^/\s]+/(?:[\s.,!?)"']|$)) [^/\s"']
-""")
 
 
 def _fields(row, fields):
@@ -41,7 +35,7 @@ def _fields(row, fields):
     for key in fields.split():
         value = row.get(key)
         if isinstance(value, str):
-            clean[key] = "[local path withheld]" if _PATH.search(value) else value
+            clean[key] = "[local path withheld]" if has_local_path(value) else value
         elif type(value) in (bool, int, float):
             clean[key] = value
     return clean

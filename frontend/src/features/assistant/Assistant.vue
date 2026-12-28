@@ -819,7 +819,7 @@ onUnmounted(() => {
           <X :size="17" />
         </button>
       </header>
-      <CloudChat :scope="scope" :ui="ui" :busy="busy || switching" :local="guide?.model" @fresh="newConnection" @disconnect="endConnection" />
+      <CloudChat :scope="scope" :providers="guide?.cloudProviders" :skill="skill" :ui="ui" :busy="busy || switching" :local="guide?.model" @fresh="newConnection" @disconnect="endConnection" />
       <p v-if="saved?.cloud && !cloud" class="assistant-note" role="status">
         {{ ui('Cloud chat disconnected. Start a new chat to continue.', '云端对话已断开。请新建对话以继续。') }}
       </p>

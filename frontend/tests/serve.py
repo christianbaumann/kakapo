@@ -12,15 +12,15 @@ from unittest.mock import patch
 import uvicorn
 from fastapi import HTTPException, Request
 
-from tests.helpers import WorkspaceCase, clip, optional_worker_fixture, speech_engine
-from tests.test_music_duck_repair import music_duck_fixture
-from tests.test_projects_api import wav_bytes
-from tests.test_recording_review import recording_review_fixture
 from kakapo.project.store import ProjectStore
 from kakapo.runtime import setup
 from kakapo.studio import server
 from kakapo.studio.conversation import agent
 from kakapo.studio.conversation.director import Director
+from tests.helpers import WorkspaceCase, clip, optional_worker_fixture, speech_engine
+from tests.test_music_duck_repair import music_duck_fixture
+from tests.test_projects_api import wav_bytes
+from tests.test_recording_review import recording_review_fixture
 
 # Match the optional-model rows simulated below, without requiring the real worker.
 optional_root = tempfile.TemporaryDirectory()
@@ -202,11 +202,10 @@ def test_studio(engine, model=None):
     """Install a disposable extension just like one registered by a Studio host."""
     from pydantic import Field
 
-    from kakapo.studio.conversation import timeline_ops
-    from kakapo.studio.conversation.planning import Args
-
     # Exercise the real cloud adapters without network access or credentials.
     from kakapo import cloud_inference
+    from kakapo.studio.conversation import timeline_ops
+    from kakapo.studio.conversation.planning import Args
 
     def exchange(provider, key, method, path, body, deadline):
         assert key == "disposable-test-only"
@@ -215,7 +214,23 @@ def test_studio(engine, model=None):
         payload = json.loads(body)
         assert payload["model"] == "mock-chat" and key not in str(payload)
         usage = dict(input_tokens=36, output_tokens=4)
-        if provider == "openai":
+        tools = {tool["name"] for tool in payload.get("tools", [])}
+        if tools in ({"suggest_cast"}, {"submit_scene_plan"}):
+            name = next(iter(tools))
+            if name == "suggest_cast":
+                args = dict(cast=[dict(role="NARRATOR", description="Calm, deliberate pace")])
+            else:
+                tool = payload["tools"][0]
+                schema = tool["input_schema"] if provider == "anthropic" else tool["parameters"]
+                delivery = schema["properties"]["directions"]["items"]["properties"]["delivery"]
+                choice = delivery.get("enum", ["quiet"])[0]
+                args = dict(intent="Wait for the train.", directions=[dict(line_id="1", delivery=choice)], cues=[])
+            if provider == "openai":
+                answer = dict(status="completed", usage=usage, output=[
+                    dict(type="function_call", name=name, arguments=json.dumps(args))])
+            else:
+                answer = dict(stop_reason="tool_use", usage=usage, content=[dict(type="tool_use", name=name, input=args)])
+        elif provider == "openai":
             answer = dict(status="completed", usage=usage, output=[
                 dict(type="message", content=[dict(type="output_text", text="OpenAI test response")])])
         else:

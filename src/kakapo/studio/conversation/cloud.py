@@ -76,6 +76,7 @@ class Grant:
         self.stop = None
         self.model = self.document = self.session = None
         self.turn = None
+        self.pending_direction = None
         self.history = []
         self.calls = self.tokens = 0
         self.estimated = False
@@ -89,6 +90,7 @@ class Grant:
         self.key = None
         if stop := self.stop:
             stop.set()
+        self.pending_direction = None
         self.history.clear()
 
     def approve(self, service, consent, ctx):
@@ -120,19 +122,25 @@ class Grant:
             raise Paused("Use interactive chat without attachments or start a fresh conversation.")
         _policy(service, ctx)
         director = CloudDirector(self, service, ctx)
-        self.stop = cancellation.current() or threading.Event()
-        try:
-            with cancellation.using(self.stop):
-                self.check()
-                card = service.ask(body, cloud=director)
-        finally:
-            self.stop = None
+        self.pending_direction = None
+        with self.running():
+            card = service.ask(body, cloud=director)
         self.session, self.turn = card.get("session"), card.get("turn")
         self.check()
         self.history = (self.history + director.exchange)[-12:]
         return dict(card, cloudUsage=self.usage())
 
-    def generate(self, service, ctx, messages, tools):
+    @contextlib.contextmanager
+    def running(self):
+        self.stop = cancellation.current() or threading.Event()
+        try:
+            with cancellation.using(self.stop):
+                self.check()
+                yield
+        finally:
+            self.stop = None
+
+    def estimate(self, messages, tools):
         self.check()
         try:
             client = cloud_inference.completion(self.provider, self.model, self.key)
@@ -143,6 +151,10 @@ class Grant:
             raise Paused("This selection is too large for the cloud model. Choose a shorter passage.")
         if self.calls >= self.max_calls or self.tokens + needed > self.max_tokens:
             raise Paused(LIMIT)
+        return client, needed
+
+    def generate(self, service, ctx, messages, tools):
+        client, needed = self.estimate(messages, tools)
         _policy(service, ctx)
         cancellation.checkpoint()
         self.check()
@@ -168,8 +180,8 @@ class Grant:
         except Exception:
             self.estimated = True
             raise Paused(FAILED) from None
-        self.check()
         cancellation.checkpoint()
+        self.check()
         return answer
 
 
@@ -227,7 +239,10 @@ class Connections:
 
 
 def mount(router, service):
+    from . import cloud_direction
+
     connections = Connections()
+    cloud_direction.mount(router, service, connections)
 
     @router.post("/cloud/models")
     def models(provider: str, request: Request, response: Response):

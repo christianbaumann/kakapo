@@ -121,6 +121,7 @@ When:
 **Cloud chat** is optional. Starting a [cloud chat](ASSISTANT.md#start-a-cloud-chat) authorizes text requests to
 the chosen OpenAI or Anthropic account for this conversation. This can include the selected skill, names, transcript
 and manuscript text. The account's billing and retention terms apply. Audio files and voice references stay local.
+[Direction](ASSISTANT.md#direct-a-passage-with-the-chat-model) requires approval for each passage. The request includes the brief, speaker names, selected text and skill guidance. A scene request can include timing, duration limits and delivery controls.
 Cloud chat and remote plugin execution have independent permissions. Neither enables the other.
 
 **Remote plugins** require their own setup. A plugin whose variant

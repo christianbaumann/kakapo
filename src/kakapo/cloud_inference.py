@@ -21,12 +21,12 @@ import socket
 import ssl
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import quote
 
 from kakapo import cancellation, llm_builtin, portable
 
-PROVIDERS = {"openai": "OpenAI", "anthropic": "Anthropic"}
-_HOSTS = {"openai": "api.openai.com", "anthropic": "api.anthropic.com"}
 ANTHROPIC_VERSION = "2026-10-21"
 
 # The providers do not state these for every model, so they are assumptions. A smaller model refuses the request.
@@ -98,7 +98,7 @@ def _connect(provider):
             context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         except ImportError:
             pass
-    return http.client.HTTPSConnection(_HOSTS[provider], 443, timeout=CONNECT_TIMEOUT,
+    return http.client.HTTPSConnection(_ADAPTERS[provider].host, 443, timeout=CONNECT_TIMEOUT,
                                        context=context or ssl.create_default_context())
 
 
@@ -131,10 +131,7 @@ class _Guard:
 def _exchange(provider, key, method, path, body, deadline):
     """One HTTP exchange -> (status, bytes). Raises CloudError or cancellation.Stopped, never a transport error."""
     headers = {"Accept": "application/json", "Accept-Encoding": "identity", "User-Agent": "Kakapo-Studio"}
-    if provider == "openai":
-        headers["Authorization"] = "Bearer " + key
-    else:
-        headers.update({"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION})
+    headers.update(_ADAPTERS[provider].authorization(key))
     if body is not None:
         headers["Content-Type"] = "application/json"
     cancellation.checkpoint()
@@ -207,7 +204,7 @@ def _call(provider, key, method, path, body, deadline):
 
 
 def _checked(provider, key):
-    if provider not in _HOSTS:
+    if provider not in _ADAPTERS:
         raise _unsent("request")
     if not isinstance(key, str) or not _KEY.fullmatch(key):
         raise _unsent("key")
@@ -218,10 +215,10 @@ def models(provider, key):
     """The ids the account may use, in the provider's order. The list does not say which can hold a chat."""
     _checked(provider, key)
     deadline = time.monotonic() + LIST_TIMEOUT
-    cursor = "after" if provider == "openai" else "after_id"
-    query, found = "" if provider == "openai" else "?limit=1000", []
+    adapter = _ADAPTERS[provider]
+    url, found = adapter.catalog, []
     for _ in range(MAX_PAGES):
-        page = _call(provider, key, "GET", "/v1/models" + query, None, deadline)
+        page = _call(provider, key, "GET", url, None, deadline)
         rows, last = page.get("data"), page.get("last_id")
         if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("id"), str) for row in rows):
             break
@@ -230,7 +227,8 @@ def models(provider, key):
             return list(dict.fromkeys(found))
         if not isinstance(last, str) or not last:
             break
-        query = ("?" if provider == "openai" else "?limit=1000&") + f"{cursor}={quote(last, safe='')}"
+        separator = "&" if "?" in adapter.catalog else "?"
+        url = f"{adapter.catalog}{separator}{adapter.cursor}={quote(last, safe='')}"
     raise CloudError("unreadable", status=200)
 
 
@@ -376,12 +374,33 @@ def _anthropic_answer(answer):
     return None, "".join(texts), calls
 
 
-_WIRE = {
-    "openai": ("/v1/responses", _openai_body, _openai_answer, ("input_tokens",)),
-    # Anthropic counts cached input apart from input_tokens.
-    "anthropic": ("/v1/messages", _anthropic_body, _anthropic_answer,
-                  ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+@dataclass(frozen=True)
+class _Adapter:
+    """Only first-party code can associate a key with a destination and authentication scheme."""
+
+    label: str
+    host: str
+    catalog: str
+    cursor: str
+    authorization: Callable[[str], dict]
+    endpoint: str
+    encode: Callable
+    decode: Callable
+    input_counts: tuple[str, ...]
+
+
+_ADAPTERS = {
+    "openai": _Adapter(
+        label="OpenAI", host="api.openai.com", catalog="/v1/models", cursor="after",
+        authorization=lambda key: {"Authorization": "Bearer " + key},
+        endpoint="/v1/responses", encode=_openai_body, decode=_openai_answer, input_counts=("input_tokens",)),
+    "anthropic": _Adapter(
+        label="Anthropic", host="api.anthropic.com", catalog="/v1/models?limit=1000", cursor="after_id",
+        authorization=lambda key: {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION},
+        endpoint="/v1/messages", encode=_anthropic_body, decode=_anthropic_answer,
+        input_counts=("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
 }
+PROVIDERS = {key: adapter.label for key, adapter in _ADAPTERS.items()}
 _MALFORMED = (KeyError, TypeError, ValueError, AttributeError, RecursionError)
 
 
@@ -404,7 +423,7 @@ class Completion:
     def _body(self, messages, tools):
         body = None
         try:
-            body = json.dumps(_WIRE[self.provider][1](self.model, messages, tools), ensure_ascii=False,
+            body = json.dumps(_ADAPTERS[self.provider].encode(self.model, messages, tools), ensure_ascii=False,
                               allow_nan=False, separators=(",", ":"))
         except _MALFORMED:
             pass
@@ -425,12 +444,12 @@ class Completion:
         data = body.encode("utf-8", "replace")
         if self._estimate(body) > self.context_tokens or len(data) > MAX_REQUEST:
             raise _unsent("too_long")
-        path, _, read, prompt = _WIRE[self.provider]
-        answer = _call(self.provider, self._key, "POST", path, data, time.monotonic() + CHAT_TIMEOUT)
-        usage = _spent(answer.get("usage"), *prompt)
+        adapter = _ADAPTERS[self.provider]
+        answer = _call(self.provider, self._key, "POST", adapter.endpoint, data, time.monotonic() + CHAT_TIMEOUT)
+        usage = _spent(answer.get("usage"), *adapter.input_counts)
         problem, text, calls = "unreadable", "", []
         try:
-            problem, text, calls = read(answer)
+            problem, text, calls = adapter.decode(answer)
         except _MALFORMED:
             pass
         if problem or usage is None:  # an answer that does not say what it used cannot be counted
