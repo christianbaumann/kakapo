@@ -1,16 +1,32 @@
 # Using Kakapo
 
-[Install](#setup) · [Edit a recording](#projects-and-the-timeline) · [Make an audiobook](#books) · [Add a model](#models-as-plugins) · [Back up your work](#the-workspace)
+[Feature availability](#feature-availability) · [Install](#setup) · [Edit a recording](#projects-and-the-timeline) · [Make an audiobook](#books) · [Add a model](#models-as-plugins) · [Back up your work](#the-workspace)
 
 Start with [Last Train Home](../README.md#try-the-scene). It’s a 16-second mix you can edit before downloading any models.
+
+## Feature availability
+
+Check your build before looking for a control. The [v0.5.5 installers](https://github.com/xiaozealer/kakapo/releases/tag/v0.5.5) support timeline editing, local model selection and individual model folders. Source builds from `main` also include [shareable skills](ASSISTANT.md#share-a-skill), the [community catalog](COMMUNITY.md#community-registry) and [scene planning](ASSISTANT.md#produce-scenes-from-a-book). The [desktop updater](design/DESKTOP_UPDATES.md) requires a packaged build with an embedded verification key.
+
+### Features to try on development branches
+
+The links point to each feature's own guide. These controls are absent from v0.5.5. Each branch includes its own changes and may omit the others.
+
+| Task | Where to start |
+| --- | --- |
+| [Scan a model library (#25)](https://github.com/xiaozealer/kakapo/pull/25) | **Models → Scan a folder** checks a ComfyUI, audio.cpp or Hugging Face directory offline. Review a match and any missing files before [linking compatible weights in place](https://github.com/xiaozealer/kakapo/blob/db0af39aaef0e1540570813dd0874b9c9bfebd9a/docs/MODELS.md#reuse-a-model-you-already-have). Runtime setup can still require a download. |
+| [Use cloud chat (#24)](https://github.com/xiaozealer/kakapo/pull/24) | In a personal project, choose **AI Kakapo → Use cloud model…** and supply your OpenAI or Anthropic API key. [Start a fresh chat](https://github.com/xiaozealer/kakapo/blob/a5848cb0a379c4fec273f29d2ff8d2139b9f1803/docs/ASSISTANT.md#start-a-cloud-chat) with request and token limits. The local defaults for other chats stay in place. |
+| [Direct a passage (#26)](https://github.com/xiaozealer/kakapo/pull/26) | This branch includes cloud chat. In a saved chapter, choose **Direct passage…**, select lines and a skill, then request [voice suggestions or an editable scene plan](https://github.com/xiaozealer/kakapo/blob/ae6a7abb369cb59d8e407a5f89f346b3646b8228/docs/ASSISTANT.md#direct-a-passage-with-the-chat-model). Review the request and choose **Send once**. Listen to a local preview before applying a scene. |
+
+**What leaves your computer?** Cloud chat sends messages, selected skill guidance and relevant text such as script lines or a timed transcript. Speaker and track names may be included. Passage direction also sends the approved brief and can include timing and voice controls. Recordings, voice samples, attachments and earlier chats stay local. The API key stays in memory for the connection. Provider charges and retention policies apply.
 
 ## Requirements
 
 | Platform | What you need |
 | --- | --- |
 | macOS | Apple silicon. Compatible workers use MLX. |
-| Linux | x86-64, NVIDIA GPU and driver 580 or newer. Check [GPU memory](MODELS.md#nvidia-gpus). |
-| Windows | WSL2 with the NVIDIA WSL driver. Use the Linux instructions inside Ubuntu or Fedora. |
+| Linux from source | x86-64, NVIDIA GPU and driver 580 or newer. Check [GPU memory](MODELS.md#nvidia-gpus). |
+| Windows via WSL2 | WSL2 with the NVIDIA WSL driver. Use the Linux instructions inside Ubuntu or Fedora. |
 | Windows or Linux, experimental desktop app | Windows 11 or Ubuntu 22.04 and later, x86-64. No WSL2 or GPU needed. See [Packaged previews](#packaged-previews). |
 
 The source preview was tested on Apple silicon. Fresh source installs also passed on Ubuntu 22.04 with an NVIDIA RTX 5090 and RTX PRO 6000. WSL2 still needs verification. The installer sets up Python 3.13. Kakapo can use bundled FFmpeg for editing. Install `ffprobe` as well for audiobook ingestion. It comes with `ffmpeg` on Homebrew and Ubuntu, and `ffmpeg-free` on Fedora.
@@ -138,6 +154,16 @@ Choose **New → Start from a Template**. Podcast sets up two hosts and music cu
 3. Render the preview. Listen across both edges of the cut and compare with the original. Apply the edit or dismiss it. **Undo** restores the previous version when available.
 4. Kakapo saves edits locally. Reopen a project from **Projects** to keep working. For a portable backup, use **⋯ → Save Project File** and choose all takes or only the selected takes. Import the `.vsproj` via **Projects → + → New Project → Open Project File** to create a separate copy. Export WAV or MP3 for listening. Check [model terms](LICENSING.md) before sharing.
 
+### Try the edit in the README banner
+
+Select a dialogue clip. Open **AI Kakapo** and ask “Clean up the dialogue, add rain and fade in the music.” If your model handles one action at a time, try these requests in order.
+
+1. “Reduce the noise in this recording.” Preview a quiet phrase to check that consonants are still clear.
+2. “Add eight seconds of light rain at the start.” Check the selected sound generator, then listen with the speech track.
+3. Select your music clip and ask “Fade in this clip over three seconds.” If you need music first, [generate a short instrumental](ASSISTANT.md#generating-music-with-a-local-model) or import a track.
+
+You can [try another model for a draft](ASSISTANT.md#changing-the-model-for-a-draft) without changing the default. To reuse your editing preferences, [save them as a Markdown skill](ASSISTANT.md#share-a-skill). Keep the audio and exact mix in the project file.
+
 ### Enhance with AI
 
 In a saved chapter, choose **Enhance with AI**. Try “Place thunder on the word ‘storm’ and fade in low strings after the last line.” Check each cue, then compare **Before**, **Preview mix** and **Backing alone**. For a long chapter, switch from the sample to **Full chapter** before applying.
@@ -151,7 +177,9 @@ Separate the vocal from the backing. Select the isolated vocal and choose **Chan
 1. Choose **Projects → + → Open a Book**. Start with EPUB, plain text, Markdown, HTML or DOCX. PDFs need a text layer and `pdftotext`. Scans and DRM-protected books won’t open.
 2. Check chapter boundaries. Split one chapter and correct dialogue labels before casting. Assign a saved voice or design one for each speaker.
 3. Review Director’s instructions alongside the script. Generate a short passage first. Compare takes, then generate the rest and revisit only the lines that need work.
-4. [Score the chapter](#enhance-with-ai), review the mix and export. The [iPhone companion](IPHONE.md) can queue chapters on a Mac.
+4. [Score the chapter](#enhance-with-ai), review the mix and export. A book job can queue several chapters, keep character voices consistent and export one MP3 per chapter. The [iPhone companion](IPHONE.md) can queue chapters on a Mac.
+
+For a more detailed production, open [Scene plan](ASSISTANT.md#produce-scenes-from-a-book) in a saved chapter. Plan the performances and sounds in stages, adjust the pauses and compare previews. After applying the scene, **Continue with chapters** lets you review and approve a batch of prepared chapters.
 
 ### Design a voice
 
@@ -189,6 +217,8 @@ Open **Models → Add model → Search Hugging Face**. Pick a task and search by
 | A model’s usual behavior | Review its settings and save defaults. **Verified** means the control ran successfully, without a quality guarantee. |
 
 Check [downloads and memory](MODELS.md) or run `.venv/bin/kakapo models`. Models can share a runtime. Check which models depend on it before changing versions.
+
+For more control, [reserve memory for other applications](MODELS.md#reserving-memory-for-other-applications). When a reviewer cannot assess a voice or emotion, check the [speech calibration profiles](SPEECH_PROFILES.md).
 
 ### A hosted model with your own key
 

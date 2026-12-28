@@ -26,6 +26,8 @@ These screenshots show the Kakapo editor. Try the same steps with your own mater
 2. Compare a plain reading with Director’s suggested delivery. Adjust individual lines before choosing **Generate All**.
 3. Ask the assistant to put thunder on “storm” and three knocks at the door. Review the proposed positions and listen to the backing alone, then with dialogue.
 
+**Try a second mix with [Scene plan](ASSISTANT.md#produce-scenes-from-a-book).** Keep the wind going across several lines. Place the knocks after the last line and leave the reply free of effects. Choose **Review and refine the preview** and compare the two versions before applying one.
+
 ![The Lighthouse with four speaking roles and a multitrack score](media/readme/lighthouse.jpg)
 
 [Design a voice](USAGE.md#design-a-voice) · [Direct a chapter](ASSISTANT.md#direct-a-book-from-script) · [Connect an agent through MCP](ASSISTANT.md#connecting-an-outside-agent-mcp)

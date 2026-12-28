@@ -76,7 +76,7 @@ the exact takes or mix of a finished project.
 | --- | --- | --- |
 | A noisy interview | “Remove the false start but keep the first hello.” | Listen across the cut. |
 | A music track | “Lower the piano by 6 dB.” | Compare the footsteps in both mixes. |
-| A recording and [Nightfall](COMMUNITY.md#nightfall) | “Add three seconds of thunder right where this recording ends.” | Check the start time and plugin in the proposal. |
+| A recording and [Nightfall](COMMUNITY.md#nightfall) | “Use Nightfall to add eight seconds of rain at 0:12.” | Check the start time and plugin in the proposal. |
 
 ### Adjust a clip and undo the edit
 

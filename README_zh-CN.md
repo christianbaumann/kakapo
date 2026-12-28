@@ -9,11 +9,11 @@
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/readme/mic.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#ai-kakapo">AI Kakapo</a></strong><br>读取当前时间线。说出想改的地方，试听后再应用。</td>
-<td width="50%" valign="top"><img src="docs/media/readme/fx.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#扩展工作室">社区插件</a></strong><br>安装音效或菜单命令。描述想要的效果，AI Kakapo 就能找到合适的插件。</td>
+<td width="50%" valign="top"><img src="docs/media/readme/fx.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#扩展工作室">技能与插件</a></strong><br>用 Markdown 分享剪辑方法，用插件添加音效或接入新模型。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/readme/pod.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#mcp-服务器">MCP 服务</a></strong><br>让 Claude Code 等智能体生成音频，或对选中的片段提出修改建议。</td>
-<td width="50%" valign="top"><img src="docs/media/readme/sound.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#接入自己的音频模型">接入任意音频模型</a></strong><br>按任务切换兼容的 Hugging Face 模型。其他架构可通过插件接入。</td>
+<td width="50%" valign="top"><img src="docs/media/readme/sound.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#接入自己的音频模型">接入自己的模型</a></strong><br>为智能体选择大语言模型，为语音、音乐和音效分别选择音频模型。</td>
 </tr>
 </table>
 
@@ -134,6 +134,8 @@ https://github.com/user-attachments/assets/00a88f06-bb94-4a50-a78c-8cd6d9e7cca9
 
 在 [GitHub Releases](https://github.com/xiaozealer/kakapo/releases) 下载 macOS、Windows 或 Linux 预览版安装包，其中包括无需 WSL2 和 NVIDIA 显卡的 Windows 与 Linux 桌面应用（实验版）。首次启动和校验下载文件的步骤见[安装指南](docs/USAGE.md#packaged-previews)。
 
+**我需要哪个版本？** 文档以 `main` 分支为准。v0.5.5 安装包尚不支持技能分享、场景计划和[应用内更新](docs/design/DESKTOP_UPDATES.md)。首次升级到支持应用内更新的版本时，需手动安装。其他分支的功能见[版本说明](docs/USAGE.md#feature-availability)。
+
 如果想从源码安装，需要 Apple 芯片的 Mac，或配有 NVIDIA 显卡的 x86-64 Linux 或 WSL2。Linux 和 WSL2 仍处于实验阶段。[环境要求](docs/USAGE.md#requirements)
 
 在 Linux 或 WSL2 中，请先安装系统工具：
@@ -172,11 +174,15 @@ bash scripts/launch.sh start
 </tr>
 </table>
 
+**编排场景。** 在已保存的章节中打开**场景计划**，试试“争吵时雨声不要停，等最后一句说完再打雷。”调整音效的入点，对比初版和优化后的试听效果，满意后再[继续制作其他章节](docs/ASSISTANT.md#produce-scenes-from-a-book)。
+
 ## 接入自己的音频模型
 
 **模型 → 添加模型 → 搜索 Hugging Face**。选择任务，粘贴模型 ID，检查兼容性。更换音乐模型时可以保留原来的旁白。[查看运行环境和内存要求](docs/MODELS.md)。
 
 Transformers、Diffusers、audio.cpp 等运行环境各自支持多种模型。Windows 和 Linux 提供相同的内置模型，尚未在你的系统上完整测试的会标为**实验性**。没有 NVIDIA 显卡时，大模型运行较慢。基于 Apple MLX 的模型只能在 Mac 上运行。[各系统支持的模型](docs/MODELS.md#windows-and-linux)
+
+大语言模型可使用[本地模型目录或对话服务](docs/ASSISTANT_MODELS.md#choose-local-models-by-role)。如果还要同时运行其他应用，可以[调低模型内存预算](docs/MODELS.md#reserving-memory-for-other-applications)。
 
 每个[角色](docs/ASSISTANT_MODELS.md#choose-local-models-by-role)都能独立选模型。全新的架构可以通过[插件](docs/PLUGINS.md#quick-start)接入。
 
@@ -184,15 +190,20 @@ Transformers、Diffusers、audio.cpp 等运行环境各自支持多种模型。W
 | --- | --- | --- |
 | 读取时间线，调用工具 | 拆分剧本、选角、指导表演 | 使用兼容的适配器检查预览 |
 
+**开发中的可选云端功能。** [云端对话（#24）](https://github.com/xiaozealer/kakapo/pull/24) 允许你用自己的 OpenAI 或 Anthropic API 密钥开启一次对话。[指导片段（#26）](https://github.com/xiaozealer/kakapo/pull/26) 可为选中的台词生成声音建议或场景草稿。音频仍在本地渲染。[查看会发给服务商的文本](docs/USAGE.md#feature-availability)。
+
 ## 扩展工作室
 
-**“录音结束时加三秒雷声。”** 安装 [Nightfall](docs/COMMUNITY.md#nightfall) 后，AI Kakapo 可以读取录音结束时间并找到对应的插件，无需在提示中指定插件名。
+打开**设置 → 技能与插件 → 社区**浏览[公共目录](docs/COMMUNITY.md#community-registry)。
+
+- **技能**告诉 AI Kakapo 如何处理任务。[创建或导入 Markdown 技能](docs/ASSISTANT.md#share-a-skill)，检查并启用后，在对话里输入 `/` 选择技能。
+- **插件**提供新工具。AI Kakapo 能根据请求找到可自动选择的操作。有些插件需要指名使用，例如“用 [Nightfall](docs/COMMUNITY.md#nightfall) 在 0:12 加入八秒雨声。”
 
 ```bash
 ./.venv/bin/kakapo plugins new me.rescue --op enhance/1 --backend cpu
 ```
 
-在自己的仓库中开发 [Podcast Rescue](docs/PLUGINS.md#podcast-rescue)，加入滤镜、菜单命令和[技能](docs/PLUGINS.md#teach-ai-kakapo)。运行插件前请检查代码。Nightfall、模板和社区注册表将单独发布。
+在自己的仓库中开发 [Podcast Rescue](docs/PLUGINS.md#podcast-rescue)，加入滤镜、菜单命令和[技能](docs/PLUGINS.md#teach-ai-kakapo)。运行插件前请检查代码。Nightfall 和 Chimes 模板需另备本地副本。
 
 ## MCP 服务器
 

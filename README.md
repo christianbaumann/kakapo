@@ -9,11 +9,11 @@
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/readme/mic.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#ai-kakapo">AI Kakapo</a></strong><br>Reads the open timeline. Ask for an edit and audition it before applying.</td>
-<td width="50%" valign="top"><img src="docs/media/readme/fx.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#build-on-the-studio">Community plugins</a></strong><br>Add an effect or menu action. AI Kakapo can discover it by what it does.</td>
+<td width="50%" valign="top"><img src="docs/media/readme/fx.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#build-on-the-studio">Skills and plugins</a></strong><br>Share editing instructions as Markdown. Add effects and model integrations with plugins.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/readme/pod.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#mcp-server">MCP server</a></strong><br>Let Claude Code or another agent generate audio or propose an edit to a selected clip.</td>
-<td width="50%" valign="top"><img src="docs/media/readme/sound.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#bring-your-own-audio-model">Any audio model</a></strong><br>Swap compatible Hugging Face models per task. Connect other architectures with a plugin.</td>
+<td width="50%" valign="top"><img src="docs/media/readme/sound.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#bring-your-own-audio-model">Bring your own models</a></strong><br>Choose an LLM for the agent and separate models for speech, music and effects.</td>
 </tr>
 </table>
 
@@ -132,7 +132,9 @@ https://github.com/user-attachments/assets/00a88f06-bb94-4a50-a78c-8cd6d9e7cca9
 
 ## Quick start
 
-[Download a preview installer](https://github.com/xiaozealer/kakapo/releases) for macOS, Windows or Linux. The desktop app for Windows and Linux is experimental and needs neither WSL2 nor an NVIDIA GPU. See the [installation guide](docs/USAGE.md#packaged-previews) for first launch and download verification.
+[Download a desktop installer](https://github.com/xiaozealer/kakapo/releases) for macOS, Windows or Linux. The desktop app for Windows and Linux is experimental and needs neither WSL2 nor an NVIDIA GPU. See the [installation guide](docs/USAGE.md#packaged-previews) for first launch and download verification.
+
+**Which version do I need?** These guides follow `main`. The v0.5.5 installers predate shareable skills, the scene planner and [in-app updates](docs/design/DESKTOP_UPDATES.md). Install the first updater-enabled desktop build manually. See [feature availability](docs/USAGE.md#feature-availability) for changes on separate branches.
 
 To build from source instead, you need a Mac with Apple silicon, or x86-64 Linux or WSL2 with an NVIDIA GPU. Linux and WSL2 are experimental. [Requirements](docs/USAGE.md#requirements)
 
@@ -172,11 +174,15 @@ Already have models? Run supported chat, Whisper and VITS folders in place, incl
 </tr>
 </table>
 
+**Direct a scene.** Open **Scene plan** in a saved chapter. Try “Keep the rain going through the argument. Save the thunder for the pause after the last line.” Edit the cues, compare the first preview with a reviewed revision, then [continue with more chapters](docs/ASSISTANT.md#produce-scenes-from-a-book).
+
 ## Bring your own audio model
 
 **Models → Add model → Search Hugging Face.** Choose a task, paste a model ID and check compatibility. Swap the music model without changing the narrator. [Compare runtimes and memory](docs/MODELS.md).
 
 Runtimes such as Transformers, Diffusers and audio.cpp each load many kinds of model. Windows and Linux are offered the same built-in models, and those not fully tested on your system are marked **Experimental**. Large models are slow without an NVIDIA GPU. Models built on Apple's MLX need a Mac. [What runs where](docs/MODELS.md#windows-and-linux)
+
+For the LLM, [use a local model folder or chat server](docs/ASSISTANT_MODELS.md#choose-local-models-by-role). To leave room for other apps, [lower the model memory budget](docs/MODELS.md#reserving-memory-for-other-applications).
 
 Choose each [role](docs/ASSISTANT_MODELS.md#choose-local-models-by-role) independently. A new architecture can use a [plugin](docs/PLUGINS.md#quick-start).
 
@@ -184,15 +190,20 @@ Choose each [role](docs/ASSISTANT_MODELS.md#choose-local-models-by-role) indepen
 | --- | --- | --- |
 | Reads the timeline and calls tools | Splits scripts, casts and directs | Checks previews with a compatible adapter |
 
+**Optional cloud features in development.** [Cloud chat (#24)](https://github.com/xiaozealer/kakapo/pull/24) lets you use your own OpenAI or Anthropic API key for one conversation. [Direct passage (#26)](https://github.com/xiaozealer/kakapo/pull/26) adds voice suggestions and scene drafts for selected lines. [Check what text goes to the provider](docs/USAGE.md#feature-availability). Audio rendering stays local.
+
 ## Build on the studio
 
-**“Add three seconds of thunder right where this recording ends.”** With [Nightfall](docs/COMMUNITY.md#nightfall) installed, AI Kakapo can read the end time and discover the right plugin without its name in the request.
+Open **Settings → Skills & plugins → Community** to browse the [public catalog](docs/COMMUNITY.md#community-registry).
+
+- **Skills** teach AI Kakapo how to approach a task. [Create or import a Markdown skill](docs/ASSISTANT.md#share-a-skill), review and enable it, then type `/` in chat to select it.
+- **Plugins** add tools. AI Kakapo can discover eligible actions from your request. Some plugins require their name, for example “Use [Nightfall](docs/COMMUNITY.md#nightfall) to add eight seconds of rain at 0:12.”
 
 ```bash
 ./.venv/bin/kakapo plugins new me.rescue --op enhance/1 --backend cpu
 ```
 
-Build [Podcast Rescue](docs/PLUGINS.md#podcast-rescue) in your own repo. Add a filter, a menu action and a [skill](docs/PLUGINS.md#teach-ai-kakapo). Review plugin code before running it. Nightfall, the template and community registry are pending separate publication.
+Build [Podcast Rescue](docs/PLUGINS.md#podcast-rescue) in your own repo. Add a filter, a menu action and a [skill](docs/PLUGINS.md#teach-ai-kakapo). Review plugin code before running it. Nightfall and the Chimes template require separate local copies.
 
 ## MCP server
 
