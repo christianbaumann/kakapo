@@ -99,13 +99,18 @@ for (const own of [false, true]) {
         const model = d.getByLabel('Cue model')
         await model.selectOption('example.sounds')
         const length = d.getByLabel('Sound length')
+        const placement = d.getByLabel('Play effect')
+        await placement.selectOption('before')
+        await expect(d.getByLabel('Related words')).toHaveValue(view.lines[1].text)
         await length.selectOption(id)
+        await expect(placement).toHaveCount(0)
         await expect(d.getByLabel('Source seconds')).toBeVisible()
         await d.getByLabel('Sound type').selectOption('music')
         await expect(length).toHaveCount(0)
         await expect(model).toHaveValue('')
         await d.getByLabel('Sound type').selectOption('sfx')
         await expect(length).toHaveValue('')
+        await expect(placement).toHaveValue('anchor')
         await length.selectOption(id)
         await model.selectOption('example.sounds')
         await model.selectOption('')
@@ -117,6 +122,7 @@ for (const own of [false, true]) {
         const scene = (await get()).scenes[id]
         expect(scene.brief).toBe(brief)
         expect(scene.staged).toBe(false)
+        expect(scene.plan.cues[0]).not.toHaveProperty('placement')
         expect(scene.plan.cues[0].through_line_id).toBe(id)
         expect(scene.plan.cues[0].anchor).toEqual('Is that')
         expect(scene.plan.cues[0]).not.toHaveProperty('model')
@@ -126,6 +132,15 @@ for (const own of [false, true]) {
         await launch.click()
         await d.getByLabel('Saved scenes').selectOption(id)
         await expect(length).toHaveValue(id)
+        await length.selectOption('')
+        await placement.selectOption('after')
+        const resaving = page.waitForResponse('**/scenes/save')
+        await button('Save changes').click()
+        expect((await resaving).ok()).toBe(true)
+        expect((await get()).scenes[id].plan.cues[0]).toMatchObject({
+          placement: 'after',
+          anchor: 'Is that',
+        })
         await button('Remove cue').click()
         await button('Save changes').click()
         if (own) {

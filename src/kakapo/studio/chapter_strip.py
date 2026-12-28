@@ -217,12 +217,37 @@ def _stereo_backing(backing, artifacts):
     return False
 
 
-def _retime_scene_cues(project, by_id, lines, rows):
+def _retime_background(store, clip, lines, rows):
+    """Keep an applied background as long as its lines, while its recording and trim are as Studio left them."""
+    cue = clip.extra["scene_cue"]
+    fit, order = cue.get("fit"), [x.get(book_project.LINE_ID) for x in lines]
+    if not isinstance(fit, dict) or clip.take != fit.get("take") or clip.trim != fit.get("trim"):
+        return False
+    if cue["line_id"] not in order or cue.get("through_line_id") not in order:
+        return False
+    first, last = order.index(cue["line_id"]), order.index(cue["through_line_id"])
+    if last < first or not all(row.get("audio") for row in rows[first:last + 1]):
+        return False  # an estimated length is not worth a new recording
+    start = rows[first]["start_s"] + clip.placement["offset_s"]
+    seconds = round(rows[last]["start_s"] + rows[last]["dur_s"] + cue["tail_s"] - start, 6)
+    if seconds <= 0 or abs(seconds - cue["span_s"]) < SAME_S:
+        return False
+    from . import scene_ambience
+
+    try:
+        scene_ambience.refit(store, clip, seconds)
+    except (KeyError, OSError, RuntimeError, ValueError):
+        return False  # A missing recording must not stop the chapter from opening.
+    return True
+
+
+def _retime_scene_cues(store, project, by_id, lines, rows):
     """Follow the words of a retake only while Studio still owns the cue's placement.
 
     The normal project anchor follows the start of a line. A generated cue
     additionally follows a phrase inside that line. Moving it by hand changes
     the anchor or the offset, so subsequent takes leave that choice alone.
+    A background also keeps the length of the lines it covers.
     """
     if not any("scene_cue" in clip.extra for clip in project.clips.values()):
         return False
@@ -247,15 +272,20 @@ def _retime_scene_cues(project, by_id, lines, rows):
             if type(previous) not in (int, float) or previous != clip.placement.get("offset_s"):
                 continue
             line, row = timing[line_id]
-            if row["text"] != voice.payload.get("text") or chapter_review.disposition(project, voice, line):
+            if row["text"] != voice.payload.get("text"):
                 continue
-            try:
-                offset, source = scene_alignment.cue_offset(cue, voice, row)
-            except ValueError:
-                continue  # The quoted phrase was removed or is no longer unique.
-            if abs(offset - previous) >= SAME_S or ("timing" in cue and cue["timing"] != source):
-                clip.placement["offset_s"] = offset
-                clip.extra["scene_cue"] = dict(cue, offset_s=offset, timing=source)
+            if not chapter_review.disposition(project, voice, line):
+                try:
+                    offset, source = scene_alignment.cue_offset(cue, voice, row)
+                except ValueError:
+                    pass  # The quoted phrase was removed or is no longer unique.
+                else:
+                    if abs(offset - previous) >= SAME_S or ("timing" in cue and cue["timing"] != source):
+                        clip.placement["offset_s"] = offset
+                        clip.extra["scene_cue"] = dict(cue, offset_s=offset, timing=source)
+                        changed = True
+            # Reviewing the first line protects that line, not the length of a background that runs past it.
+            if not project.extra.get(LOCKED) and _retime_background(store, clip, lines, rows):
                 changed = True
     return changed
 
@@ -298,7 +328,7 @@ def narrate(store: ProjectStore, book_id, chapter, lines, lay: dict, pace: dict 
                 else:
                     c.extra[PLACEHOLDER] = hold
                 changed = True
-        if _retime_scene_cues(p, by_id, lines, rows):
+        if _retime_scene_cues(store, p, by_id, lines, rows):
             changed = True
         if changed and persist:
             store.save(p)

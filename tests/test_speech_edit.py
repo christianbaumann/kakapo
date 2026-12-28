@@ -266,9 +266,13 @@ class EditEngineTest(EngineCase):
         t = threading.Thread(target=run)
         t.start()
         for _ in range(100):
-            if self.ed.progress and self.ed.progress["frac"] > 0:
+            # Model loading also reports progress. Cancel only once the first edit is running.
+            progress = self.ed.progress
+            if progress and progress.get("item") == 0 and progress["frac"] > 0:
                 break
             time.sleep(0.05)
+        else:
+            self.fail("The first edit never reported progress")
         self.assertTrue(self.ed.cancel())
         t.join(10)
         self.assertEqual(len(err), 1)

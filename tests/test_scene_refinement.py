@@ -229,3 +229,16 @@ def test_ambience_reuses_original_source_when_review_adds_a_pause(scenes, models
     [clip] = [c for c in s.project().clips.values() if c.kind == "effect"]
     assert len(clip.takes) == 2
     assert desk.store.artifacts.record(clip.take)["inputs"] == [clip.takes[0]]
+
+
+def test_shortening_a_gap_held_open_by_a_sound_does_not_offer_the_same_mix(scenes, models):
+    s = scenes
+    plan = deepcopy(s.data["scenes"][s.key]["plan"])
+    cue = plan["cues"][0]
+    cue["placement"] = "before"
+    s.post("save", plan=plan)
+    models.answer["pauses"] = [dict(line_id=cue["line_id"], pause_before_s=0)]
+    first = s.post("preview", refine=True, providers=s.post("check", refine=True))
+    assert "alternative" not in first
+    assert "summary" in first["review"]
+    assert models.prompts[0][0]["cues"][0]["placement"] == "before"

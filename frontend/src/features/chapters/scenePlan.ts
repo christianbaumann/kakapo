@@ -9,6 +9,7 @@ export interface Cue {
   kind: 'music' | 'sfx'
   line_id: string
   through_line_id?: string
+  placement?: 'before' | 'after'
   anchor: string
   prompt: string
   duration_s: number

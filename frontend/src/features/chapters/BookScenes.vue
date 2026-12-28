@@ -236,7 +236,20 @@ onBeforeUnmount(() => {
                   {{ d.pause_before_s != null ? ' · ' + d.pause_before_s + 's' : '' }}
                 </p>
                 <p v-for="(cue, i) in item.scene.plan.cues" :key="i">
-                  {{ cue.anchor }} · {{ cue.prompt }} · {{ cue.duration_s }}s · {{ cue.gain_db }} dB
+                  <template v-if="cue.through_line_id">
+                    {{ ui('Ambience through line ', '环境声持续至第 ')
+                    }}{{ item.first + item.scene.ids.indexOf(cue.through_line_id) }} ·
+                  </template>
+                  <template v-else-if="cue.placement">
+                    {{
+                      cue.placement === 'before'
+                        ? ui('Before line ', '在此行之前 ')
+                        : ui('After line ', '在此行之后 ')
+                    }}{{ item.first + item.scene.ids.indexOf(cue.line_id) }} ·
+                  </template>
+                  {{ cue.anchor }} · {{ cue.prompt }} ·
+                  {{ cue.through_line_id ? ui('Source ', '素材时长 ') : '' }}{{ cue.duration_s }}s ·
+                  {{ cue.gain_db }} dB
                 </p>
               </details>
             </template>

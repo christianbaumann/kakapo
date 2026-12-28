@@ -29,14 +29,17 @@ An optional `needs` field lists required operations separated by commas. Missing
    The selected assistant receives the skill, brief, roles, passage, line durations, pauses and any known
    local cue length limits. Unrecorded lines use estimated durations. Check how your model server handles
    text, including any forwarding from a local endpoint.
-   **Plan in stages** is on by default. The assistant plans the scene, performances, effects and optional music
+   **Plan in stages** is on by default. The assistant plans the scene, performances, ambience, actions and optional music
    in separate passes, then selects the layers and levels if there are cues. Turn it off for a faster
    single pass. Each pass uses the same assistant and skill.
 2. Read the proposed directions, pauses and cues. Change timing by quoting a unique phrase from a line.
    For a setting that continues across lines, choose **Sound length** and the last line that should
    share that ambience. The sound starts at the anchor, plays through pauses and ends with that line.
    Studio trims the source or repeats it with crossfades to fit the recorded timing at preview.
-   Choose **Fixed duration** for individual actions. Check the end line whenever the location changes.
+   Only a setting can generate a repeating background. Check its end line whenever the location changes.
+   For individual actions choose **Fixed duration**. Under **Play effect**, select the exact words for
+   overlapping detail or play the effect before or after the line. Studio uses the available pause and
+   extends it when the recorded sound needs more room. The quoted words still identify the event.
    Use the clear-line control when a line must be free of new effects and music. It checks overlapping
    cues too. Existing tracks remain yours to edit. Smaller models can miss instructions or misread a joke.
 3. Choose whether to re-record directed lines. Otherwise Studio keeps existing takes and generates missing
