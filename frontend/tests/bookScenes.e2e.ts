@@ -28,7 +28,7 @@ test('a reviewed scene can seed other chapters, then resume without duplicating 
         text,
         voice: 'NARRATOR',
         req: { text, voice: 'NARRATOR' },
-        res: { path: 'excerpt-' + i + '.wav', dur: 3 + i },
+        res: { path: 'book-scenes-' + i + '.wav', dur: 3 + i },
       }))
       await expect(await request.put(path(n) + '/lines', { data: { lines } })).toBeOK()
     }
