@@ -12,6 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1] / ".github"
 ACTIONS = 15368
 CI = {"test", "plugins", "windows-launcher", "mac-install"}
+SKIPPED = {"STUDIO": "skipped", "UNIT": "skipped", "BROWSER": "skipped"}
 
 
 def workflow(name):
@@ -46,8 +47,8 @@ def test_main_requires_pull_requests_and_checks_matching_real_jobs():
     for key in CI:
         assert ci["jobs"][key].get("name", key) == key
         assert "continue-on-error" not in ci["jobs"][key]
-        # A skipped job counts as passed. `test` waits for other jobs, so only always() keeps it from being skipped.
-        assert ci["jobs"][key].get("if") == ("always()" if key == "test" else None)
+        # A skipped job counts as passed. `test` always runs and fails if the plan did, so only the plan can skip the others.
+        assert ci["jobs"][key]["if"] == ("always()" if key == "test" else "needs.plan.outputs.docs_only != 'true'")
     assert "kakapo/cla" in (ROOT.parent / "scripts/cla_gate.py").read_text()
 
 
@@ -57,21 +58,25 @@ def test_the_required_test_job_covers_every_other_part_of_ci():
     assert set(jobs) == CI | parts and set(jobs["test"]["needs"]) == parts
     for name in parts:
         assert not any("continue-on-error" in x for x in [jobs[name], *jobs[name]["steps"]])
-    assert {name for name in parts if "if" in jobs[name]} == {"browser"}
-    assert jobs["browser"]["if"] == "needs.plan.outputs.docs_only != 'true'"
-    shards = jobs["browser"]["strategy"]["matrix"]["shard"]
-    assert shards == [f"{i}/{len(shards)}" for i in range(1, len(shards) + 1)]
+    assert "if" not in jobs["plan"] and "needs" not in jobs["plan"]
+    for name in set(jobs) - {"plan", "test"}:
+        assert jobs[name]["needs"] == "plan" and jobs[name]["if"] == "needs.plan.outputs.docs_only != 'true'"
+    for name in ("unit", "browser"):
+        shards = jobs[name]["strategy"]["matrix"]["shard"]
+        assert shards == [f"{i}/{len(shards)}" for i in range(1, len(shards) + 1)]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the job runs on Linux")
 @pytest.mark.parametrize("change, passes", [
     ({}, True),
-    ({"DOCS_ONLY": "true", "BROWSER": "skipped"}, True),
-    ({"BROWSER": "skipped"}, False),  # skipped because an earlier job failed, not by the plan
-    ({"BROWSER": "skipped", "DOCS_ONLY": ""}, False),
+    (SKIPPED | {"DOCS_ONLY": "true"}, True),
+    (SKIPPED, False),
+    (SKIPPED | {"DOCS_ONLY": "", "PLAN": "failure"}, False),
+    (SKIPPED | {"DOCS_ONLY": "", "PLAN": "cancelled"}, False),
+    (SKIPPED | {"DOCS_ONLY": "true", "PLAN": "failure"}, False),
     *[({part: result}, False) for part in ("PLAN", "STUDIO", "UNIT", "BROWSER") for result in ("failure", "cancelled")],
-    *[({part: "skipped", "DOCS_ONLY": "true"}, False) for part in ("PLAN", "STUDIO", "UNIT")],
-    ({"DOCS_ONLY": "true", "BROWSER": "failure"}, False),
+    *[({part: "skipped"}, False) for part in ("PLAN", "STUDIO", "UNIT", "BROWSER")],
+    *[(SKIPPED | {"DOCS_ONLY": "true", part: "failure"}, False) for part in SKIPPED],
 ])
 def test_the_required_test_job_fails_unless_every_part_passed(change, passes):
     step, = workflow("ci")["jobs"]["test"]["steps"]
