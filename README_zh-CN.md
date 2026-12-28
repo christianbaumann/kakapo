@@ -1,6 +1,6 @@
-![Kakapo · AI 原生音频工作室](docs/media/readme/banner-zh.svg)
+![Kakapo · 接入你的大语言模型和音频模型，用 AI Kakapo 创作、剪辑和混音。「去掉对白里的杂音，加上雨声，让背景音乐淡入。」](docs/media/readme/banner-zh.svg)
 
-<p align="center"><strong>设计声音、指导表演、为场景配乐。用自然语言告诉 AI Kakapo 你想怎么混音。</strong></p>
+<p align="center"><strong>用自己的话说出想怎么改。先试听，满意后再将改动应用到时间线。</strong></p>
 
 <p align="center">
 <a href="#预告片"><img width="32%" src="docs/media/readme/trailer-zh.svg" alt="预告片 · 1:28"></a> <a href="#工作室演示"><img width="32%" src="docs/media/readme/tour-zh.svg" alt="完整演示 · 10:17"></a> <a href="#音频试听"><img width="32%" src="docs/media/readme/gallery-zh.svg" alt="音频试听 · 6 个示例"></a>

@@ -1,6 +1,6 @@
-![Kakapo · An AI-native audio studio](docs/media/readme/banner-en.svg)
+![Kakapo · Bring your own LLM and audio models to create, edit and mix with AI Kakapo. “Clean up the dialogue, add rain and fade in the music.”](docs/media/readme/banner-en.svg)
 
-<p align="center"><strong>Design voices, direct a cast and score a scene. Ask AI Kakapo to edit the mix in your own words.</strong></p>
+<p align="center"><strong>Describe an edit in your own words. Listen to the preview before you apply it to the timeline.</strong></p>
 
 <p align="center">
 <a href="#trailer"><img width="32%" src="docs/media/readme/trailer.svg" alt="Trailer · 1:28"></a> <a href="#studio-tour"><img width="32%" src="docs/media/readme/tour.svg" alt="Full studio tour · 10:17"></a> <a href="#audio-gallery"><img width="32%" src="docs/media/readme/gallery.svg" alt="Audio gallery · 6 examples"></a>
