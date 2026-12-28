@@ -8,6 +8,7 @@ Open **AI Kakapo** with **⌘J** on Mac or **Ctrl+J** elsewhere. Ask “What’s
 
 ### Share a skill
 
+Browse [community skills and plugins](COMMUNITY.md#community-registry) in **Settings → Skills & plugins**.
 Open **AI Kakapo → Skills** to inspect, create, import, copy or export a Markdown skill.
 Imported and plugin skills start disabled. Review the text before enabling and selecting one.
 Type `/` in chat to open the picker. The selected revision stays visible in that conversation.

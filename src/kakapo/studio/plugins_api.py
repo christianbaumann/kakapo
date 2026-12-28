@@ -47,6 +47,7 @@ added with `kakapo plugins add` appears without a restart) unless one is given.
 """
 from __future__ import annotations
 
+import io
 import threading
 import uuid
 from pathlib import Path
@@ -60,6 +61,7 @@ from kakapo.runtime import manifest as mf
 from kakapo.runtime import registry as rg
 from kakapo.runtime import setup as su
 from kakapo.runtime import share as sh
+from kakapo.studio import plugin_marketplace as marketplace
 from kakapo.studio import plugin_upload as pu
 
 POLICY = "personal"  # the default licence policy (select.py): anything
@@ -249,6 +251,13 @@ class HubAdd(BaseModel):
     repo: str
     replace: bool = False
     task: str = "speech"  # the kind of work it was found for: the runtime that runs it is one of that kind's
+
+
+class PluginLink(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    url: str | None = Field(default=None, max_length=8192)
+    id: str | None = Field(default=None, max_length=160)
+    sha256: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
 
 class AddConfirm(BaseModel):
@@ -449,6 +458,12 @@ def make_router(workspace, registry=None, run=None, fetch=None, budget=None, in_
             raise HTTPException(404, f"There is no plugin {pid}.")
         return p
 
+    @router.get("/api/plugins/installed")
+    def installed(request: Request):
+        require_local(request)
+        return {"plugins": [dict(id=p.id, name=p.name, version=p.manifest.version,
+                                 source=p.source, operations=p.ops) for p in reg().plugins()]}
+
     @router.get("/api/plugins")
     def list_plugins():
         r = reg()
@@ -644,13 +659,15 @@ def make_router(workspace, registry=None, run=None, fetch=None, budget=None, in_
     staging = pu.Staging(ws)
     router.staging = staging
 
-    def stage(zipped, files):
+    def stage(zipped, files, *, package=None):
         """Write an upload into a new staging folder and check it; a refused or bad one is not kept."""
         tok, folder = staging.new()
         try:
             n = pu.write_zip(folder, zipped) if zipped is not None else pu.write_files(folder, files)
             root = pu.plugin_root(folder)
             out = add_preview(root, ws, reg())
+            if package and package.listing and any(out.get(k) != package.listing[k] for k in ("id", "version")):
+                raise pu.UploadRefused("The plugin manifest does not match the listing. Nothing was added.", 409)
         except OSError as ex:
             pu._rm(folder)
             raise pu.UploadRefused(f"The upload could not be written ({ex.strerror or ex}); nothing was added.") from None
@@ -660,10 +677,28 @@ def make_router(workspace, registry=None, run=None, fetch=None, budget=None, in_
         out["files"] = n
         out["token"] = tok if out["ok"] else None
         if out["ok"]:
-            staging.keep(tok, folder, root, out["id"])
+            staging.keep(tok, folder, root, out["id"], local_only=package is not None)
         else:
             pu._rm(folder)
         return out
+
+    @router.post("/api/plugins/marketplace")
+    def market(request: Request):
+        require_local(request)
+        try:
+            return marketplace.catalog()
+        except pu.UploadRefused as ex:
+            raise HTTPException(ex.status, str(ex)) from None
+
+    @router.post("/api/plugins/add/link")
+    def add_link(request: Request, body: PluginLink):
+        require_local(request)
+        try:
+            package = marketplace.download(body.url, body.id, body.sha256)
+            out = stage(io.BytesIO(package.data), None, package=package)
+            return {**out, "source_url": package.source_url, "sha256": package.sha256, "listed": package.listing is not None}
+        except pu.UploadRefused as ex:
+            raise HTTPException(ex.status, str(ex)) from None
 
     @router.post("/api/plugins/add")
     async def add(request: Request):
@@ -693,11 +728,17 @@ def make_router(workspace, registry=None, run=None, fetch=None, budget=None, in_
             await form.close()
 
     @router.post("/api/plugins/add/{tok}/confirm")
-    def add_confirm(tok: str, body: AddConfirm | None = None):
+    def add_confirm(tok: str, request: Request, body: AddConfirm | None = None):
         x = staging.take(tok)
         if x is None:
             raise HTTPException(404, "That plugin is no longer waiting to be added (it was added or cancelled, or chosen more "
                                      "than an hour ago); choose it again.")
+        if x["local_only"]:
+            try:
+                require_local(request)
+            except HTTPException:
+                staging.put_back(tok, x)
+                raise
         if jobs.busy(x["id"]):
             staging.put_back(tok, x)
             raise HTTPException(409, f"{x['id']} is being set up; stop that first.")

@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 
-export type SettingsSection = 'general' | 'ai' | 'speech' | 'defaults' | 'library' | 'runtimes'
+export type SettingsSection =
+  'general' | 'ai' | 'speech' | 'defaults' | 'library' | 'runtimes' | 'extensions'
 export const settingsSection = ref<SettingsSection>('general')
 declare function openSetup(task?: string, section?: SettingsSection): Promise<void>
 declare function pref(key: string, value?: string): string | null
@@ -30,7 +31,8 @@ export type AssistantMode = 'plan' | 'interactive' | 'autonomous'
 const draftsWithoutClick = ref<boolean>()
 /** Settings › AI: new conversations start in Autonomous when on, Interactive when off. */
 export function useDraftsWithoutClick() {
-  if (draftsWithoutClick.value === undefined) draftsWithoutClick.value = pref('assistantDraftsWithoutClick') === 'on'
+  if (draftsWithoutClick.value === undefined)
+    draftsWithoutClick.value = pref('assistantDraftsWithoutClick') === 'on'
   return computed({
     get: () => draftsWithoutClick.value!,
     set(value: boolean) {
@@ -39,4 +41,5 @@ export function useDraftsWithoutClick() {
     },
   })
 }
-export const defaultMode = (): AssistantMode => (useDraftsWithoutClick().value ? 'autonomous' : 'interactive')
+export const defaultMode = (): AssistantMode =>
+  useDraftsWithoutClick().value ? 'autonomous' : 'interactive'
