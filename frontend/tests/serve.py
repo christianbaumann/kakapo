@@ -43,7 +43,7 @@ def practice_clip(workspace):
     # request's words and voice for each recording's digest across filenames.
     scripts = ("comparison", "chapter", "repair", "retake", "inspector", "wave", "workbench", "excerpt",
                "chapter-mix", "returning", "pace-han", "pace-words", "assistant-dialogue", "chapter-foley",
-               "studio/cache/sp_pace-preview")
+               "studio/cache/sp_pace-preview", "book-scenes", "scene-plan")
     Path(workspace, "studio/cache").mkdir(parents=True, exist_ok=True)
     for index, name in enumerate(scripts):
         for i in range(3):

@@ -31,7 +31,7 @@ for (const own of [false, true]) {
         text,
         voice: 'NARRATOR',
         req: { text, voice: 'NARRATOR' },
-        res: { path: 'excerpt-' + i + '.wav', dur: 3 + i },
+        res: { path: 'scene-plan-' + i + '.wav', dur: 3 + i },
       }))
       try {
         await expect(
