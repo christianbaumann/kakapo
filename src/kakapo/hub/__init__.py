@@ -485,6 +485,8 @@ def _listed(rt, fam, row, task, platform=None, installed=None) -> dict:
            "licence": str(row.get("licence") or "").lower(), "gated": bool(row.get("gated")), "plugin": pid,
            "added": pid in (installed or ()), "family": fam, "runs": True, "why": None, "notes": [],
            "clone": bool(row.get("clone")), "tried": bool(row.get("tried")), "runtime": rt.id, "contract": contract}
+    if rt.plugin.source == "bundled" and rt.table.get("local_gguf"):
+        out["local_gguf"] = True
     if rt.platforms and here not in rt.platforms:
         out["runs"] = False
         out["why"] = rt.not_here(here)
@@ -915,6 +917,12 @@ def _inspect_listed(rt, fam, row, task, get, platform=None) -> dict:
         raise HubError(f"{row['repo']} on Hugging Face no longer has {missing[0]}, which this model needs.")
     size = sum(sizes[f] for f in row["files"])
     stems = _listed_stems(row, x.get("sha") or "", sizes, get) if contract == "separate/1" else None
+    return listed_facts(rt, fam, row, j, size, x, stems)
+
+
+def listed_facts(rt, fam, row, j, size, x, stems=None) -> dict:
+    """Build a descriptor from a catalog package and the files found on the Hub or on disk."""
+    contract = j["contract"]
     langs = list(row.get("langs") or [])
     ours = [l for l in LANGS if l in langs]
     commercial = {"yes": "yes", "no": "no"}.get(row.get("commercial"), "conditional")
@@ -1078,7 +1086,7 @@ def manifest(f: dict) -> str:
         least, most = f.get("least_s") or 0, f.get("most_s") or 30
         span = (f"{least:g} to {most:g} s; a length outside is moved inside" if least else f"up to {most:g} s; a longer piece is made {most:g} s long")
         sung = [x for x in f["languages"] if x in LANGS] or ["en"] if sings else ["en"]
-        lines += ["", "[[op]]", f"contract = {_q(f['contract'])}",
+        lines += ["", "[[op]]", f"contract = {_q(f['contract'])}", *(["auto = false"] if local else []),
                   f"languages = {_list(sung)}" + ("               # of the description and the lyrics" if sings else "               # of the description"),
                   f"sample_rate = {f['sample_rate']}", "batch = 1"]
         if music:
@@ -1087,7 +1095,7 @@ def manifest(f: dict) -> str:
             lines += ["[op.controls]", 'lyrics = "native"                # it sings them' if sings else 'lyrics = "none"                  # it does not sing', dur]
         return "\n".join(lines) + "\n"
     if converts:
-        lines += ["", "[[op]]", f"contract = {_q(f['contract'])}",
+        lines += ["", "[[op]]", f"contract = {_q(f['contract'])}", *(["auto = false"] if local else []),
                   f"sample_rate = {f['sample_rate']}               # the worker writes this rate whatever the model makes",
                   "batch = 1", "[op.voice]", 'modes = ["clone"]                 # it converts to the voice of the item\'s clip',
                   "refs = {min = 1, max = 1}"]

@@ -109,6 +109,7 @@ def toml(rows: dict, ver: str) -> str:
         "# `times`, the finest times it gives (token, word, segment or none); `most_s`, the longest recording it takes at once.",
         'runtime = "transcribe.cpp"',
         f"version = {q(ver)}",
+        "", "[local_gguf]", 'architecture_field = "arch"',
     ]
     for key in sorted(rows):
         r = rows[key]
