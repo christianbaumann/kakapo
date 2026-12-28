@@ -2,6 +2,7 @@
 Nothing is installed or downloaded: the template plugin with test_plugin_setup's stand-ins."""
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from kakapo.runtime import setup as su
@@ -89,33 +90,8 @@ class SetUpReports(SetupCase):
 
 
 class JobProgress(SetupCase):
-    def test_a_job_carries_progress_from_start_to_end(self):
-        src = copy_plugin(SDK / "template", self.elsewhere)
-        self.assertEqual(self.cli("add", str(src))[0], 0)
-        p, stand = self.plugin("example.tone"), StandIns()
-        gate = threading.Event()
-
-        def fetch(w, folder, should_stop=None):
-            gate.wait(5)
-            stand.fetch(w, folder, should_stop)
-
-        jobs = plugins_api.Jobs(self.ws, run=stand.run, fetch=fetch, access=lambda repo: "yes")
-        jid = jobs.start(p)
-        self.assertIn(jobs.view(jid)["progress"]["stage"], ("starting", "environment", "packages", "environment_ready", "download"))
-        deadline = time.time() + 5
-        while jobs.view(jid)["progress"]["stage"] != "download" and time.time() < deadline:
-            time.sleep(0.05)
-        view = jobs.view(jid)
-        self.assertEqual((view["progress"]["stage"], view["progress"]["unit"]), ("download", "bytes"))
-        gate.set()
-        while jobs.view(jid)["state"] == "running" and time.time() < deadline + 10:
-            time.sleep(0.05)
-        view = jobs.view(jid)
-        self.assertEqual(view["state"], "done", view["error"])
-        self.assertEqual(view["progress"], {"stage": "ready", "source": "unknown"})
-        self.assertEqual((view["frac"], view["stage"]), (1.0, "ready"))
-
-    def test_a_stopped_job_says_so(self):
+    @contextmanager
+    def setup_at_environment(self, fetch=None):
         src = copy_plugin(SDK / "template", self.elsewhere)
         self.assertEqual(self.cli("add", str(src))[0], 0)
         p, made = self.plugin("example.tone"), threading.Event()
@@ -124,17 +100,46 @@ class JobProgress(SetupCase):
 
         def run(cmd, should_stop=None):
             stand.run(cmd, should_stop)
-            # Hold the worker at the first cancellation point until the test has requested the stop.
+            # Pause at a known checkpoint instead of sampling whichever stage the worker reached.
             if made.is_set() and not resume.wait(10):
                 raise TimeoutError("The test did not release the setup worker")
 
-        jobs = plugins_api.Jobs(self.ws, run=run, fetch=stand.fetch, access=lambda repo: "yes")
+        jobs = plugins_api.Jobs(self.ws, run=run, fetch=fetch or stand.fetch, access=lambda repo: "yes")
         jid = jobs.start(p)
         try:
             self.assertTrue(made.wait(5), "Setup did not create the environment")
-            jobs.cancel(jid)
+            yield jobs, jid
         finally:
             resume.set()
+
+    def test_a_job_carries_progress_from_start_to_end(self):
+        stand, downloading, resume = StandIns(), threading.Event(), threading.Event()
+
+        def fetch(w, folder, should_stop=None):
+            downloading.set()
+            if not resume.wait(10):
+                raise TimeoutError("The test did not release the download")
+            stand.fetch(w, folder, should_stop)
+
+        try:
+            with self.setup_at_environment(fetch) as (jobs, jid):
+                self.assertEqual(jobs.view(jid)["progress"]["stage"], "environment")
+            self.assertTrue(downloading.wait(5), "Setup did not start the download")
+            progress = jobs.view(jid)["progress"]
+            self.assertEqual((progress["stage"], progress["unit"]), ("download", "bytes"))
+        finally:
+            resume.set()
+        deadline = time.time() + 10
+        while jobs.view(jid)["state"] == "running" and time.time() < deadline:
+            time.sleep(0.05)
+        view = jobs.view(jid)
+        self.assertEqual(view["state"], "done", view["error"])
+        self.assertEqual(view["progress"], {"stage": "ready", "source": "unknown"})
+        self.assertEqual((view["frac"], view["stage"]), (1.0, "ready"))
+
+    def test_a_stopped_job_says_so(self):
+        with self.setup_at_environment() as (jobs, jid):
+            jobs.cancel(jid)
         deadline = time.time() + 10
         while jobs.view(jid)["state"] == "running" and time.time() < deadline:
             time.sleep(0.05)
