@@ -37,21 +37,44 @@ test('a reviewed scene can seed other chapters, then resume without duplicating 
     await script(
       request,
       [],
-      [first, second].map((v) => ({
-        field: 'intent',
-        answer: {
-          intent: 'Leave a pause.',
-          directions: [{ line_id: v.lines[1].id, delivery: '', pause_before_s: 1 }],
-          cues: [],
+      [first, second].flatMap((v, index) => [
+        {
+          field: 'intent',
+          answer: { intent: 'Leave a pause.', include_music: false, new_setting_lines: [] },
         },
-      })),
+        {
+          field: 'directions',
+          answer: { directions: [{ line_id: v.lines[1].id, delivery: '', pause_before_s: 1 }] },
+        },
+        {
+          field: 'cues',
+          answer: {
+            cues: index
+              ? []
+              : [
+                  {
+                    kind: 'sfx',
+                    line_id: v.lines[0].id,
+                    anchor: 'hall',
+                    prompt: 'Distant footsteps',
+                    duration_s: 1,
+                    gain_db: -10,
+                  },
+                ],
+          },
+        },
+        // The mixer keeps the scene quiet. A chapter without cues skips this request.
+        ...(index ? [] : [{ field: 'keep', answer: { keep: [] } }]),
+      ]),
     )
     await page.goto('/')
     await page.locator('[data-bid="' + bid + '"]').click()
     await expect(page.locator('#ln1 .txt')).toContainText('I left the room.')
     const click = async (name: string) => page.getByRole('button', { name, exact: true }).click()
     await click('Scene plan')
+    await expect(page.getByLabel('Plan in stages')).toBeChecked()
     await click('Create plan')
+    await expect(page.getByText('Planned in stages', { exact: false })).toBeVisible()
     await click('Check models')
     await click('Render preview')
     await click('Listen to scene')
@@ -61,7 +84,7 @@ test('a reviewed scene can seed other chapters, then resume without duplicating 
     await d.locator('.chapters input').nth(1).check()
     await click('Plan and check models')
     await expect(d).toContainText('Leave a pause.')
-    expect((await get(2)).scenes[second.lines[0].id].applied).toBe(false)
+    expect((await get(2)).scenes[second.lines[0].id]).toMatchObject({ applied: false, staged: true })
     await click('Approve and produce')
     await expect(d).toContainText('The approved scenes are on the chapter timelines.')
     const final = await get(2)

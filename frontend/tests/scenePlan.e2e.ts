@@ -79,9 +79,15 @@ for (const own of [false, true]) {
         await launch.click()
         const d = page.getByRole('dialog', { name: 'Scene plan' })
         const button = (name: string) => d.getByRole('button', { name, exact: true })
+        const stages = d.getByLabel('Plan in stages')
+        await expect(stages).toBeChecked()
+        await stages.uncheck()
         await d.getByLabel('From line').fill('2')
         await d.getByLabel('Through line').fill('3')
-        await d.getByLabel('Your brief').fill('Pause before the reply.')
+        const brief = own ? 'Pause before the reply.' : ''
+        const input = d.getByLabel('Your brief (optional)')
+        await expect(input).toHaveValue('')
+        if (brief) await input.fill(brief)
         const planned = page.waitForResponse('**/scenes/plan')
         await button('Create plan').click()
         expect((await planned).ok(), await (await planned).text()).toBe(true)
@@ -92,9 +98,15 @@ for (const own of [false, true]) {
         await button('Add cue').click()
         const model = d.getByLabel('Cue model')
         await model.selectOption('example.sounds')
+        const length = d.getByLabel('Sound length')
+        await length.selectOption(id)
+        await expect(d.getByLabel('Source seconds')).toBeVisible()
         await d.getByLabel('Sound type').selectOption('music')
+        await expect(length).toHaveCount(0)
         await expect(model).toHaveValue('')
         await d.getByLabel('Sound type').selectOption('sfx')
+        await expect(length).toHaveValue('')
+        await length.selectOption(id)
         await model.selectOption('example.sounds')
         await model.selectOption('')
         await d.getByLabel('Start at these words').fill('Is that')
@@ -103,6 +115,9 @@ for (const own of [false, true]) {
         await button('Save changes').click()
         expect((await saving).ok(), await (await saving).text()).toBe(true)
         const scene = (await get()).scenes[id]
+        expect(scene.brief).toBe(brief)
+        expect(scene.staged).toBe(false)
+        expect(scene.plan.cues[0].through_line_id).toBe(id)
         expect(scene.plan.cues[0].anchor).toEqual('Is that')
         expect(scene.plan.cues[0]).not.toHaveProperty('model')
         expect(scene.plan.directions[0].pause_before_s).toBe(0.6)
@@ -110,8 +125,27 @@ for (const own of [false, true]) {
         await button('Close').click()
         await launch.click()
         await d.getByLabel('Saved scenes').selectOption(id)
+        await expect(length).toHaveValue(id)
         await button('Remove cue').click()
         await button('Save changes').click()
+        if (own) {
+          await script(
+            request,
+            [],
+            [
+              {
+                field: 'summary',
+                answer: {
+                  summary: 'Give the reply time to land.',
+                  performances: [],
+                  levels: [],
+                  pauses: [{ line_id: id, pause_before_s: 1.35 }],
+                },
+              },
+            ],
+          )
+          await d.getByLabel('Review and refine the preview').check()
+        }
         await button('Check models').click()
         await expect(d).toContainText('Keep existing speech')
         const rendering = page.waitForResponse('**/scenes/preview')
@@ -123,9 +157,20 @@ for (const own of [false, true]) {
         await expect(button('Apply scene')).toBeDisabled()
         await button('Listen to scene').click()
         await expect(button('Apply scene')).toBeEnabled()
-        await button('Apply scene').click()
+        if (own) {
+          await expect(d).toContainText('Give the reply time to land.')
+          await button('Revision').click()
+          await expect(button('Apply revision')).toBeDisabled()
+          await button('First preview').click()
+          await expect(button('Apply scene')).toBeDisabled()
+          await button('Revision').click()
+          await button('Listen to scene').click()
+          await button('Apply revision').click()
+        } else await button('Apply scene').click()
         await expect(button('Undo apply')).toBeVisible()
-        expect((await get()).scenes[id].applied).toBe(true)
+        const applied = (await get()).scenes[id]
+        expect(applied.applied).toBe(true)
+        expect(applied.plan.directions[0].pause_before_s).toBe(own ? 1.35 : 0.6)
         await expect(button('Remove plan')).toHaveCount(0)
         await button('Undo apply').click()
         await expect(button('Check models')).toBeVisible()

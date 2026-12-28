@@ -8,6 +8,7 @@ export interface SceneLine {
 export interface Cue {
   kind: 'music' | 'sfx'
   line_id: string
+  through_line_id?: string
   anchor: string
   prompt: string
   duration_s: number
@@ -28,6 +29,7 @@ export interface SavedScene {
   skill_revision: string
   plan: Plan
   applied: boolean
+  staged?: boolean
   directed?: boolean
 }
 export interface ChapterPlans {
@@ -38,18 +40,45 @@ export interface ChapterPlans {
   models?: Record<Cue['kind'], { id: string; name: string }[]>
   undo?: string
 }
+interface Reviewers {
+  agent: string
+  listener: string | null
+}
 export interface Providers {
+  review?: Reviewers
   speech: string | null
   lines: number
   layers: string[]
   notes?: number[]
 }
+interface MixCheck {
+  measurement: { regions: number; cancellation_regions: number } | null
+  missing: string | null
+}
+export interface ReviewedLine {
+  line: number
+  evidence: {
+    listening: { delivery?: string; fit?: string; words?: string }
+    issues: string[]
+    checked: string[]
+  }
+}
 export interface Preview {
+  alternative?: Preview & { plan: Plan }
+  plan?: Plan
+  review?: Reviewers & {
+    unavailable?: boolean
+    summary?: string
+    lines?: ReviewedLine[]
+    retakes?: ReviewedLine[]
+    mix?: MixCheck
+    revised_mix?: MixCheck
+  }
   token: string
   url: string
   start_s: number
   end_s: number
-  cues: { start_s: number; timing: 'estimated' | 'aligned'; under_db?: number }[]
+  cues: { start_s: number; timing: 'estimated' | 'aligned'; span_s?: number; under_db?: number }[]
 }
 
 export function chapterPlans(book: string, chapter: number) {

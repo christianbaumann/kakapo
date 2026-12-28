@@ -78,7 +78,8 @@ def test_unusable_audio_never_claims_a_judgment(tmp_path, calls, seconds, level)
     assert result["recommendation"] == "ask" and result["checked"] == ["signal"]
 
 
-def test_encoder_and_language_weights_are_bound_to_the_export(tmp_path, monkeypatch):
+@pytest.mark.parametrize("field", ["kakapo_moss", "voicestudio_moss"])
+def test_encoder_and_language_weights_are_bound_to_the_export(tmp_path, monkeypatch, field):
     root = tmp_path
     (root / "audio").mkdir()
     (root / "tokenizer.json").write_text("{}")
@@ -87,13 +88,22 @@ def test_encoder_and_language_weights_are_bound_to_the_export(tmp_path, monkeypa
     for name, key in (("model.safetensors", "language_sha"), ("audio/model.safetensors", "encoder_sha")):
         (root / name).write_bytes(key.encode())
         tag[key] = hashlib.sha256(key.encode()).hexdigest()
-    (root / "config.json").write_text(json.dumps({"kakapo_moss": tag}))
+    config = root / "config.json"
+    if field == "voicestudio_moss":
+        for current in (None, {}, dict(tag, revision="invalid")):
+            config.write_text(json.dumps({field: tag, "kakapo_moss": current}))
+            assert moss_audio.metadata(root) is None
+        config.write_text(json.dumps({field: dict(tag, revision="invalid")}))
+        assert moss_audio.metadata(root) is None
+    original = json.dumps({field: tag})
+    config.write_text(original)
     monkeypatch.setattr(llm_builtin, "engine", lambda: "mlx")
     monkeypatch.setattr(llm_builtin, "problem", lambda folder: "")
     assert llm.can_listen(root)
     pinned = director_profile.identity(root)
     for audio in (True, False):
         moss_audio.verify(root, moss_audio.metadata(root), audio=audio)
+    assert config.read_text() == original
     encoder = root / "audio/model.safetensors"
     encoder.write_bytes(b"wrong weights")
     assert pinned != director_profile.identity(root)

@@ -120,10 +120,21 @@ class JobProgress(SetupCase):
         self.assertEqual(self.cli("add", str(src))[0], 0)
         p, made = self.plugin("example.tone"), threading.Event()
         stand = StandIns(stop_after_venv=made)
-        jobs = plugins_api.Jobs(self.ws, run=stand.run, fetch=stand.fetch, access=lambda repo: "yes")
+        resume = threading.Event()
+
+        def run(cmd, should_stop=None):
+            stand.run(cmd, should_stop)
+            # Hold the worker at the first cancellation point until the test has requested the stop.
+            if made.is_set() and not resume.wait(10):
+                raise TimeoutError("The test did not release the setup worker")
+
+        jobs = plugins_api.Jobs(self.ws, run=run, fetch=stand.fetch, access=lambda repo: "yes")
         jid = jobs.start(p)
-        made.wait(5)
-        jobs.cancel(jid)
+        try:
+            self.assertTrue(made.wait(5), "Setup did not create the environment")
+            jobs.cancel(jid)
+        finally:
+            resume.set()
         deadline = time.time() + 10
         while jobs.view(jid)["state"] == "running" and time.time() < deadline:
             time.sleep(0.05)

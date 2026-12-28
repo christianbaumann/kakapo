@@ -43,12 +43,13 @@ def _listen(provider, path, script, direction, background):
     return dict(advisory=True, **{key: _choice(scores[key], questions[key][1]) for key in checks})
 
 
-def attach(report, project, path, *, script=None, direction=None, background=False):
+def attach(report, project, path, *, script=None, direction=None, background=False, provider=None):
     """Use only the reviewer permitted by this project. Preserve independent checks and their decisions."""
     if getattr(project, "policy", None) != "personal" or not (script or background):
         return
     try:
-        provider = llm.reviewer_completion(project)
+        if provider is None:
+            provider = llm.reviewer_completion(project)
         folder = getattr(provider, "folder", None)
         if not folder or not llm.can_listen(folder):
             return
