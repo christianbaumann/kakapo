@@ -15,6 +15,7 @@ export interface Chat {
   group: string
 }
 export interface Saved {
+  cloud?: boolean
   id: string
   title: string
   scope: string

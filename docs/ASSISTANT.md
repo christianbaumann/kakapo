@@ -6,6 +6,19 @@
 
 Open **AI Kakapo** with **⌘J** on Mac or **Ctrl+J** elsewhere. Ask “What’s in this project?” Mute a clip and ask “What’s muted now?” Kakapo checks the open timeline again. For feedback on a performance, ask it to review the saved take. A script discussion can use text alone.
 
+### Start a cloud chat
+
+On the computer running Studio, open **AI Kakapo → Use cloud model…**. Pick OpenAI or Anthropic, enter a provider API key and click **List models**. Choose a model that supports tools. The provider's list can also include models unsuitable for chat. Review the selection, provider and usage limits before clicking **Start cloud chat**. A subscription to a chat app does not supply an API key.
+
+Try selecting a recording with a saved timed transcript and asking “Cut the second segment.” The assistant can propose an edit, play its local preview and wait for approval. On a script, ask about a character’s delivery or propose a sound under a line. Each turn supports one reviewed action. The available actions depend on the current selection and installed audio models.
+
+- Cloud chat starts fresh in interactive mode, scoped to this chat and its document. Local model preferences stay in effect elsewhere. Only personal projects are eligible. Select a chapter for book work.
+- Your provider receives the new conversation text, selected skill guidance, relevant script lines or selected transcript, timing and track or speaker names. Any information typed into a message is sent as written. Attachments, audio, previous conversations, local library searches, automatic skill lookup and background agents are excluded. Speech, effects, music, listening and Director work use local models.
+- Each key stays in memory. Disconnect to end access, or start another chat. The connection expires after four hours at most. Saved chats reopen disconnected. Provider charges and retention terms apply. Stopping a request cannot retract the text already sent.
+- The counter shows requests and tokens. A request reserves its estimated input and maximum output before sending, so it may stop short of the limit. If the final usage is unknown the estimate is kept. Set a spending limit with the provider for billing control. Studio never retries a failed cloud request or silently switches models.
+
+Already use Claude Code or Codex? Connect it through [MCP](#connecting-an-outside-agent-mcp) instead. Your external client has its own data settings and may send tool results to its provider independently of cloud chat.
+
 ### Share a skill
 
 Browse [community skills and plugins](COMMUNITY.md#community-registry) in **Settings → Skills & plugins**.

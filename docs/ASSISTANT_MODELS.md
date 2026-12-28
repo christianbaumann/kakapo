@@ -1,5 +1,7 @@
 # Connecting a local assistant
 
+For an optional provider API key, see [Start a cloud chat](ASSISTANT.md#start-a-cloud-chat). The adapters below describe local inference.
+
 Point AI Kakapo at a model on this computer. For example, use a local chat server for the conversation:
 
 ```sh

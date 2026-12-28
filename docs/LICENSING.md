@@ -118,7 +118,12 @@ When:
 
 ## What leaves this computer
 
-Everything the studio does happens on your computer, with one exception you turn on yourself: a plugin whose variant
+**Cloud chat** is optional. Starting a [cloud chat](ASSISTANT.md#start-a-cloud-chat) authorizes text requests to
+the chosen OpenAI or Anthropic account for this conversation. This can include the selected skill, names, transcript
+and manuscript text. The account's billing and retention terms apply. Audio files and voice references stay local.
+Cloud chat and remote plugin execution have independent permissions. Neither enables the other.
+
+**Remote plugins** require their own setup. A plugin whose variant
 has `backend = "remote"` sends the text of a step (and, for operations that take audio, the audio) to a service
 somewhere else, and receives the result. The bundled one is `generic.http-speech`, a speech service reached over HTTP.
 

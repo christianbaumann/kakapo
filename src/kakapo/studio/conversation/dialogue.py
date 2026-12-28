@@ -30,6 +30,16 @@ class StaleSelection(ValueError):
 READ_FAILED = "Cannot inspect this saved record. Verify the selection or ask for clarification."
 
 
+def sound_language(executor, project, language):
+    """Prefer the requested language. Translate only for a ready local alternative."""
+    if language != "en" and hasattr(executor, "local_choice"):
+        ready = executor.ready()
+        if (not executor.local_choice("sfx/1", [f"lang:{language}"], ready, project)
+                and executor.local_choice("sfx/1", ["lang:en"], ready, project)):
+            return "en"
+    return language
+
+
 class Dialogue:
     def __init__(self, studio, director, context, project, previous, message, intent, controls=(), *,
                  history_limit=memory.DEFAULT_TURNS, caller=planning.Caller.RULES, mode=None, budget=None):
@@ -568,7 +578,7 @@ class Dialogue:
             if not shortcut and not self.project and self.request_revision is None:
                 self.request_revision = self._question_stamp()
             if self.loop is None:
-                if not shortcut:
+                if not shortcut and self.model.automatic_followups:
                     self.compact()
                 executor = self.studio.workflow.plans
                 if not shortcut and getattr(executor, "reload", None):
@@ -672,16 +682,12 @@ class Dialogue:
         lang = written_in(description)
         executor = self.studio.workflow.plans
         generated = proposal.source == "generate" or proposal.role == "effects"
-        translate = False
-        if generated and lang != "en" and hasattr(executor, "local_choice"):
-            ready = executor.ready()
-
-            def supported(language):
-                return executor.local_choice("sfx/1", [f"lang:{language}"], ready, self.model.project)
-
-            translate = not supported(lang) and supported("en")
-        if not translate:
+        if not generated or sound_language(executor, self.model.project, lang) == lang:
             return proposal
+        if not self.model.automatic_followups:
+            return dict(action="clarify", title=self.t("Sound description", "声音描述"),
+                        detail=self.t("The available effects model needs an English description. No second request was sent.",
+                                      "可用的音效模型需要英文描述。没有发出第二次请求。"))
         # No tools, script or conversation in this pass. Validate again before
         # the editor can show a proposal, which still requires user approval.
         task = "Translate only the acoustic description."

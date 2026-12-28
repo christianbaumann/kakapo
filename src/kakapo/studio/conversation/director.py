@@ -32,6 +32,8 @@ def choices(project=None):
 
 
 class Director:
+    automatic_followups = True
+
     def __init__(self, project=None, *, choice=None):
         self.tool_search = None
         self.selected_skill: guidance.Selection | None = None

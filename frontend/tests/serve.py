@@ -205,6 +205,25 @@ def test_studio(engine, model=None):
     from kakapo.studio.conversation import timeline_ops
     from kakapo.studio.conversation.planning import Args
 
+    # Exercise the real cloud adapters without network access or credentials.
+    from kakapo import cloud_inference
+
+    def exchange(provider, key, method, path, body, deadline):
+        assert key == "disposable-test-only"
+        if method == "GET":
+            return 200, b'{"data":[{"id":"mock-chat"}]}'
+        payload = json.loads(body)
+        assert payload["model"] == "mock-chat" and key not in str(payload)
+        usage = dict(input_tokens=36, output_tokens=4)
+        if provider == "openai":
+            answer = dict(status="completed", usage=usage, output=[
+                dict(type="message", content=[dict(type="output_text", text="OpenAI test response")])])
+        else:
+            answer = dict(stop_reason="end_turn", usage=usage,
+                          content=[dict(type="text", text="Anthropic test response")])
+        return 200, json.dumps(answer).encode()
+
+    cloud_inference._exchange = exchange
     app = server.create_app(engine)
     if model:
         model.routes(app)

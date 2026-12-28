@@ -446,7 +446,7 @@ class Session:
             if not select.allowed(hit.manifest, scope, attested):
                 raise Refused(f"{hit.name} is excluded by the {scope} licence setting.")
             if hit.remote and project and not project.remote:
-                raise Refused("The project keeps all processing on this computer.")
+                raise Refused("This project does not use remote audio plugins.")
             if hit.remote:
                 return hit, f"Sending input to {self.remote_host(hit)} for {hit.name}, as asked."
             return hit, f"Using {hit.name}, as asked."
