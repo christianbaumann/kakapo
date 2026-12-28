@@ -819,7 +819,6 @@ onUnmounted(() => {
           <X :size="17" />
         </button>
       </header>
-      <CloudChat :scope="scope" :ui="ui" :busy="busy || switching" :local="guide?.model" @fresh="newConnection" @disconnect="endConnection" />
       <p v-if="saved?.cloud && !cloud" class="assistant-note" role="status">
         {{ ui('Cloud chat disconnected. Start a new chat to continue.', '云端对话已断开。请新建对话以继续。') }}
       </p>
@@ -829,6 +828,7 @@ onUnmounted(() => {
           <span>{{ chatTitle || ui('Choose a chat', '选择对话') }}</span>
           <ChevronDown :size="14" />
         </button>
+        <CloudChat :scope="scope" :ui="ui" :busy="busy || switching" :local="guide?.model" @fresh="newConnection" @disconnect="endConnection" />
         <button class="link thread-new" :disabled="busy" @click="fresh">
           <SquarePen :size="14" />{{ ui('New chat', '新对话') }}
         </button>

@@ -115,7 +115,7 @@ direct tool.edit_script | Replace script line text | #lines.input
 manual | Line context menu | #lines.contextmenu
 
 [Cloud chat]
-manual | Open or dismiss the provider setup and change credentials | CloudChat.dialog.showModal CloudChat.dialog.close CloudChat.clear
+manual | Open or dismiss the provider setup and change credentials | CloudChat.openPicker CloudChat.dialog.close CloudChat.clear
 manual | Select a provider, model and usage limits for one chat | CloudChat.model.provider CloudChat.model.model CloudChat.model.listing.requests CloudChat.model.listing.tokens
 manual | Submit a key, consent to sharing text or disconnect | CloudChat.submit CloudChat.leave
 
