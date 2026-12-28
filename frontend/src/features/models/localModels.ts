@@ -9,6 +9,8 @@ export interface ExternalState {
   transcription?: boolean
 }
 export interface Snapshot {
+  ref?: string | null
+  name?: string
   repo: string
   revision: string
   folder: string
@@ -16,13 +18,15 @@ export interface Snapshot {
 }
 export interface Inspection {
   token: string | null
+  package: string | null
+  filename: string | null
   status: 'ready' | 'incomplete' | 'unsupported'
   problem: Localized | null
   missing: string[]
   folder: string
   revisions: { folder: string; revision: string; complete: boolean }[]
   name: string
-  task: 'speech' | 'listening' | 'chat' | null
+  task: 'speech' | 'listening' | 'chat' | 'music' | 'sfx' | 'convert' | null
   family: string | null
   runtime_name: string | null
   runtime_ready: boolean
@@ -44,7 +48,16 @@ interface Job {
   frac?: number
 }
 type Start = { job: string | null; id?: string }
-declare function api(url: '/api/models/local/inspect', body: { folder: string }): Promise<Inspection>
+export interface Scan {
+  models: Inspection[]
+  skipped: number
+  truncated: boolean
+}
+declare function api(url: '/api/models/local/scan', body: { folder: string }): Promise<Scan>
+declare function api(
+  url: '/api/models/local/inspect',
+  body: { folder: string; package?: string },
+): Promise<Inspection>
 declare function api(
   url: '/api/models/local/add',
   body: { token: string; name: string; language?: string },
@@ -61,7 +74,9 @@ declare function api(
 ): Promise<{ active: boolean }>
 declare function plugCall(method: 'DELETE', url: string): Promise<unknown>
 const base = (id: string) => `/api/models/local/${encodeURIComponent(id)}` as const
-export const inspectFolder = (folder: string) => api('/api/models/local/inspect', { folder })
+export const scanFolder = (folder: string) => api('/api/models/local/scan', { folder })
+export const inspectFolder = (folder: string, key?: string) =>
+  api('/api/models/local/inspect', { folder, package: key })
 export const addExternal = (token: string, name: string, language?: string) =>
   api('/api/models/local/add', { token, name, language })
 export const checkExternal = (id: string, action: 'test' | 'recheck' | 'locate', folder?: string) =>

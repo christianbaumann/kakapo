@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test'
-import { mkdtempSync, writeFileSync, readFileSync, renameSync, rmSync, readdirSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  readdirSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -9,6 +17,9 @@ test('Studio registers an external checkpoint, persists it, relocates it and onl
 }) => {
   const root = mkdtempSync(join(tmpdir(), 'kakapo-vits-'))
   const moved = root + '-moved'
+  const voice = join(root, 'ComfyUI', 'models', 'voices', 'local')
+  const partial = join(root, 'hub', 'models--test--partial', 'snapshots', 'abcd')
+  for (const dir of [voice, partial]) mkdirSync(dir, { recursive: true })
   const name = 'Fixture voice'
   const header = Buffer.from(
     JSON.stringify({
@@ -27,22 +38,27 @@ test('Studio registers an external checkpoint, persists it, relocates it and onl
     'model.safetensors': Buffer.concat([size, header, Buffer.alloc(8)]),
   }
   try {
-    for (const [k, v] of Object.entries(files)) writeFileSync(join(root, k), v)
+    for (const [k, v] of Object.entries(files)) {
+      writeFileSync(join(voice, k), v)
+      if (k !== 'vocab.json') writeFileSync(join(partial, k), v)
+    }
     await page.goto('/')
     const sheet = page.locator('#setupsheet')
     const open = () => page.locator('#studio-shortcuts').getByText('Models').click()
     await open()
-    await sheet.getByRole('button', { name: 'Add model', exact: true }).click()
-    await sheet.getByRole('button', { name: /Use local files/ }).click()
+    await sheet.getByRole('button', { name: 'Scan a folder' }).click()
     const panel = sheet.locator('.import-local')
     await panel.getByLabel('Model folder').fill(root)
-    await panel.getByRole('button', { name: 'Check folder' }).click()
+    await panel.getByRole('button', { name: 'Scan folder' }).click()
+    await expect(panel.locator('.match')).toHaveCount(2)
+    await expect(panel.locator('.matches')).toContainText('vocab.json')
+    await panel.getByRole('button', { name: 'Review', exact: true }).click()
     await panel.getByLabel('Library name').fill(name, { timeout: 6000 })
     await panel.getByRole('button', { name: 'Add to library' }).click()
     const row = sheet.locator('[data-plugin^="local."]').filter({ hasText: name })
     await expect(row).toBeVisible()
     await expect(row.getByRole('button', { name: 'Download' })).toHaveCount(0)
-    renameSync(root, moved)
+    renameSync(voice, moved)
     await page.reload()
     await open()
     await row.getByRole('button', { name: 'Locate folder…' }).click()

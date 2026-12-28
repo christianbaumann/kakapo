@@ -13,23 +13,44 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The ruleset of main requires these four job names. Runner images and test tools are pinned, so that a new release of
-# one does not block every merge. Raise them in a pull request of their own.
+# The ruleset of main requires these four job names: test, plugins, windows-launcher and mac-install. Runner images and
+# test tools are pinned, so that a new release of one does not block every merge. Raise them in a pull request of their own.
+#
+# `test` stands for four jobs that run at the same time: plan, studio, unit and browser.
 jobs:
-  test:
-    timeout-minutes: 55
+  # A pull request that only changes documentation needs fewer tests (.github/scripts/ci_plan.py).
+  plan:
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.plan.outputs.docs_only }}
+      shards: ${{ steps.plan.outputs.shards }}
+      tests: ${{ steps.plan.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # the merge commit of a pull request and its parents
+      - id: plan
+        run: python3 .github/scripts/ci_plan.py
+
+  studio:
+    timeout-minutes: 20
     runs-on: ubuntu-24.04  # its image has the Chrome that the browser tests use
     defaults:
       run:
         shell: bash  # with pipefail, which the default shell leaves out
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
-      - name: Install the app and CPU audio test dependencies
+      - &install
+        name: Install the app and CPU audio test dependencies
         run: |
           # xvfb: a display for the app window test (Chrome is on the runner)
           sudo apt-get -o Acquire::Retries=3 update -qq
@@ -41,9 +62,8 @@ jobs:
         run: ruff check src tests sdk .github/scripts scripts/framework_demo.py scripts/make_baseline.py scripts/test_external.py scripts/audit_editor_actions.py scripts/cla_gate.py scripts/director/registry_examples
       - name: Verify editor action registrations
         run: python scripts/audit_editor_actions.py --check
-      - name: Unit tests, one file per core at once
-        run: python scripts/test.py
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -58,13 +78,81 @@ jobs:
           npm ci
           npm run build
           npm test
-          npm run e2e -- --project=chrome
           git diff --exit-code -- ../src/kakapo/studio/web
           test -z "$(git ls-files --others --exclude-standard -- ../src/kakapo/studio/web)"
       - name: Replay bilingual Studio Actions against this commit
         run: |
           python -m pytest -q scripts/director/registry_examples/test_examples.py
           python scripts/director/registry_examples/run.py --revision HEAD --browser chrome
+
+  unit:
+    needs: plan
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *python
+      - *install
+      - name: Unit tests, one file per core at once
+        env:
+          SHARD: ${{ matrix.shard }}
+          TESTS: ${{ needs.plan.outputs.tests }}
+        run: python scripts/test.py --shard "$SHARD" $TESTS  # no names: every file
+
+  # These use the page in the repository. The studio job checks that it is the one the frontend source builds.
+  browser:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *python
+      - *install
+      - *node
+      - name: Browser tests, each part with its own Studio
+        working-directory: frontend
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          npm ci
+          npm run e2e -- --project=chrome --shard="$SHARD"
+
+  # GitHub accepts a skipped job as a passed check. This one therefore always runs, and fails unless every part passed.
+  test:
+    if: always()
+    needs: [plan, studio, unit, browser]
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every part
+        shell: bash
+        env:
+          PLAN: ${{ needs.plan.result }}
+          STUDIO: ${{ needs.studio.result }}
+          UNIT: ${{ needs.unit.result }}
+          BROWSER: ${{ needs.browser.result }}
+          DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
+        run: |
+          echo "plan: $PLAN, studio: $STUDIO, unit: $UNIT, browser: $BROWSER (documentation only: $DOCS_ONLY)"
+          if [[ "$PLAN $STUDIO $UNIT" != "success success success" ]]; then exit 1; fi
+          if [[ "$BROWSER" == skipped && "$DOCS_ONLY" == true ]]; then exit 0; fi
+          [[ "$BROWSER" == success ]]
+
   plugins:
     timeout-minutes: 20
     runs-on: ubuntu-24.04
