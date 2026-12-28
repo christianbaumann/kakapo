@@ -114,6 +114,11 @@ manual | Inline slider readout | formatField
 direct tool.edit_script | Replace script line text | #lines.input
 manual | Line context menu | #lines.contextmenu
 
+[Cloud chat]
+manual | Open or dismiss the provider setup and change credentials | CloudChat.dialog.showModal CloudChat.dialog.close CloudChat.clear
+manual | Select a provider, model and usage limits for one chat | CloudChat.model.provider CloudChat.model.model CloudChat.model.listing.requests CloudChat.model.listing.tokens
+manual | Submit a key, consent to sharing text or disconnect | CloudChat.submit CloudChat.leave
+
 [Skills]
 manual | Choose installed or community entries and search locally | Extensions.browse Extensions.model.query
 manual | Inspect instructions, import a disabled copy or manage the library | Extensions.inspect Extensions.back Extensions.save Extensions.manage
