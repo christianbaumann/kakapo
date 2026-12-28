@@ -447,9 +447,9 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
                          "runtime": rec["runtime"], "bytes": rec["bytes"], "origin": rec["origin"], "languages": rec["languages"], **now,
                          "tested_at": (rec.get("tested") or {}).get("at") if now["tested"] else None,
                          "in_use": bool(p is not None and p.variant is not None and used(p)), "job": jobs.last(pid)})
-        added = {rec["real"]: pid for pid, rec in records.items()}
-        found = [{"folder": f.folder, "repo": f.origin["repo"], "revision": f.origin["revision"], "name": f.name, "task": f.task,
-                  "family": f.family, "bytes": f.bytes, "complete": f.status == "ready", "missing": f.missing, "added": added.get(f.real)}
+        added = {(rec["real"], rec.get("package")): pid for pid, rec in records.items()}
+        found = [{"folder": f.folder, "repo": f.origin["repo"], "ref": f.origin.get("ref"), "revision": f.origin["revision"], "name": f.name, "task": f.task,
+                  "family": f.family, "bytes": f.bytes, "complete": f.status == "ready", "missing": f.missing, "added": added.get((f.real, f.package))}
                  for f in li.snapshots(dict.fromkeys([*caches, config.hub_dir(), config.models_dir() / "hub"]), ws, registry=r) if f.origin]
         return {"external": rows, "snapshots": found, "problem": damaged}
 

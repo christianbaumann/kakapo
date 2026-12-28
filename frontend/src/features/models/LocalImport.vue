@@ -55,7 +55,9 @@ const cached = computed(() => {
     folder: m.folder,
   }))
   const snapshots = (local.value?.snapshots ?? []).map((m) => ({
-    label: m.repo + ' · ' + m.revision.slice(0, 8) + (m.complete ? '' : ui(' · incomplete', ' · 不完整')),
+    label:
+      [m.repo, m.name, m.revision.slice(0, 8)].filter(Boolean).join(' · ') +
+      (m.complete ? '' : ui(' · incomplete', ' · 不完整')),
     folder: m.folder,
   }))
   return [...chat, ...snapshots].sort((a, b) => a.label.localeCompare(b.label))
@@ -87,7 +89,11 @@ onMounted(async () => {
   await scan()
   const repo = props.request?.repo
   if (!repo || !local.value || path.value || disposed) return
-  const matches = [...local.value.chat, ...(local.value.snapshots ?? [])].filter((m) => m.repo === repo)
+  const requested = repo.split('#')[0]! + '/'
+  const matches = [
+    ...local.value.chat.filter((m) => m.repo === repo),
+    ...(local.value.snapshots ?? []).filter((m) => requested.startsWith((m.ref || m.repo) + '/')),
+  ]
   if (matches.length === 1) path.value = matches[0]!.folder
 })
 onUnmounted(() => {
@@ -127,7 +133,7 @@ async function submit(selected?: Inspection) {
       await commands.localAudio(audio.value.id, folder)
       return
     }
-    if (!selected && !cached.value.some((m) => m.folder === folder)) {
+    if (!selected) {
       results.value = undefined
       filter.value = ''
       const found = await scanFolder(folder)
@@ -185,8 +191,8 @@ async function useFiles() {
     <b v-if="request?.repo">{{ request.repo }}</b>
     <span class="hint" v-if="offline">{{
       ui(
-        'Verification needs internet access. Choose Use in place to check local files offline.',
-        '验证需要联网。选择直接使用可离线检查文件。',
+        'Verification needs internet access. Close Verify and copy to scan offline.',
+        '验证需要联网。收起“验证并复制”即可离线扫描。',
       )
     }}</span>
     <span class="hint" v-else-if="audio"
@@ -225,8 +231,8 @@ async function useFiles() {
       <span v-if="results.truncated || results.skipped" class="small warn">
         {{
           ui(
-            'Some folders were skipped or the scan limit was reached. Choose a smaller folder.',
-            '已跳过部分目录或达到扫描上限，请选择更小的目录。',
+            'Some folders were skipped or the scan limit was reached. Select a smaller folder or the original location of a linked folder.',
+            '已跳过部分目录或达到扫描上限，请选择更小的目录或链接指向的原始目录。',
           )
         }}
       </span>

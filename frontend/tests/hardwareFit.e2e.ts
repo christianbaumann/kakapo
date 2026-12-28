@@ -42,15 +42,38 @@ test('search follows the runtime’s local import capability even for an unfamil
   page,
 }) => {
   await search(page, [
-    row('new-format', { family: 'future', can_inspect_local: true, hardware: hardware('fits', 3) }),
+    row('new-format', {
+      repo: 'test/new-format/voice',
+      family: 'future',
+      can_inspect_local: true,
+      hardware: hardware('fits', 3),
+    }),
     row('different-runtime', { family: 'vits', can_inspect_local: false, hardware: hardware('fits', 3) }),
   ])
+  await page.route('**/api/models/local', (route) =>
+    route.fulfill({
+      json: {
+        chat: [],
+        audio: [],
+        snapshots: ['voice', 'music'].map((name) => ({
+          repo: 'test/new-format',
+          ref: 'test/new-format/' + name,
+          revision: 'abcdef',
+          complete: true,
+          folder: '/models/' + name,
+        })),
+      },
+    }),
+  )
   await openSearch(page)
   const button = { name: 'Use local files…' }
   await expect(result(page, 'different-runtime')).toBeVisible()
   await expect(result(page, 'different-runtime').getByRole('button', button)).toHaveCount(0)
   await result(page, 'new-format').getByRole('button', button).click()
-  await expect(page.locator('#setupsheet .import-local')).toContainText('test/new-format')
+  await expect(page.locator('#setupsheet .import-local')).toContainText('test/new-format/voice')
+  await expect(page.locator('#setupsheet .import-local').getByLabel('Model folder')).toHaveValue(
+    '/models/voice',
+  )
 })
 
 test('audio results say how they fit, asking only where it is not known and may be asked', async ({

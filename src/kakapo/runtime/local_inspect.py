@@ -355,6 +355,10 @@ def _chat(found, folder, names):
 
     found.task = "chat"
     weights = _weights(found.real, names)
+    # The chat resolver also consults these when a single checkpoint exists.
+    for n in ("model.safetensors.index.json", ".voice-source.json"):
+        if n in names:
+            _file(found.real, n)
     for n in ("tokenizer.json", *weights):
         _tensors(found.real, n) if n in weights else _file(found.real, n)
     if strays := sorted(n for n in names if n.startswith("model") and n.endswith(".safetensors") and n not in weights):
@@ -401,7 +405,7 @@ def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=T
                         return candidate
                 raise BadFolder("The selected package changed or is missing. Scan the folder again.")
             first = next(choices, None)
-            if first and first.package and not next(choices, None):
+            if first and not next(choices, None):
                 return first
         if "config.json" not in names:
             if "adapter_config.json" in names:
@@ -436,13 +440,21 @@ def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=T
 
 def snapshots(caches, workspace=None, *, registry=None, platform=None) -> list:
     """The audio models of the audited families in Hugging Face caches, complete or not."""
+    from kakapo.runtime import local_gguf
+    from kakapo.runtime import registry as rg
+
     out, seen = [], set()
+    catalog = local_gguf.Catalog(registry or rg.load(workspace=workspace, platform=platform))
     for cache in caches:
         try:
             folders = sorted(Path(cache).glob("models--*/snapshots/*"))
         except OSError:
             continue
         for folder in folders:
+            for candidate in catalog.cached(folder, workspace):
+                if candidate.real not in seen:
+                    seen.add(candidate.real)
+                    out.append(candidate)
             try:
                 f = inspect(str(folder), workspace, registry=registry, platform=platform, revisions=False)
             except BadFolder:

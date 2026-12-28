@@ -110,7 +110,7 @@ class Transformers(Worker):
             if IN_PLACE is not None and FACTS.get("path"):
                 # The host inspected one descriptively named checkpoint. Select
                 # it explicitly without renaming it or creating filesystem links.
-                from transformers import AutoConfig, AutoModelForSpeechSeq2Seq, AutoModelForTextToWaveform
+                from transformers import AutoConfig, AutoFeatureExtractor, AutoModelForSpeechSeq2Seq, AutoModelForTextToWaveform
 
                 name = FACTS["path"]
                 if Path(name).name != name or not name.endswith(".safetensors"):
@@ -121,7 +121,10 @@ class Transformers(Worker):
                 hears = CONTRACT == "transcribe/1"
                 loader = AutoModelForSpeechSeq2Seq if hears else AutoModelForTextToWaveform
                 model = loader.from_pretrained(folder, config=config, use_safetensors=True, dtype=dtype, **local)
-                self.pipe = pipeline(TASK[CONTRACT], model=model, tokenizer=folder, feature_extractor=folder if hears else None,
+                # A preloaded model has no repository name for the pipeline's
+                # decoder probe. Resolve the extractor from the same local folder.
+                extractor = AutoFeatureExtractor.from_pretrained(folder, **local) if hears else None
+                self.pipe = pipeline(TASK[CONTRACT], model=model, tokenizer=folder, feature_extractor=extractor,
                                      device=self.where, dtype=dtype, **only)
             elif FACTS["family"] in PROMPTED and CONTRACT == "transcribe/1":
                 from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor

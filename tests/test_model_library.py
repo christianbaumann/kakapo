@@ -115,6 +115,9 @@ def test_fail_closed(desk, monkeypatch):
     path = gguf(root / "kokoro-82m-q8_0.gguf", arch="llama")
     body = {"folder": str(root)}
     assert desk.post(SCAN, body)["models"][0]["status"] == "unsupported"
+    gguf(path)
+    path.write_bytes(path.read_bytes()[:-1])  # aligned header, incomplete float32
+    assert desk.post(SCAN, body)["models"][0]["status"] == "incomplete"
     path.write_bytes(b"GGUF")
     assert desk.post(SCAN, body)["models"][0]["status"] == "incomplete"
     desk.post(SCAN, {"folder": "../other"}, 400)
@@ -156,7 +159,9 @@ def test_only_snapshot_blobs_may_live_outside_the_selected_folder(desk):
     (folder / "voice.gguf").symlink_to(blob)
     (root / "outside").symlink_to(whisper(desk.tmp / "other"), target_is_directory=True)
     (root / "escape.gguf").symlink_to(gguf(desk.tmp / "escape"))
-    rows = desk.post(SCAN, {"folder": str(root)})["models"]
+    result = desk.post(SCAN, {"folder": str(root)})
+    assert result["skipped"] == 1
+    rows = result["models"]
     assert [m["status"] for m in rows] == ["ready", "unsupported"]
     assert rows[0]["origin"] == {"repo": "example/weights", "revision": "abc"}
     pid = add(desk, rows[0])
@@ -222,3 +227,129 @@ def test_shared_files_have_distinct_routes_and_no_implicit_selection(desk):
     for pid in ids:
         assert not desk.plugin(pid).manifest.ops[0].auto
         assert external.get(pid, desk.ws)["files"].keys() == {name}
+
+
+def test_broken_files_cannot_hide_usable_models(desk, monkeypatch):
+    root = desk.tmp / "library"
+    root.mkdir()
+    (root / "broken.gguf").write_bytes(b"GGUF")
+    whisper(root / "voice")
+    monkeypatch.setattr(model_library, "MAX_RESULTS", 1)
+    result = desk.post(SCAN, {"folder": str(root)})
+    row, = result["models"]
+    assert result["truncated"] and row["status"] == "ready" and row["family"] == "whisper"
+
+
+@test_external_models.LINKS
+@pytest.mark.parametrize("name", ["model.safetensors.index.json", ".voice-source.json"])
+def test_chat_scan_checks_optional_links_before_reading(desk, name):
+    folder = test_external_models.chat(desk.tmp / "chat")
+    (folder / name).symlink_to(gguf(desk.tmp / "outside"))
+    row, = desk.post(SCAN, {"folder": str(folder)})["models"]
+    assert row["status"] == "unsupported" and "link" in row["problem"]["en"]
+
+
+def test_only_runtime_dependencies_are_required(desk):
+    folder = desk.tmp / "kitten"
+    path = gguf(folder / "kitten-tts2-q4-multilingual.gguf", "kitten_tts2")
+    (folder / "config.json").write_text("{}")
+    row, = desk.post(SCAN, {"folder": str(folder)})["models"]
+    assert row["status"] == "ready"
+    assert external.get(add(desk, row), desk.ws)["files"].keys() == {path.name}
+
+
+def test_orphan_companion_and_loose_checkpoints(desk):
+    folder = desk.tmp / "loose"
+    gguf(folder / "xtts-v2-vocoder-f16.gguf", "xtts_v2")
+    tensors(folder / "model-foo.safetensors", ["unknown"])
+    tensors(folder / "asr.safetensors", ["model.encoder.conv1.weight", "model.decoder.embed_tokens.weight"])
+    rows = desk.post(SCAN, {"folder": str(folder)})["models"]
+    assert {r["name"]: r["status"] for r in rows} == {
+        "xtts-v2-vocoder-f16.gguf": "incomplete", "model-foo.safetensors": "unsupported", "asr.safetensors": "incomplete"}
+
+
+def test_cached_gguf_packages_and_licence(desk):
+    root = desk.tmp / "hf/models--audio-cpp--audio.cpp-gguf/snapshots/abcd"
+    gguf(root / "Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf")
+    gguf(root / "Breeze-TTS-2-GGUF/breeze-tts-2-q8_0.gguf", "breeze_tts")
+    snapshots = desk.client.get("/api/models/local").json()["snapshots"]
+    assert {s["family"] for s in snapshots} == {"kokoro_tts", "breeze_tts"}
+    assert all(s["repo"] == "audio-cpp/audio.cpp-gguf" and s["complete"] for s in snapshots)
+    assert all(s["ref"] == s["repo"] + "/" + Path(s["folder"]).name for s in snapshots)
+    row, = desk.post(SCAN, {"folder": str(root / "Breeze-TTS-2-GGUF")})["models"]
+    licence = desk.plugin(add(desk, row)).manifest.licence
+    assert licence.commercial_use == "no" and not licence.verified
+    assert "Non-Commercial" in licence.weights
+
+
+def test_upstream_architecture_requires_listed_package(desk):
+    root = desk.tmp / "liquid"
+    gguf(root / "LFM2.5-Audio-1.5B-Q8_0.gguf", "", "lfm2")
+    gguf(root / "unrelated.gguf", "", "lfm2")
+    rows = desk.post(SCAN, {"folder": str(root)})["models"]
+    assert [r["status"] for r in rows] == ["incomplete", "incomplete", "unsupported"]
+    missing = rows[0]["missing"]
+    assert len(missing) == 3
+    for name in missing:
+        gguf(root / name, "", "clip")
+    rows = desk.post(SCAN, {"folder": str(root)})["models"]
+    assert [r["status"] for r in rows] == ["ready", "ready", "unsupported"]
+    assert {r["task"] for r in rows[:2]} == {"speech", "listening"}
+
+
+def test_entry_limit_keeps_earlier_results(desk, monkeypatch):
+    folder = desk.tmp / "library"
+    (folder / "large").mkdir(parents=True)
+    (folder / "large/file").touch()
+    (folder / "unsupported.ckpt").touch()
+    monkeypatch.setattr(model_library, "MAX_ENTRIES", 2)
+    result = desk.post(SCAN, {"folder": str(folder)})
+    assert result["truncated"] and result["models"][0]["name"] == "unsupported.ckpt"
+
+
+def test_named_whisper_resolves_extractor_before_building_pipeline(desk, monkeypatch):
+    import runpy
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    source = whisper(desk.tmp / "renamed")
+    name = "interview.safetensors"
+    (source / "model.safetensors").rename(source / name)
+    plugin = desk.plugin(desk.add(source))
+    monkeypatch.delenv("KAKAPO_IN_PLACE", raising=False)
+    monkeypatch.setattr(sys, "argv", ["worker.py", "--model", str(plugin.folder)])
+    monkeypatch.syspath_prepend(str(plugin.code))
+    monkeypatch.delitem(sys.modules, "_vs_worker", raising=False)
+    module = runpy.run_path(str(Path(plugin.code) / "worker.py"))
+    worker = module["Transformers"].__new__(module["Transformers"])
+    worker.weights_dir = lambda _: str(source)
+    worker.load.__globals__.update(IN_PLACE=set(), device=lambda: ("cpu", "float32"), espeak=lambda: None)
+    config, extractor, pipeline = SimpleNamespace(), Mock(), Mock()
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace()))
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
+        AutoConfig=SimpleNamespace(from_pretrained=lambda *a, **kw: config),
+        AutoModelForSpeechSeq2Seq=Mock(), AutoModelForTextToWaveform=Mock(),
+        AutoFeatureExtractor=extractor, pipeline=pipeline))
+    worker.load({}, None, None, {}, lambda *a: None)
+    assert config.transformers_weights == name
+    extractor.from_pretrained.assert_called_once_with(str(source), trust_remote_code=False, local_files_only=True)
+    assert pipeline.call_args.kwargs["feature_extractor"] is extractor.from_pretrained.return_value
+
+
+def test_tokenizer_safety_limit_is_not_reported_as_file_damage(desk):
+    path = gguf(desk.tmp / "library/voice.gguf")
+    data = path.read_bytes().replace(struct.pack("<IIQ", 9, 8, 2), struct.pack("<IIQ", 9, 8, 1_000_001))
+    path.write_bytes(data)
+    row, = desk.post(SCAN, {"folder": str(path.parent)})["models"]
+    assert row["status"] == "unsupported" and "inspection limit" in row["problem"]["en"]
+
+
+@pytest.mark.parametrize("kind,width,size", [(9, 32, 36), (12, 256, 144)])
+def test_quantized_tensor_extent(desk, kind, width, size):
+    path = gguf(desk.tmp / "quantized/voice.gguf")
+    data = path.read_bytes()[:-4].replace(struct.pack("<IQIQ", 1, 1, 0, 0), struct.pack("<IQIQ", 1, width, kind, 0))
+    path.write_bytes(data + bytes(size))
+    assert desk.inspect(path.parent)["status"] == "ready"
+    path.write_bytes(data + bytes(size - 1))
+    assert desk.inspect(path.parent)["status"] == "incomplete"

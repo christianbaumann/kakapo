@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from kakapo.runtime import local_inspect as li
 MAX_ENTRIES = 50_000
 MAX_DEPTH = 12
 MAX_RESULTS = 256
+DEPENDENCY_DIRS = {"node_modules", "site-packages", "venv", "__pycache__"}
 
 
 @dataclass
@@ -32,7 +34,7 @@ def scan(folder, workspace, registry) -> Scan:
     catalog = local_gguf.Catalog(registry)
     pending = [(root, 0)]
     remaining = MAX_ENTRIES
-    unsupported = []
+    groups = {"ready": [], "incomplete": [], "unsupported": []}
     while pending:
         here, depth = pending.pop()
         names, children = set(), []
@@ -45,16 +47,23 @@ def scan(folder, workspace, registry) -> Scan:
                     remaining -= 1
                     if remaining < 0:
                         result.truncated = True
-                        return result
+                        break
                     name = entry.name
                     if name.startswith(".") or not name.isprintable():
                         continue
                     if entry.is_dir(follow_symlinks=False):
-                        if entry.is_junction() or (external.SNAPSHOT.fullmatch(here.name) and name in ("blobs", "refs")):
+                        if entry.is_junction():
+                            result.skipped += 1
+                            continue
+                        if name in DEPENDENCY_DIRS or (external.SNAPSHOT.fullmatch(here.name) and name in ("blobs", "refs")):
                             continue
                         children.append(here / name)
+                    elif entry.is_symlink() and entry.is_dir():
+                        result.skipped += 1
                     elif entry.is_file(follow_symlinks=False) or entry.is_symlink():
                         names.add(name)
+            if remaining < 0:
+                break
             if depth < MAX_DEPTH:
                 pending.extend((child, depth + 1) for child in sorted(children, reverse=True))
             elif children:
@@ -65,25 +74,22 @@ def scan(folder, workspace, registry) -> Scan:
             for found in _models(here, names, workspace, registry, catalog):
                 # A large image checkpoint collection must not crowd out audio
                 # models in later subdirectories.
-                if found.status == "unsupported":
-                    if len(unsupported) < MAX_RESULTS:
-                        unsupported.append(found)
-                    else:
-                        result.truncated = True
+                group = groups[found.status]
+                if len(group) < MAX_RESULTS:
+                    group.append(found)
                 else:
-                    result.models.append(found)
-                    if len(result.models) >= MAX_RESULTS:
-                        result.truncated = True
-                        pending.clear()
-                        break
+                    result.truncated = True
+                if len(groups["ready"]) == MAX_RESULTS:
+                    result.truncated = True
+                    pending.clear()
+                    break
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
             # One inaccessible directory or malformed config must not hide its siblings.
             result.skipped += 1
-    room = MAX_RESULTS - len(result.models)
-    result.truncated |= len(unsupported) > room
-    result.models.extend(unsupported[:room])
-    order = {"ready": 0, "incomplete": 1, "unsupported": 2}
-    result.models.sort(key=lambda f: (order[f.status], f.name.casefold(), f.folder))
+    for group in groups.values():
+        room = MAX_RESULTS - len(result.models)
+        result.truncated |= len(group) > room
+        result.models.extend(sorted(group, key=lambda f: (f.name.casefold(), f.folder))[:room])
     return result
 
 
@@ -92,8 +98,10 @@ def _models(folder: Path, names, workspace, registry, catalog):
     if gguf:
         yield from catalog.candidates(folder, names, workspace)
     remaining = {n for n in names if folder / n not in catalog.claimed}
-    if ({"config.json", "model.safetensors", "model.safetensors.index.json", "adapter_config.json"} & remaining
-            or any(n.startswith("model-") and n.endswith(".safetensors") for n in remaining)):
+    # A GGUF repository can also carry a config for the upstream model.
+    if ({"model.safetensors.index.json", "adapter_config.json"} & remaining
+            or ("config.json" in remaining and (not gguf or any(n.endswith(".safetensors") for n in remaining)))
+            or any(re.fullmatch(r"model-\d+-of-\d+\.safetensors", n) for n in remaining)):
         yield li.inspect(str(folder), workspace, registry=registry, revisions=False)
         return
     for name in sorted(remaining):

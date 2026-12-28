@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import struct
 from collections import defaultdict
@@ -18,6 +19,18 @@ from kakapo.runtime import local_inspect as li
 
 # GGUF scalar types, excluding string (8) and array (9).
 WIDTH = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+# GGML type id -> (elements per block, stored bytes) for common weights.
+# For other quantizations check the start of the data without guessing its encoding.
+# https://github.com/ggml-org/llama.cpp/blob/master/gguf-py/gguf/constants.py
+BLOCK = {
+    0: (1, 4), 1: (1, 2), 2: (32, 18), 3: (32, 20), 6: (32, 22), 7: (32, 24), 8: (32, 34), 9: (32, 36),
+    10: (256, 84), 11: (256, 110), 12: (256, 144), 13: (256, 176), 14: (256, 210), 15: (256, 292),
+    16: (256, 66), 17: (256, 74), 18: (256, 98), 19: (256, 50), 20: (32, 18), 21: (256, 110),
+    22: (256, 82), 23: (256, 136), 24: (1, 1), 25: (1, 2), 26: (1, 4), 27: (1, 8), 28: (1, 8),
+    29: (256, 56), 30: (1, 2), 34: (256, 54), 35: (256, 66), 39: (32, 17), 40: (64, 36),
+    41: (128, 18), 42: (64, 18), 43: (1, 1),
+}
 
 
 def metadata(path, keys):
@@ -50,10 +63,17 @@ def metadata(path, keys):
         if magic != b"GGUF" or version not in (2, 3) or not 0 < tensors <= 200_000 or count > 65536:
             raise ValueError
         result = {}
-        budget = 500_000
+        alignment = None
+        budget = 1_000_000
         for _ in range(count):
             key, kind = string(), number("<I")
-            if key in keys:
+            if key == "general.alignment":
+                if kind != 4 or alignment is not None:
+                    raise ValueError
+                alignment = number("<I")
+                if not alignment or alignment & (alignment - 1):
+                    raise ValueError
+            elif key in keys:
                 if kind != 8 or key in result:
                     raise ValueError
                 result[key] = string()
@@ -64,7 +84,8 @@ def metadata(path, keys):
                 if item == 8:
                     budget -= length
                     if budget < 0:
-                        raise ValueError
+                        raise li._unsupported("This GGUF tokenizer exceeds the inspection limit.",
+                                              "此 GGUF 分词器超出检查限制。")
                     for _ in range(length):
                         skip(number("<Q"))
                 else:
@@ -72,16 +93,27 @@ def metadata(path, keys):
             else:
                 skip(WIDTH[kind])
         # A metadata-only stub or a truncated tensor directory is not a model.
-        last = 0
+        alignment = alignment or 32
+        end = 0
         for _ in range(tensors):
             if not string():
                 raise ValueError
             dims = number("<I")
-            if not 1 <= dims <= 4 or any(not number("<Q") for _ in range(dims)):
+            if not 1 <= dims <= 4:
                 raise ValueError
-            read(4)
-            last = max(last, number("<Q"))
-        if f.tell() + last >= path.stat().st_size:
+            shape = [number("<Q") for _ in range(dims)]
+            kind, offset = number("<I"), number("<Q")
+            if not all(shape) or offset % alignment:
+                raise ValueError
+            size = 1
+            if kind in BLOCK:
+                width, block_bytes = BLOCK[kind]
+                if shape[0] % width:
+                    raise ValueError
+                size = math.prod(shape) // width * block_bytes
+            end = max(end, offset + size)
+        start = f.tell() + (-f.tell() % alignment)
+        if start + end > path.stat().st_size:
             raise ValueError
         return result
 
@@ -90,6 +122,7 @@ class Catalog:
     def __init__(self, registry):
         self.registry = registry
         self.by_name = defaultdict(list)
+        self.repo_dirs = defaultdict(set)
         self.by_family = defaultdict(list)
         self.parts = set()
         self.claimed = set()
@@ -102,11 +135,12 @@ class Catalog:
                 continue
             if "family_key" in spec:
                 self.keys.add(spec["family_key"])
+            non_runtime = set(spec.get("non_runtime_files", ()))
             for rule in rt.spec.search:
                 if not rule.listed or rule.contract not in hub.WRITES:
                     continue
                 for family, row in rt.builds(rule.contract):
-                    files = [PurePosixPath(n) for n in row["files"]]
+                    files = [p for p in map(PurePosixPath, row["files"]) if p.name not in non_runtime]
                     main = PurePosixPath(row["path"]) if row.get("path") else next((p for p in files if p.suffix == ".gguf"), None)
                     if main not in files or main.suffix != ".gguf":
                         continue
@@ -114,21 +148,56 @@ class Catalog:
                     names = [p.relative_to(main.parent).as_posix() for p in files if p.is_relative_to(main.parent)]
                     if len(names) != len(files):
                         continue
+                    self.repo_dirs[row["repo"]].add(main.parent)
                     self.parts.update(names)
                     build = rt, rule, family, row, names
                     self.by_name[main.name].append(build)
                     if "family_key" in spec:
                         self.by_family[spec["architecture"], spec["family_key"], row.get("family", family)].append(build)
 
+    def cached(self, snapshot, workspace):
+        """Offer one picker entry per folder. Only probe catalog paths inside a revision."""
+        repo = external.repo_of(snapshot)
+        if not repo:
+            return
+        for relative in sorted({PurePosixPath("."), *self.repo_dirs.get(repo[0], ())}):
+            folder = snapshot / relative
+            try:
+                if folder.resolve(strict=True) != folder:
+                    continue
+                with os.scandir(folder) as entries:
+                    names = set()
+                    for i, entry in enumerate(entries):
+                        if i >= li.NAMES_MOST:
+                            break
+                        if entry.name.lower().endswith(".gguf") and entry.name.isprintable():
+                            names.add(entry.name)
+                best = None
+                for found in self.candidates(folder, names, workspace):
+                    if found.package and found.status != "unsupported":
+                        best = found
+                        if found.status == "ready":
+                            break
+                if best:
+                    best.origin["ref"] = (PurePosixPath(repo[0]) / relative).as_posix()
+                    yield best
+            except OSError:
+                continue
+
     def matches(self, name, meta):
         arch = meta.get("general.architecture")
         exact = False
         for rt, rule, family, row, files in self.by_name.get(name, ()):
             spec = rt.table["local_gguf"]
-            if arch != (spec.get("architecture") or row[spec["architecture_field"]]):
-                continue
-            if "family_key" in spec and meta.get(spec["family_key"]) != row.get("family", family):
-                continue
+            base = row.get("family", family)
+            # Some packages are published in the upstream architecture. The
+            # alternate is valid only for this exact catalog entry point.
+            alternative = spec.get("alternative_architectures", {}).get(base)
+            if not alternative or arch != alternative:
+                if arch != (spec.get("architecture") or row[spec["architecture_field"]]):
+                    continue
+                if "family_key" in spec and meta.get(spec["family_key"]) != base:
+                    continue
             exact = True
             yield rt, rule, family, row, files
         if exact:
@@ -144,12 +213,14 @@ class Catalog:
                 yield rt, rule, family, {**row, "name": li.clean_name(PurePosixPath(name).stem)}, [name]
 
     def candidates(self, folder, names, workspace):
+        companions = []
+        real = os.path.realpath(folder)
         for name in sorted(names):
             if not name.lower().endswith(".gguf"):
                 continue
             if name not in self.by_name and name in self.parts:
+                companions.append(name)
                 continue
-            real = os.path.realpath(folder)
             try:
                 path = li._file(real, name)
                 meta = metadata(path, self.keys)
@@ -157,7 +228,9 @@ class Catalog:
                 yield li.Found(str(folder), real, name, ex.status, ex.problem, ex.missing)
                 continue
             except (KeyError, ValueError, OSError):
-                yield li.Found(str(folder), real, name, "incomplete", li._broken(name).problem, [name])
+                yield li.Found(str(folder), real, name, "incomplete", {
+                    "en": f"{name} contains incomplete or invalid GGUF data.",
+                    "zh": f"{name} 的 GGUF 数据不完整或无效。"}, [name])
                 continue
             matched = set()
             for rt, rule, family, row, files in self.matches(name, meta):
@@ -184,7 +257,7 @@ class Catalog:
                     j = hub._listed(rt, family, row, rule.task, self.registry.platform)
                     facts = hub.listed_facts(rt, family, row, j, found.bytes, {})
                     facts.update(external=True, repo="", only=[], gated=False, path=name if row.get("path") else "",
-                                 licence="", licence_answers=None, page=rt.plugin.manifest.homepage)
+                                 page=rt.plugin.manifest.homepage)
                     found.facts, found.languages, found.memory_gb = facts, facts["languages"], facts["memory_gb"]
                 except li.NotUsable as ex:
                     found.status, found.problem, found.missing = ex.status, ex.problem, ex.missing
@@ -193,6 +266,12 @@ class Catalog:
                 yield li.Found(str(folder), real, name, "unsupported", {
                     "en": "No local runtime matches this GGUF name and architecture. For chat, connect a local server.",
                     "zh": "没有匹配此 GGUF 文件名和架构的本机运行环境。聊天模型可连接本机服务器。"})
+
+        for name in companions:
+            if folder / name not in self.claimed:
+                yield li.Found(str(folder), real, name, "incomplete", {
+                    "en": "This file is part of a package. Choose a folder with the main GGUF and its companion files.",
+                    "zh": "这是模型包的配套文件。请选择包含主 GGUF 和配套文件的目录。"})
 
     def _files(self, real, name, files):
         stats, missing = {}, []

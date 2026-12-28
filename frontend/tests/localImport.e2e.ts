@@ -17,6 +17,10 @@ test('use a cached chat folder in place and verify an audio folder only after ex
       },
     }),
   )
+  await page.route('**/api/models/local/scan', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ folder })
+    return route.fulfill({ json: { models: [{ folder, status: 'ready' }] } })
+  })
   await page.route('**/api/models/local/inspect', (route) =>
     route.fulfill({
       json: {

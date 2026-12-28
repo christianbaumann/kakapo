@@ -9,6 +9,8 @@ export interface ExternalState {
   transcription?: boolean
 }
 export interface Snapshot {
+  ref?: string | null
+  name?: string
   repo: string
   revision: string
   folder: string
