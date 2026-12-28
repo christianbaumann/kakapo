@@ -11,6 +11,12 @@ version = "0.9.8"
 specs = "audio.cpp/model_specs"
 specs_in = "program"
 
+[local_gguf]
+architecture = "audiocpp"
+family_key = "audiocpp.model_spec.family"
+alternative_architectures = { lfm2_audio = "lfm2", lfm3_audio = "lfm3" }
+non_runtime_files = ["LICENSE", "NOTICE", "README.md", "UPSTREAM.md", "SHA256SUMS"]
+
 [speak.audio8_tts]
 name = "Audio8 TTS"
 ref = "audio-cpp/Audio8-TTS-Realistic-0.6b-GGUF"

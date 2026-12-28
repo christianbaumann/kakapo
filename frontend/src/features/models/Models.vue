@@ -54,12 +54,12 @@ const props = defineProps<{ view: ReturnType<typeof catalog>; lang: 'en' | 'zh' 
 const hub = ref<InstanceType<typeof ChatHub>>()
 const ui = (en: string, zh: string) => (props.lang === 'zh' ? zh : en)
 const adding = ref(false)
-function showAdd(add: boolean) {
+function showAdd(add: boolean, local = false) {
   localImportRequest.value = undefined
   adding.value = add
   if (add) connected.value = ''
   discover.value = false
-  importing.value = false
+  importing.value = local
   cleanup.value = false
   query.value = ''
 }
@@ -375,6 +375,9 @@ function sizeLabel(row: Row) {
             {{ ui('on disk', '已占用') }}</span
           >
           <span v-else />
+          <button class="linkbtn" @click="showAdd(true, true)">
+            <HardDrive :size="15" />{{ ui('Scan a folder', '扫描模型目录') }}
+          </button>
           <button class="btn primary" @click="showAdd(true)">
             <Plus :size="15" />{{ ui('Add model', '添加模型') }}
           </button>
@@ -662,6 +665,7 @@ function sizeLabel(row: Row) {
 }
 .overview {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;

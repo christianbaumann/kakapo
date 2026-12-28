@@ -171,6 +171,7 @@ test('a local server can be set up from the local import area and disconnected a
   const { state, sheet, row } = await studio(page)
   await sheet.getByRole('button', { name: 'Add model', exact: true }).click()
   await sheet.getByRole('button', { name: 'Use local files or server' }).click()
+  await sheet.locator('summary').filter({ hasText: 'Connect a local server' }).click()
   const server = sheet.locator('[data-server="' + id + '"]')
   await expect(server).toContainText('no second download')
   state.up = false
@@ -184,6 +185,7 @@ test('a local server can be set up from the local import area and disconnected a
   // Returning to the import area leads back to the row, not to a second connection.
   await sheet.getByRole('button', { name: 'Add model', exact: true }).click()
   await sheet.getByRole('button', { name: 'Use local files or server' }).click()
+  await sheet.locator('summary').filter({ hasText: 'Connect a local server' }).click()
   await expect(server).toContainText('127.0.0.1:8021')
   await server.getByRole('button', { name: 'Show in My models' }).click()
   await expect(row).toBeFocused()
@@ -206,6 +208,7 @@ test('the flow reads in Chinese and fits a phone', async ({ page }) => {
       .toBeLessThanOrEqual(0)
   await sheet.getByRole('button', { name: '添加模型', exact: true }).click()
   await sheet.getByRole('button', { name: '使用本地文件或服务' }).click()
+  await sheet.locator('summary').filter({ hasText: '连接本机服务器' }).click()
   const server = sheet.locator('[data-server="' + id + '"]')
   await fits()
   await server.getByLabel('本地服务端口').fill('8021')

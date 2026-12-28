@@ -70,6 +70,8 @@ class Found:
     needs_language: bool = False
     bytes: int = 0
     memory_gb: float | None = None
+    package: str | None = None
+    filename: str | None = None
     files: dict = field(default_factory=dict)  # name -> stat of each file it would be loaded from
     facts: dict = field(default_factory=dict)  # what its descriptor is written from (hub.manifest)
 
@@ -155,11 +157,11 @@ def _weights(real, names) -> list:
             every = [f"model-{i:05d}-of-{total:05d}.safetensors" for i in range(1, min(total, 1000) + 1)]
             raise _absent([index, *(n for n in every if n not in names)])
         if any(n.endswith(".gguf") for n in names):
-            raise _unsupported("This is a GGUF model. Kakapo cannot open it in place yet. For chat, connect a local server that runs it.",
-                               "这是 GGUF 模型，Kakapo 暂时不能就地打开。用于聊天时，请连接运行它的本机服务器。")
+            raise _unsupported("Scan this folder to check individual GGUF files. For chat, connect a local server.",
+                               "请扫描此目录来检查各个 GGUF 文件。用于聊天时，请连接本机服务器。")
         if any(n.endswith((".bin", ".pt", ".pth", ".ckpt")) for n in names):
-            raise _unsupported("Its weights are not in Safetensors format, the only one Kakapo opens in place.",
-                               "它的权重不是 Safetensors 格式。Kakapo 只能就地打开这种格式。")
+            raise _unsupported("This loader requires Safetensors weights.",
+                               "这个加载器需要 Safetensors 格式的权重。")
         raise _absent(["model.safetensors"])
     mapping = _json(real, index).get("weight_map")
     if not isinstance(mapping, dict) or not mapping or not all(
@@ -172,7 +174,7 @@ def _weights(real, names) -> list:
 
 
 # ---------------- the folder
-def _resolve(text) -> tuple:
+def _resolve(text, *, select_revision=True) -> tuple:
     """(folder to use, [the other revisions]) from what was chosen: a model folder, or a cache's folder of a repository."""
     if not isinstance(text, str) or not text.strip() or len(text) > 4096 or "\0" in text:
         raise BadFolder("Choose a model folder.")
@@ -184,12 +186,13 @@ def _resolve(text) -> tuple:
         folder = Path(os.path.normpath(folder))
         if not folder.is_dir():
             raise BadFolder("There is no folder at that path." if not folder.is_file() else "Choose the folder that contains the model, not one of its files.")
-        os.listdir(folder)
+        with os.scandir(folder):
+            pass
     except UnicodeError:
         raise BadFolder("Rename the folder to use standard characters.") from None
     except (OSError, RuntimeError):
         raise BadFolder("The folder cannot be read. Check its permissions.") from None
-    if external.SNAPSHOT.fullmatch(folder.name) and (folder / "snapshots").is_dir():
+    if select_revision and external.SNAPSHOT.fullmatch(folder.name) and (folder / "snapshots").is_dir():
         found = sorted((p for p in (folder / "snapshots").iterdir() if p.is_dir()), key=lambda p: (-p.stat().st_mtime, p.name))
         if not found:
             raise BadFolder("This download has no complete revision yet.")
@@ -208,7 +211,7 @@ def owned(folder, workspace) -> bool:
 
     ws, models = setup._ws(workspace), setup._models_dir(setup._ws(workspace))
     caches = [models / "hub", config.hub_dir()]
-    if external.repo_of(folder) and any(external.same(os.path.realpath(folder.parents[2]), os.path.realpath(c)) for c in caches):
+    if (repo := external.snapshot(folder)) and any(external.same(os.path.realpath(repo[2]), os.path.realpath(c)) for c in caches):
         return False
     places = [models / "plugins", *caches, models / ".chat-downloads", ws / "studio", external.root(), config.runtimes_dir(),
               *(ws / "work" / x for x in ("plugins", "plugin_cache", "envs", "runtimes", "tmp"))]
@@ -265,6 +268,9 @@ class LocalFormat:
     tensors: tuple[str, ...]
     languages: Callable[[str, set, dict], tuple]
 
+    def matches(self, tensors):
+        return all(any(t == p or t.endswith("." + p) for t in tensors) for p in self.tensors)
+
 
 # Keyed by runtime, operation and family. The runtime manifest supplies the task,
 # library, aliases and supported builds. The folder never supplies executable code.
@@ -276,6 +282,8 @@ LOCAL_FORMATS = {
 
 def can_inspect(row: dict) -> bool:
     """Whether to offer local inspection for this Hub result. The actual folder still needs validation."""
+    if row.get("local_gguf"):
+        return bool(row.get("runs"))
     key = row.get("runtime"), row.get("contract"), row.get("family")
     formats = row.get("formats")
     return bool(row.get("runs") and not row.get("convert") and key in LOCAL_FORMATS and (not formats or ".safetensors" in formats))
@@ -308,14 +316,22 @@ def _audio(found, real, names, cfg, matched):
     found.task, found.contract, found.family, found.runtime, found.runtime_name = task, contract, fam, rt.id, rt.label
     if "adapter_config.json" in names:
         raise _unsupported("This folder holds an adapter. Merge it into its base model first.", "这个文件夹里是适配器（adapter），请先把它合并到基础模型。")
-    if cfg.get("quantization_config") or cfg.get("custom_pipelines"):
+    if any(cfg.get(k) for k in ("quantization_config", "custom_pipelines", "transformers_weights", "configuration_files")):
         raise _unsupported("This model needs extra code or packages that Kakapo does not use for local folders.",
                            "这个模型需要额外的代码或软件包，Kakapo 不会对本机文件夹使用它们。")
-    weights = _weights(real, names)
+    # A ComfyUI node may give a complete checkpoint a descriptive filename.
+    # A shard without its index must never be treated as a single checkpoint.
+    loose = [n for n in names if n.endswith(".safetensors")]
+    if (len(loose) == 1 and loose[0] != "model.safetensors" and "model.safetensors.index.json" not in names
+            and not re.search(r"-\d+-of-\d+\.safetensors$", loose[0])):
+        weights = loose
+        found.filename = loose[0]
+    else:
+        weights = _weights(real, names)
     if not j["runs"]:  # no build for this computer, say
         raise _unsupported(j["why"]["en"], j["why"]["zh"])
     tensors = set().union(*(_tensors(real, n) for n in weights))
-    if not all(any(t == p or t.endswith("." + p) for t in tensors) for p in fmt.tensors):
+    if not fmt.matches(tensors):
         raise _unsupported(f"Its weights are not laid out as {rt.label} loads this family.", f"它的权重不是 {rt.label} 加载这类模型的格式。")
     found.languages, found.needs_language = fmt.languages(real, names, cfg)
     use = {n for n in names if external.watched(n)} | set(weights)
@@ -339,6 +355,10 @@ def _chat(found, folder, names):
 
     found.task = "chat"
     weights = _weights(found.real, names)
+    # The chat resolver also consults these when a single checkpoint exists.
+    for n in ("model.safetensors.index.json", ".voice-source.json"):
+        if n in names:
+            _file(found.real, n)
     for n in ("tokenizer.json", *weights):
         _tensors(found.real, n) if n in weights else _file(found.real, n)
     if strays := sorted(n for n in names if n.startswith("model") and n.endswith(".safetensors") and n not in weights):
@@ -357,10 +377,10 @@ def _chat(found, folder, names):
     found.memory_gb = llm_builtin.estimate_gb(found.bytes)
 
 
-def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=True) -> Found:
+def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=True, package=None) -> Found:
     """What the folder is. BadFolder when the path cannot be looked at; otherwise a Found, whose status says whether it
     can be used and whose problem says why not."""
-    folder, others = _resolve(folder)
+    folder, others = _resolve(folder, select_revision=revisions and package is None)
     real = os.path.realpath(folder)
     repo = external.repo_of(folder) or external.repo_of(real)
     origin = {"repo": repo[0], "revision": repo[1]} if repo else None
@@ -373,6 +393,20 @@ def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=T
         names = set(os.listdir(real))
         if len(names) > NAMES_MOST:
             raise _unsupported("This folder has too many files to be one model.", "这个文件夹的文件太多，不像是单个模型。")
+        if package or (revisions and "config.json" not in names and any(n.lower().endswith(".gguf") for n in names)):
+            from kakapo.runtime import local_gguf
+            from kakapo.runtime import registry as rg
+
+            reg = registry or rg.load(workspace=workspace, platform=platform)
+            choices = local_gguf.Catalog(reg).candidates(folder, names, workspace)
+            if package:
+                for candidate in choices:
+                    if candidate.package == package:
+                        return candidate
+                raise BadFolder("The selected package changed or is missing. Scan the folder again.")
+            first = next(choices, None)
+            if first and not next(choices, None):
+                return first
         if "config.json" not in names:
             if "adapter_config.json" in names:
                 raise _unsupported("This folder holds an adapter. Merge it into its base model first.",
@@ -391,6 +425,11 @@ def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=T
             kind = clean_name(cfg.get("model_type") or "")[:40]
             raise _unsupported(f"Kakapo cannot use this kind of model{f' ({kind})' if kind else ''} from a local folder yet.",
                                f"Kakapo 暂时不能从本机文件夹使用这类模型{f'（{kind}）' if kind else ''}。")
+    except BadFolder:
+        raise
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        found.status = "unsupported"
+        found.problem = {"en": "Invalid model metadata.", "zh": "模型元数据无效。"}
     except NotUsable as ex:
         found.status, found.problem, found.missing = ex.status, ex.problem, ex.missing
         found.files, found.facts = {}, {}
@@ -399,15 +438,45 @@ def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=T
     return found
 
 
+def recorded(folder, record, workspace=None) -> Found:
+    """The files a registered package was added with, in `folder`. The catalog may have changed since then, so it is
+    not consulted: the caller compares the bytes with the record's digest."""
+    folder, _ = _resolve(folder, select_revision=False)
+    real = os.path.realpath(folder)
+    repo = external.snapshot(folder)
+    found = Found(str(folder), real, record["name"], package=record["package"],
+                  origin={"repo": repo[0], "revision": repo[1]} if repo else None)
+    try:
+        if owned(folder, workspace):
+            raise _unsupported("Kakapo already manages this folder.", "此目录已由 Kakapo 管理。")
+        if gone := [n for n in record["files"] if not os.path.exists(os.path.join(real, n))]:
+            raise _absent(gone)
+        found.files = {n: external.stat_of(_file(real, n)) for n in record["files"]}
+        found.bytes = sum(s["size"] for s in found.files.values())
+    except NotUsable as ex:
+        found.status, found.problem, found.missing, found.files = ex.status, ex.problem, ex.missing, {}
+    except OSError:
+        raise BadFolder("The folder cannot be read. Check that its drive is connected.") from None
+    return found
+
+
 def snapshots(caches, workspace=None, *, registry=None, platform=None) -> list:
     """The audio models of the audited families in Hugging Face caches, complete or not."""
+    from kakapo.runtime import local_gguf
+    from kakapo.runtime import registry as rg
+
     out, seen = [], set()
+    catalog = local_gguf.Catalog(registry or rg.load(workspace=workspace, platform=platform))
     for cache in caches:
         try:
             folders = sorted(Path(cache).glob("models--*/snapshots/*"))
         except OSError:
             continue
         for folder in folders:
+            for candidate in catalog.cached(folder, workspace):
+                if candidate.real not in seen:
+                    seen.add(candidate.real)
+                    out.append(candidate)
             try:
                 f = inspect(str(folder), workspace, registry=registry, platform=platform, revisions=False)
             except BadFolder:
@@ -422,6 +491,10 @@ def snapshots(caches, workspace=None, *, registry=None, platform=None) -> list:
 def current(found) -> bool:
     """Whether the files are still the ones that were inspected."""
     try:
+        if os.path.realpath(found.folder) != found.real:
+            return False
+        if not found.package and any(external.watched(n) and n not in found.files for n in os.listdir(found.real)):
+            return False
         return found.files == {n: external.stat_of(external.target(found.real, n)) for n in found.files}
     except (OSError, ValueError):
         return False
@@ -458,11 +531,15 @@ def register(found, files, workspace=None, *, plugin_id, name="", language="") -
     languages = [language] if found.needs_language else found.languages
     facts = {**found.facts, "id": plugin_id, "name": name, "ref": name, "revision": f"sha256:{digest}",
              "languages": languages, "languages_known": True, "read_on": time.strftime("%Y-%m-%d")}
-    if found.contract == "speak/1":  # its one voice, listed so that a chapter's voices can be given it
+    if found.filename and not found.package:
+        facts["path"] = found.filename
+    if found.contract == "speak/1" and not found.package:  # its one voice, listed so that a chapter's voices can be given it
         facts.update(presets=[{"id": "default", "label": name, "gender": "", "lang": languages[0]}], default_voice="default", voices=["default"])
     record = {"id": plugin_id, "name": name, "folder": found.folder, "real": found.real, "origin": found.origin, "task": found.task,
               "contract": found.contract, "family": found.family, "runtime": found.runtime, "languages": languages, "bytes": found.bytes,
               "digest": digest, "files": files, "added": datetime.now(UTC).isoformat(timespec="seconds"), "tested": None}
+    if found.package:
+        record["package"] = found.package
     return external.add(workspace, record, lambda folder: hub.make(facts, folder))
 
 
@@ -483,9 +560,16 @@ def runtime_ready(found, workspace=None, registry=None) -> bool:
     if provider is None or provider.variant is None:
         return False
     p = replace(provider, code=provider.folder)
+    # Full readiness may adopt unmarked files, which hashes and writes
+    # receipts. During discovery only consult existing program receipts.
+    if p.variant.weights:
+        from kakapo.runtime import files
+
+        paths = setup.weights_paths(p, workspace)
+        if any(not w.files or not all(files._noted(paths[w.name], f) for f in w.files) for w in p.variant.weights):
+            return False
     if setup.env_ready(p, workspace):
         return True
-    if not (setup._ws(workspace) / "work" / "envs").is_dir():
-        return False  # asking for the shared environment's folder would make this one
-    shared = setup.shared_env_dir(p, workspace)
-    return shared is not None and (shared / setup.DONE).exists()
+    # shared_env_dir probes link privileges by writing. A scan only reads.
+    key = setup.lock_key(p)
+    return bool(key and (setup._ws(workspace) / "work" / "envs" / f"{setup.LOCK_ENV}{key}" / setup.DONE).is_file())
