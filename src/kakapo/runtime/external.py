@@ -120,7 +120,8 @@ def descriptors(workspace=None) -> list:
 # ---------------- writing it
 def add(workspace, record, describe) -> str:
     """Remember a model. describe(folder) writes its descriptor. Returns its id: the one it already has when the same
-    files are registered from the same folder. The descriptor is complete before the record names it."""
+    files are registered from the same folder, which are then ready again if only their times had changed. The descriptor
+    is complete before the record names it."""
     ws, pid = _ws(workspace), record["id"]
     final = descriptor(pid)
     final.parent.mkdir(parents=True, exist_ok=True)
@@ -129,6 +130,9 @@ def add(workspace, record, describe) -> str:
         mine = doc["workspaces"].setdefault(ws, {})
         for other, was in mine.items():
             if was["digest"] == record["digest"] and was.get("package") == record.get("package") and same(was["real"], record["real"]):
+                if status(was)[0] != "ready":  # the same bytes, just hashed: keep the id, its test and its roles
+                    mine[other] = {**was, **{k: record[k] for k in ("folder", "real", "origin", "files", "bytes")}}
+                    write_json(_file(), doc)
                 return other
         if pid in mine or final.exists():
             raise ValueError("This local model is already registered.")

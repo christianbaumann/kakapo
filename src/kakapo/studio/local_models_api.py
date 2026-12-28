@@ -5,7 +5,8 @@
                                            Nothing is written, hashed, started or asked of the network. `token` names the
                                            answer for add (15 minutes, this process)
     POST   /api/models/local/add           {token, name?, language?}: hashes the files in a job, then lists the model. {id, job};
-                                           job null when it was added before and has not changed
+                                           job null when it was added before and has not changed. The job's result has the
+                                           id to use: the earlier one when only the files' times had changed
     POST   /api/models/local/{id}/test     a job: runs it once on a built-in sample; result {task, text?, audio?}
     GET    /api/models/local/{id}/sample   the audio of the last test
     POST   /api/models/local/{id}/recheck  a job: hashes the files again. The same bytes make a changed model ready
@@ -275,7 +276,13 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
         return work
 
     def usable(folder, record):
-        found = look(folder, record.get("package"))
+        if record.get("package"):
+            try:
+                found = li.recorded(folder, record, ws)
+            except li.BadFolder as ex:
+                raise HTTPException(400, str(ex)) from None
+        else:
+            found = look(folder)
         if found.status != "ready" or not found.files:
             raise HTTPException(400, (found.problem or {"en": "This folder is not an audio model."})["en"])
         return found

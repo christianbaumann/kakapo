@@ -1,5 +1,6 @@
 """Scan real plugin catalogs with tiny file fixtures. No inference, downloads or link privileges required."""
 import json
+import os
 import struct
 from pathlib import Path
 
@@ -353,3 +354,83 @@ def test_quantized_tensor_extent(desk, kind, width, size):
     assert desk.inspect(path.parent)["status"] == "ready"
     path.write_bytes(data + bytes(size - 1))
     assert desk.inspect(path.parent)["status"] == "incomplete"
+
+
+def _catalog(monkeypatch, change):
+    """Serve the bundled audio.cpp voices as a later Kakapo version would list them."""
+    from kakapo import hub
+
+    real = hub.Runtime.builds
+    monkeypatch.setattr(hub.Runtime, "builds", lambda rt, contract: [
+        (family, change(dict(row)) if family == "kokoro_tts" else row) for family, row in real(rt, contract)])
+
+
+@pytest.mark.parametrize("change", [
+    lambda row: {**row, "session": {"kokoro.new_default": "1"}},
+    lambda row: {**row, "files": [*row["files"], str(Path(row["path"]).parent / "new-companion.gguf")]}])
+def test_catalog_updates_keep_registered_packages(desk, monkeypatch, change):
+    root = desk.tmp / "library"
+    path = gguf(root / "kokoro-82m-q8_0.gguf")
+    row, = desk.post(SCAN, {"folder": str(root)})["models"]
+    pid = add(desk, row)
+    _catalog(monkeypatch, change)
+    row, = desk.post(SCAN, {"folder": str(root)})["models"]
+    assert row["existing"] == pid
+    os.utime(path, (1, 1))
+    assert desk.row(pid)["state"] == "changed"
+    assert desk.act(pid, "recheck")["result"] == {"id": pid}
+    moved = root.rename(desk.tmp / "moved")
+    assert desk.row(pid)["state"] == "missing"
+    assert desk.act(pid, "locate", folder=str(moved))["result"] == {"id": pid}
+    assert external.state(desk.plugin(pid), desk.ws)[0] == "ready"
+    gguf(moved / path.name, "kokoro_tts", "different")
+    assert desk.act(pid, "recheck")["state"] == "failed"
+    (moved / path.name).unlink()
+    assert "Missing" in desk.post(f"/api/models/local/{pid}/recheck", code=400)["detail"]
+
+
+def test_adding_again_repairs_changed_timestamps(desk):
+    root = desk.tmp / "library"
+    path = gguf(root / "kokoro-82m-q8_0.gguf")
+    row, = desk.post(SCAN, {"folder": str(root)})["models"]
+    pid = add(desk, row)
+    external.update(pid, desk.ws, tested={"at": "now", "build": "x"})
+    os.utime(path, (1, 1))
+    assert desk.row(pid)["state"] == "changed"
+    token = desk.post(INSPECT, {"folder": str(root), "package": row["package"]})["token"]
+    assert desk.wait(desk.post(ADD, {"token": token})["job"])["result"] == {"id": pid}
+    record, = external.records(desk.ws).values()
+    assert external.status(record)[0] == "ready" and record["tested"] == {"at": "now", "build": "x"}
+    # Different bytes are never taken for the registered model.
+    path.write_bytes(path.read_bytes()[:-4] + b"\1" * 4)
+    token = desk.post(INSPECT, {"folder": str(root), "package": row["package"]})["token"]
+    other = desk.wait(desk.post(ADD, {"token": token})["job"])["result"]["id"]
+    assert other != pid and desk.row(pid)["state"] == "changed" and external.status(external.get(other, desk.ws))[0] == "ready"
+
+
+def test_alternative_companions_are_separate_packages(desk):
+    root = desk.tmp / "zonos"
+    for name in ("backbone-ptq.gguf", "zac-keep2.gguf", "spk-encoder.gguf"):
+        gguf(root / name, "zonos3")
+    first, second = desk.post(SCAN, {"folder": str(root)})["models"]
+    assert (first["status"], second["status"]) == ("ready", "incomplete")
+    assert first["package"] != second["package"]
+    pid = add(desk, first)
+    for name in second["missing"]:
+        gguf(root / name, "zonos3")
+    rows = {r["package"]: r for r in desk.post(SCAN, {"folder": str(root)})["models"]}
+    assert rows[first["package"]]["existing"] == pid
+    assert rows[second["package"]]["status"] == "ready" and rows[second["package"]]["existing"] is None
+
+
+def test_diffusers_components_are_not_models(desk):
+    root = desk.tmp / "ComfyUI/models/image"
+    test_external_models.chat(root / "text_encoder")
+    test_external_models.chat(root / "my-chat")
+    index = root / "model_index.json"
+    index.write_text(json.dumps({"_class_name": "FluxPipeline", "text_encoder": ["transformers", "Qwen3ForCausalLM"]}))
+    rows = desk.post(SCAN, {"folder": str(root.parent)})["models"]
+    assert {(r["name"], r["status"]) for r in rows} == {("my-chat", "ready"), ("image", "unsupported")}
+    index.write_text("[")  # an unreadable index hides nothing
+    rows = desk.post(SCAN, {"folder": str(root.parent)})["models"]
+    assert {r["name"] for r in rows} == {"my-chat", "text_encoder", "image"}

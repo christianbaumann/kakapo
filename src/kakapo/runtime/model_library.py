@@ -64,6 +64,9 @@ def scan(folder, workspace, registry) -> Scan:
                         names.add(name)
             if remaining < 0:
                 break
+            if "model_index.json" in names:
+                parts = _pipeline_parts(here)
+                children = [child for child in children if child.name not in parts]
             if depth < MAX_DEPTH:
                 pending.extend((child, depth + 1) for child in sorted(children, reverse=True))
             elif children:
@@ -93,10 +96,24 @@ def scan(folder, workspace, registry) -> Scan:
     return result
 
 
+def _pipeline_parts(folder) -> set:
+    """The component folders of a Diffusers pipeline. Its text encoder is not a chat model of its own."""
+    try:
+        index = li._json(str(folder), "model_index.json")
+    except li.NotUsable:
+        return set()
+    return {name for name, value in index.items() if isinstance(value, list) and len(value) == 2}
+
+
 def _models(folder: Path, names, workspace, registry, catalog):
     gguf = any(n.lower().endswith(".gguf") for n in names)
     if gguf:
         yield from catalog.candidates(folder, names, workspace)
+    elif "model_index.json" in names:
+        repo = external.snapshot(folder)
+        yield li.Found(str(folder), str(folder), li._title(folder, {"repo": repo[0]} if repo else None), "unsupported", {
+            "en": "Kakapo cannot use Diffusers pipelines from a local folder yet.",
+            "zh": "Kakapo 暂时不能从本机文件夹使用 Diffusers 模型。"})
     remaining = {n for n in names if folder / n not in catalog.claimed}
     # A GGUF repository can also carry a config for the upstream model.
     if ({"model.safetensors.index.json", "adapter_config.json"} & remaining

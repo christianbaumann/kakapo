@@ -79,7 +79,7 @@ Choose **Models → Scan a folder**. Pick a model, a ComfyUI models directory, a
 - **Whisper and single-voice VITS** use Transformers Safetensors weights with the matching configuration and tokenizer or processor. A single checkpoint may have a custom filename. Sharded weights need their index and every shard.
 - **Chat** uses supported Safetensors folders with a config and tokenizer. For chat GGUF, connect a local server.
 
-Keep the original drive available. A cleanup in another tool can remove a cached snapshot. **Locate folder** reconnects identical files at another location. If timestamps change, **Recheck files** can confirm the contents. For different weights or a changed tokenizer, add a new version. **Remove from Kakapo** forgets an external audio model and keeps its files. Switch any roles using the model before removing it.
+Keep the original drive available. A cleanup in another tool can remove a cached snapshot. **Locate folder** reconnects identical files at another location. If timestamps change, **Recheck files** or adding the same folder again confirms the contents and keeps the existing model. For different weights or a changed tokenizer, add a new version. **Remove from Kakapo** forgets an external audio model and keeps its files. Switch any roles using the model before removing it.
 
 **Other audio checkpoints** — Expand **Verify and copy into Kakapo** and select a listed plugin to **Verify and copy** instead. This option checks hashes against Hugging Face online and requires the exact checkpoint for a supported single-repository plugin. Kakapo won't overwrite a partial install or fetch missing weights to complete the import. For Drama 3 on NVIDIA, [connect a local server](#local-speech-server).
 

@@ -232,16 +232,21 @@ class Catalog:
                     "en": f"{name} contains incomplete or invalid GGUF data.",
                     "zh": f"{name} 的 GGUF 数据不完整或无效。"}, [name])
                 continue
-            matched = set()
+            matched = {}
             for rt, rule, family, row, files in self.matches(name, meta):
                 self.claimed.update(folder / n for n in files)
-                # Mirrors may publish the same package. Conversely one entry
-                # point may have several tasks or different companion files.
-                layout = [rt.id, rule.contract, family, name, sorted(files), row.get("session") or {}]
-                key = hashlib.sha256(json.dumps(layout, sort_keys=True).encode()).hexdigest()
-                if key in matched:
+                # Registrations keep this key, so it must survive catalog
+                # updates to the files or session options. Mirrors repeat a
+                # package. An alternative with other companions adds its name.
+                identity = [rt.id, rule.contract, family, name]
+                layouts = matched.setdefault(tuple(identity), [])
+                layout = sorted(files), row.get("session") or {}
+                if layout in layouts:
                     continue
-                matched.add(key)
+                if layouts:
+                    identity.append(row.get("package") or row["ref"])
+                layouts.append(layout)
+                key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
                 found = li.Found(str(folder), real, row.get("name") or family, task=rule.task, contract=rule.contract,
                                  family=family, runtime=rt.id, runtime_name=rt.label, package=key, filename=name)
                 if repo := external.snapshot(folder):

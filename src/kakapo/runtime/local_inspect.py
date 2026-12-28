@@ -438,6 +438,28 @@ def inspect(folder, workspace=None, *, registry=None, platform=None, revisions=T
     return found
 
 
+def recorded(folder, record, workspace=None) -> Found:
+    """The files a registered package was added with, in `folder`. The catalog may have changed since then, so it is
+    not consulted: the caller compares the bytes with the record's digest."""
+    folder, _ = _resolve(folder, select_revision=False)
+    real = os.path.realpath(folder)
+    repo = external.snapshot(folder)
+    found = Found(str(folder), real, record["name"], package=record["package"],
+                  origin={"repo": repo[0], "revision": repo[1]} if repo else None)
+    try:
+        if owned(folder, workspace):
+            raise _unsupported("Kakapo already manages this folder.", "此目录已由 Kakapo 管理。")
+        if gone := [n for n in record["files"] if not os.path.exists(os.path.join(real, n))]:
+            raise _absent(gone)
+        found.files = {n: external.stat_of(_file(real, n)) for n in record["files"]}
+        found.bytes = sum(s["size"] for s in found.files.values())
+    except NotUsable as ex:
+        found.status, found.problem, found.missing, found.files = ex.status, ex.problem, ex.missing, {}
+    except OSError:
+        raise BadFolder("The folder cannot be read. Check that its drive is connected.") from None
+    return found
+
+
 def snapshots(caches, workspace=None, *, registry=None, platform=None) -> list:
     """The audio models of the audited families in Hugging Face caches, complete or not."""
     from kakapo.runtime import local_gguf
