@@ -658,9 +658,11 @@ def create_app(engine, sample_ep="", builder=None, splitter=None, bank_builder=N
     voice_controls = voices_api.mount(app, engine, shelf=shelf, jobs=voice_jobs, editor=editor, url_of=url_of, ensure_llm=ensure_llm, narration=narration, plans=plans,
                      builder=builder, splitter=splitter, bank_builder=bank_builder)
     book_controls = books_api.mount(app, workflow, library, url_of)
-    from kakapo.studio import conversation
+    from kakapo.studio import conversation, scene_plans_api, skills_api
     conversation_service = conversation.mount(app, workflow, url_of, models=model_controls, voices=voice_controls, books=book_controls,
                                               exports=library)
+    skills_api.mount(app, conversation_service)
+    scene_plans_api.mount(app, conversation_service)
     exports_api.mount(app, engine, shelf, library, takes, url_of, in_workspace, LEVELS)
 
     # ---------------- the model: progress, stop, memory

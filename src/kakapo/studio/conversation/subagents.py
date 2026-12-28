@@ -225,6 +225,7 @@ def _child(chat, ctx, project, task, sid, share, stream):
     ledger = budgets.carve(chat.budget, f"{chat.chain}.{sid}", share)
     child = Dialogue(chat.studio, Director(project), dict(ctx), project, previous, task, "auto", mode=chat.mode,
                      budget=ledger)
+    child.model.selected_skill = getattr(chat.model, "selected_skill", None)
     child.subagent = sid
     child.recording = stream
     child.event = stream.event

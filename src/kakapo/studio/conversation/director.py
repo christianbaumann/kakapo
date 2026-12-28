@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from kakapo import cancellation, config, llm, llm_providers
 from kakapo.services import steps
 
+from . import guidance
+
 
 def selected():
     plugin = steps.chosen("chat")
@@ -32,6 +34,7 @@ def choices(project=None):
 class Director:
     def __init__(self, project=None, *, choice=None):
         self.tool_search = None
+        self.selected_skill: guidance.Selection | None = None
         self._project = project_scope(project)
         self._pin = None
         if choice is not None:
@@ -126,6 +129,9 @@ class Director:
         if self._pin:
             raise ValueError("A production Director cannot take over the assistant conversation.")
         own = self._own()
+        if self.selected_skill:
+            self.selected_skill.read()
+            guidance.check(own or self._complete, prompt, max_tokens)
         if not own:
             return self.ask(prompt, schema, max_tokens=max_tokens, decode=decode)
         if not self._current():
@@ -190,6 +196,9 @@ class Director:
             menu = function_calls.Menu(frame, schema, session=getattr(self, "session", None))
         def generate(*args, **kwargs):
             cancellation.checkpoint()
+            if self.selected_skill:
+                self.selected_skill.read()
+                guidance.check(speaker, kwargs or args[0], getattr(speaker, "response_tokens", 800))
             result = native(*args, **kwargs)
             cancellation.checkpoint()
             if not self._current():

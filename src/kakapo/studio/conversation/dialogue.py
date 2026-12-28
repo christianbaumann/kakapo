@@ -12,7 +12,7 @@ from kakapo import activity, budgets, cancellation
 from kakapo.ops.bindings import written_in
 from kakapo.studio import sound_request
 
-from . import agent, attachment_tools, drafts, goals, guards, harness, memory, model_catalog_ops, modes, planning, reference, registry, results, skills, tasks, views, workflows
+from . import agent, attachment_tools, drafts, goals, guards, guidance, harness, memory, model_catalog_ops, modes, planning, reference, registry, results, skills, tasks, views, workflows
 from .context import capabilities, link, say
 from .context_pages import Incomplete
 from .planning import InvalidArguments, Plan
@@ -421,7 +421,7 @@ class Dialogue:
 
     def _skill(self, query):
         skill = (getattr(self, "skills", None) or {}).get(query.name)
-        if skill is None:
+        if skill is None or query.name not in skills.installed(self.studio):
             return results.ToolResult(results.REFUSED, "unknown_skill", "No skill with that name is installed.").public(
                 source="skill")
         self.event("skill/load", name=skill.name, origin=skill.source)
@@ -578,6 +578,9 @@ class Dialogue:
                     return self.planner.shortcut(self.intent) if self.planner else self.invalid()
                 self.begin()
             decision = self.loop.decide()
+            if getattr(self.model, "selected_skill", None):
+                # A disable during inference must also stop the proposal that was in flight.
+                self.model.selected_skill.read()
             if self.inspected_revision is not None or not isinstance(decision, agent.Response) or decision.kind == "clarify":
                 if not self.selection_current():
                     return self.stale()
@@ -718,7 +721,14 @@ class Dialogue:
         from kakapo import llm_builtin, llm_functions
 
         target = "actions"
-        if isinstance(error, StaleSelection):
+        if isinstance(error, guidance.Unavailable):
+            detail = t("The selected skill or its requirements changed. Review it again or dismiss it.",
+                       "所选技能或所需的模型已更改。请重新检查或取消选择。")
+        elif isinstance(error, guidance.TooLong):
+            target = "models"
+            detail = t("This skill and the current task exceed the model’s context. Shorten a copy, select less or choose a larger context.",
+                       "所选技能和任务超出了模型的上下文长度。请缩短技能副本、缩小选区或选择更大的上下文。")
+        elif isinstance(error, StaleSelection):
             if self.project:
                 detail = t("The timeline changed or is no longer available. Ask for a new preview.",
                            "时间线已更改或无法访问，请重新请求预览。")
@@ -811,8 +821,8 @@ class Dialogue:
         try:
             reason = dict(status="No supported preview for this request and selection. Nothing changed.")
             return self.reply(agent.write(self.model, self.frame(), unavailable=True, evidence=reason))
-        except (RuntimeError, ValueError, TimeoutError, OSError):
-            return self.invalid()
+        except (RuntimeError, ValueError, TimeoutError, OSError) as error:
+            return self.invalid(error)
 
     def present(self, result):
         if result is None:

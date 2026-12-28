@@ -455,3 +455,27 @@ it('a retry that is accepted only after the stream ended leaves the message unce
     vi.useRealTimers()
   }
 })
+
+it('pins a reviewed skill through chat and goal rounds without changing editor shortcuts', async () => {
+  const { ui, ask, emit, finish } = await start()
+  emit({ type: 'run.ended', status: 'completed', seq: 2 })
+  await finish()
+  const pin = { id: 'user:abc', revision: 'f'.repeat(64), source: 'user' as const, origin: 'user', name: 'mix', title: 'Mix' }
+  ui.skill.value = pin
+  await ui.send('Clean up the clip')
+  await ui.send('Continue', 'followup', { goalRound: true })
+  await ui.send('Add music', 'score')
+  expect(ask.mock.calls[1][0]).toMatchObject({ skill_id: pin.id, skill_revision: pin.revision })
+  expect(ask.mock.calls[2][0]).toMatchObject({ skill_id: pin.id, skill_revision: pin.revision, goalRound: true })
+  expect(ask.mock.calls[3][0]).not.toHaveProperty('skill_id')
+})
+
+it('does not change the guidance of a queued message after switching skills', async () => {
+  const { ui, ask, emit, finish } = await start()
+  ui.enqueue('more like this')
+  ui.skill.value = { id: 'user:def', revision: 'e'.repeat(64), source: 'user', origin: 'user', name: 'mix', title: 'Mix' }
+  emit({ type: 'run.ended', status: 'completed', seq: 2 })
+  await finish()
+  expect(ask).toHaveBeenCalledTimes(1)
+  expect(ui.retargeted.value).toContain(ui.queue.value[0].id)
+})

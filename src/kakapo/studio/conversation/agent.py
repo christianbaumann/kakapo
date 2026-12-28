@@ -19,7 +19,7 @@ from kakapo.reviewer.profiles import PROFILES
 from kakapo.studio import sound_request
 from kakapo.studio.assistant_book_sound import bed_names
 
-from . import drafts, results, views
+from . import drafts, guidance, results, views
 from .context_pages import PageCount
 
 VERSION = "assistant/1"
@@ -495,7 +495,7 @@ _LEVEL = Tool("level", "Adjust only the most recent audition. To change the targ
 def skill_tool(skills):
     """The skill list is part of the tool, in a stable order, so it stays in the cached prompt prefix."""
     listing = "; ".join(f"{name}: {skill.listing()}" for name, skill in skills.items())
-    return Tool("skill", "Load workflow guidance before planning a job it covers. Guidance is advice only; "
+    return Tool("skill", "Load built-in guidance when the user has not selected a skill. Guidance is advice only; "
                 "Studio's rules and approvals still apply. Skills: " + listing, SkillLoad,
                 choices={name: skill.listing() for name, skill in skills.items()}, choice_field="name",
                 label="Load skill", label_zh="加载技能")
@@ -690,6 +690,7 @@ def _native(director, frame, schema):
 
 def write(director, request, *, unavailable=False, evidence=None):
     """After reading local facts or reaching a limit, the final response is always text-only."""
+    request = guidance.attach(director, request)
     request = results.for_model(request if evidence is None else dict(request, evidence=evidence))
     if evidence is not None:
         decision = _native(director, dict(request, contract=VERSION, tools={}), Response.model_json_schema())
@@ -841,6 +842,7 @@ def decide(director, interface, request):
     from .planning import InvalidArguments
 
     # The one boundary every decision frame crosses. Results are redacted even if a caller forgot.
+    request = guidance.attach(director, request)
     frame = results.for_model(dict(contract=VERSION, tools=interface.offer(), **request))
     try:
         decision = _native(director, frame, interface.schema())

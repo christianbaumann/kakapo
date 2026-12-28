@@ -236,7 +236,7 @@ For isolated speech, skip separation. Explain that the filter
 can thin a deep voice and suggest comparing the new take with the original.
 ```
 
-The assistant can load this as `me.rescue:reduce-rumble`. A skill supplies advice. It cannot register a new tool, approve an edit or grant access to more audio.
+In **AI Kakapo → Skills**, review, enable and select `me.rescue:reduce-rumble`. A skill supplies advice. It cannot register a new tool, approve an edit or grant access to more audio.
 
 ### Which recipes can the assistant call?
 
@@ -1208,8 +1208,8 @@ when: The situation it is for, sent with the body.
 The guidance itself, at most 8000 characters.
 ```
 
-The assistant lists every skill's name and description and loads one when it needs it. Yours appear as
-`<plugin id>:<name>`, so they add to the studio's own skills and never replace one. A skill is advice: the model
+Plugin guidance now requires explicit review and selection in [Skills](ASSISTANT.md#share-a-skill).
+Studio shows each source separately. Automatic tool discovery still includes enabled plugin operations. The model
 reads it as data, and it cannot approve anything, widen a selection or change the studio's rules. A file that is
 missing, outside your folder or malformed is left out without stopping the assistant.
 

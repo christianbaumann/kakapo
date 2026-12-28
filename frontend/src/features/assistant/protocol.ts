@@ -212,6 +212,8 @@ export async function request<T>(
   return data
 }
 export interface Question {
+  skill_id?: string
+  skill_revision?: string
   session?: string
   attachments?: string[]
   message: string

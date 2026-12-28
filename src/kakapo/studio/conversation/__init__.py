@@ -18,7 +18,7 @@ from kakapo.project.store import hidden
 from kakapo.studio.assistant_books import BookAssistant
 from kakapo.studio.review_session import Reviewer
 
-from . import agent, attachments, book, dialogue, draft_log, drafts, goals, guards, harness, hooks, modes, planning, results, review, series, sessions, tasks, timeline_ops, views, workflows
+from . import agent, attachments, book, dialogue, draft_log, drafts, goals, guards, guidance, harness, hooks, modes, planning, results, review, series, sessions, tasks, timeline_ops, views, workflows
 from . import turns as turn_results
 from .context import capabilities, say, suggestions
 from .director import Director, conversing
@@ -128,6 +128,9 @@ class Question(_Fields):
     controlLabels: dict[str, Annotated[str, Field(max_length=160)]] = Field(default_factory=dict, max_length=512)
     controls: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,47}$")]] = Field(default_factory=list, max_length=512)
     intent: Literal["auto", "preview", "score"] = "auto"
+    # The panel pins a reviewed revision on each turn. Omission dismisses it.
+    skill_id: str | None = Field(default=None, min_length=1, max_length=512)
+    skill_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     # The conversation's autonomy mode, chosen in the panel (modes.py). Omitted: the conversation's own, else interactive.
     mode: modes.Mode | None = None
     # The user clicked Approve plan on the previous turn's plan card.
@@ -137,6 +140,10 @@ class Question(_Fields):
 
     @model_validator(mode="after")
     def history_source(self):
+        if (self.skill_id is None) != (self.skill_revision is None):
+            raise ValueError("Choose a skill and its reviewed revision together.")
+        if self.skill_id and self.intent not in ("auto", "preview"):
+            raise ValueError("A skill is only used in an assistant conversation.")
         if self.historyFrom and (self.previous is not None or self.historyOnly or self.attachments or self.intent != "auto"):
             raise ValueError("A selection change can carry chat history only.")
         if self.planDecision and (self.previous is None or self.intent != "auto"):
@@ -459,6 +466,15 @@ class Conversation:
     def ask(self, body):
         ctx = body.context.editor()
         t = say(ctx)
+        selected = None
+        if body.skill_id:
+            selected = guidance.Selection(self, body.skill_id, body.skill_revision)
+            # Refuse a stale choice before retiring an earlier approval.
+            try:
+                selected.read()
+            except guidance.Unavailable:
+                raise HTTPException(409, t("Review the selected skill and its requirements again, or dismiss it.",
+                                           "请重新检查所选技能和所需的模型，或取消选择。")) from None
         try:
             if body.session and (body.previous or body.historyFrom):
                 self.turns.check_session(body.previous or body.historyFrom, body.session)
@@ -498,6 +514,7 @@ class Conversation:
                 _refused(body, exc)
                 raise
         director = Director(project)
+        director.selected_skill = selected
         controls = {k: body.controlLabels.get(k) or k.replace("_", " ") for k in body.controls}
         # A goal round carries no words from the user: the host's sentence stands in for them.
         message = t("Continue toward the goal.", "继续推进目标。") if body.goalRound else body.message
@@ -777,7 +794,9 @@ def mount(app, workflow, url_of, **services):
     pending = cancellation.Requests()
 
     @router.post("")
-    def ask(question: Question):
+    def ask(question: Question, request: Request):
+        if question.skill_id:
+            _local_only(request, "Choose a skill on the computer running Kakapo.")
         run = _turn_run(question)
         try:
             with pending.track(question.requestId), (activity.running(run) if run else contextlib.nullcontext()):

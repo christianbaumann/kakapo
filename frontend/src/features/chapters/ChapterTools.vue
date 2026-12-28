@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { Search, ChevronUp, ChevronDown, CircleDashed, SlidersHorizontal } from '@lucide/vue'
+import { Clapperboard, Search, ChevronUp, ChevronDown, CircleDashed, SlidersHorizontal } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useStudio } from '../../stores/studio'
 import { editor } from '../../api/editor'
+import ScenePlanDialog from './ScenePlanDialog.vue'
 import ScriptFindings from './ScriptFindings.vue'
 import { overview, adjacent } from './navigation'
 const { t } = useI18n()
 const studio = useStudio(),
   query = ref('')
+const planning = ref(false)
+const sceneLabel = computed(() => (studio.lang === 'zh' ? '场景计划' : 'Scene plan'))
 const rows = computed(() => studio.chapter.rows)
 const inline = defineModel<boolean>('inline', { default: false })
 const controlsLabel = computed(() =>
@@ -47,6 +50,16 @@ function jump(list: number[], back = false, focus = false) {
     >
       <CircleDashed :size="14" /><span>{{ t('missing') }}</span>
     </button>
+    <button
+      v-if="studio.chapter.mode !== 'sample'"
+      class="jump"
+      :title="sceneLabel"
+      :aria-label="sceneLabel"
+      @click="planning = true"
+    >
+      <Clapperboard :size="14" /><span>{{ sceneLabel }}</span>
+    </button>
+    <Teleport to="body"><ScenePlanDialog v-if="planning" @close="planning = false" /></Teleport>
     <ScriptFindings :alerts="stats.review" />
     <div class="find">
       <Search :size="14" /><input

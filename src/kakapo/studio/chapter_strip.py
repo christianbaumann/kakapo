@@ -47,7 +47,7 @@ from kakapo import book_project, exports, marking
 from kakapo.book_project import KIND, LINK, NARRATION, NARRATION_LOCKED, NARRATION_NAME, OWN, linked, narration_track  # noqa: F401
 from kakapo.project import mixdown
 from kakapo.project.model import PLACEHOLDER, Project
-from kakapo.project.store import ANCHOR_TRACK, SAME_S, ProjectStore, hidden
+from kakapo.project.store import ANCHOR_TRACK, LOCKED, SAME_S, ProjectStore, hidden
 from kakapo.studio.book_bridge import PACE, BridgeError, _asked, _audio, _shelf
 from kakapo.tts import joining
 
@@ -217,6 +217,49 @@ def _stereo_backing(backing, artifacts):
     return False
 
 
+def _retime_scene_cues(project, by_id, lines, rows):
+    """Follow the words of a retake only while Studio still owns the cue's placement.
+
+    The normal project anchor follows the start of a line. A generated cue
+    additionally follows a phrase inside that line. Moving it by hand changes
+    the anchor or the offset, so subsequent takes leave that choice alone.
+    """
+    if not any("scene_cue" in clip.extra for clip in project.clips.values()):
+        return False
+    from . import chapter_review, scene_alignment
+
+    changed = False
+    timing = {x.get(book_project.LINE_ID): (x, row) for x, row in zip(lines, rows) if row.get("audio")}
+    for track in shown(project):
+        if track.layout != "anchored" or track.extra.get(LOCKED):
+            continue
+        for cid in track.clips:
+            clip = project.clips.get(cid)
+            if clip is None or clip.kind not in ("music", "effect") or clip.extra.get(LOCKED) or clip.extra.get("approved"):
+                continue
+            cue = clip.extra.get("scene_cue")
+            if not isinstance(cue, dict) or not isinstance(line_id := cue.get("line_id"), str) or line_id not in timing:
+                continue
+            voice = by_id.get(line_id)
+            if not voice or not voice.take or voice.status != "ok" or clip.placement.get("anchor") != voice.id:
+                continue
+            previous = cue.get("offset_s")
+            if type(previous) not in (int, float) or previous != clip.placement.get("offset_s"):
+                continue
+            line, row = timing[line_id]
+            if row["text"] != voice.payload.get("text") or chapter_review.disposition(project, voice, line):
+                continue
+            try:
+                offset, source = scene_alignment.cue_offset(cue, voice, row)
+            except ValueError:
+                continue  # The quoted phrase was removed or is no longer unique.
+            if abs(offset - previous) >= SAME_S or ("timing" in cue and cue["timing"] != source):
+                clip.placement["offset_s"] = offset
+                clip.extra["scene_cue"] = dict(cue, offset_s=offset, timing=source)
+                changed = True
+    return changed
+
+
 # ---------------- the narration track
 def narrate(store: ProjectStore, book_id, chapter, lines, lay: dict, pace: dict | None = None, *, persist=True) -> Project | None:
     """Sets how the chapter's Narration clips are joined, as the export joins its lines (as Shelf.view gives them, with
@@ -255,6 +298,8 @@ def narrate(store: ProjectStore, book_id, chapter, lines, lay: dict, pace: dict 
                 else:
                     c.extra[PLACEHOLDER] = hold
                 changed = True
+        if _retime_scene_cues(p, by_id, lines, rows):
+            changed = True
         if changed and persist:
             store.save(p)
         return p
