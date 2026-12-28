@@ -1,9 +1,12 @@
 """Check the configuration that will be imported when GitHub is enabled."""
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1] / ".github"
@@ -42,8 +45,40 @@ def test_main_requires_pull_requests_and_checks_matching_real_jobs():
     assert ci["on"]["push"]["branches"] == ["main"]
     for key in CI:
         assert ci["jobs"][key].get("name", key) == key
-        assert "if" not in ci["jobs"][key] and "continue-on-error" not in ci["jobs"][key]
+        assert "continue-on-error" not in ci["jobs"][key]
+        # A skipped job counts as passed. `test` waits for other jobs, so only always() keeps it from being skipped.
+        assert ci["jobs"][key].get("if") == ("always()" if key == "test" else None)
     assert "kakapo/cla" in (ROOT.parent / "scripts/cla_gate.py").read_text()
+
+
+def test_the_required_test_job_covers_every_other_part_of_ci():
+    jobs = workflow("ci")["jobs"]
+    parts = {"plan", "studio", "unit", "browser"}
+    assert set(jobs) == CI | parts and set(jobs["test"]["needs"]) == parts
+    for name in parts:
+        assert not any("continue-on-error" in x for x in [jobs[name], *jobs[name]["steps"]])
+    assert {name for name in parts if "if" in jobs[name]} == {"browser"}
+    assert jobs["browser"]["if"] == "needs.plan.outputs.docs_only != 'true'"
+    shards = jobs["browser"]["strategy"]["matrix"]["shard"]
+    assert shards == [f"{i}/{len(shards)}" for i in range(1, len(shards) + 1)]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the job runs on Linux")
+@pytest.mark.parametrize("change, passes", [
+    ({}, True),
+    ({"DOCS_ONLY": "true", "BROWSER": "skipped"}, True),
+    ({"BROWSER": "skipped"}, False),  # skipped because an earlier job failed, not by the plan
+    ({"BROWSER": "skipped", "DOCS_ONLY": ""}, False),
+    *[({part: result}, False) for part in ("PLAN", "STUDIO", "UNIT", "BROWSER") for result in ("failure", "cancelled")],
+    *[({part: "skipped", "DOCS_ONLY": "true"}, False) for part in ("PLAN", "STUDIO", "UNIT")],
+    ({"DOCS_ONLY": "true", "BROWSER": "failure"}, False),
+])
+def test_the_required_test_job_fails_unless_every_part_passed(change, passes):
+    step, = workflow("ci")["jobs"]["test"]["steps"]
+    env = dict(PLAN="success", STUDIO="success", UNIT="success", BROWSER="success", DOCS_ONLY="false")
+    assert set(step["env"]) == set(env)
+    run = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env={**os.environ, **env, **change}, capture_output=True)
+    assert (run.returncode == 0) is passes
 
 
 def test_version_tags_have_separate_creation_and_immutability_rules():
