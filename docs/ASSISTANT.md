@@ -13,9 +13,20 @@ On the computer running Studio, open **AI Kakapo → Use cloud model…**. Pick 
 Try selecting a recording with a saved timed transcript and asking “Cut the second segment.” The assistant can propose an edit, play its local preview and wait for approval. On a script, ask about a character’s delivery or propose a sound under a line. Each turn supports one reviewed action. The available actions depend on the current selection and installed audio models.
 
 - Cloud chat starts fresh in interactive mode, scoped to this chat and its document. Local model preferences stay in effect elsewhere. Only personal projects are eligible. Select a chapter for book work.
-- Your provider receives the new conversation text, selected skill guidance, relevant script lines or selected transcript, timing and track or speaker names. Any information typed into a message is sent as written. Attachments, audio, previous conversations, local library searches, automatic skill lookup and background agents are excluded. Speech, effects, music, listening and Director work use local models.
+- Your provider receives the new conversation text, selected skill guidance, relevant script lines or selected transcript, timing and track or speaker names. Any information typed into a message is sent as written. Attachments, audio, previous conversations, local library searches, automatic skill lookup and background agents are excluded. Speech, effects, music and listening use local models. Cloud direction needs separate approval.
 - Each key stays in memory. Disconnect to end access, or start another chat. The connection expires after four hours at most. Saved chats reopen disconnected. Provider charges and retention terms apply. Stopping a request cannot retract the text already sent.
 - The counter shows requests and tokens. A request reserves its estimated input and maximum output before sending, so it may stop short of the limit. If the final usage is unknown the estimate is kept. Set a spending limit with the provider for billing control. Studio never retries a failed cloud request or silently switches models.
+
+### Direct a passage with the chat model
+
+In a saved chapter script, start a cloud chat and choose **Direct passage…**. Select consecutive lines and an enabled skill. Add a brief if you have a particular performance or sound in mind.
+
+- **Voice suggestions** gives you one description per speaker to try in Voice design. Current assignments stay in place.
+- **Scene plan** creates an editable draft with delivery notes, pauses, ambience, effects and optional music. Choose lines without a plan. Check your local models and listen to the preview before applying anything.
+
+**Review request** prepares the request locally and shows the passage, model and estimated token reservation. Check the consent box and choose **Send once** to share the displayed lines, speaker names, skill instructions and brief. Scene plans also include timing, duration limits and supported delivery controls. Each request uses the chat's limits. Changes to the selection or brief require a fresh review. A failed request may still be billed.
+
+The regular Scene plan button, staged planning, whole-book jobs, preview refinement and audio generation continue to use local models. A saved cloud draft records its provider and model. A draft never authorizes another request.
 
 Already use Claude Code or Codex? Connect it through [MCP](#connecting-an-outside-agent-mcp) instead. Your external client has its own data settings and may send tool results to its provider independently of cloud chat.
 

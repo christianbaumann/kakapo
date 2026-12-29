@@ -118,6 +118,8 @@ manual | Line context menu | #lines.contextmenu
 manual | Open or dismiss the provider setup and change credentials | CloudChat.openPicker CloudChat.dialog.close CloudChat.clear
 manual | Select a provider, model and usage limits for one chat | CloudChat.model.provider CloudChat.model.model CloudChat.model.listing.requests CloudChat.model.listing.tokens
 manual | Submit a key, consent to sharing text or disconnect | CloudChat.submit CloudChat.leave
+manual | Choose a direction task and consent to a single request for the reviewed passage | CloudChat.directing ScenePlanDialog.model.role ScenePlanDialog.model.consent ScenePlanDialog.directPassage
+manual | Stop a direction request by disconnecting from the cloud model | ScenePlanDialog.emit.disconnect
 
 [Skills]
 manual | Choose installed or community entries and search locally | Extensions.browse Extensions.model.query

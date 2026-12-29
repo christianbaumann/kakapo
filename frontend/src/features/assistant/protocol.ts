@@ -28,6 +28,7 @@ export interface Context {
   endLine?: number
 }
 export interface Guide {
+  cloudProviders?: Record<string, string>
   model?: string
   capabilities: {
     title: string

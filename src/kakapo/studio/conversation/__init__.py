@@ -775,7 +775,7 @@ def mount(app, workflow, url_of, **services):
 
     @router.get("")
     def guide(lang: str = "en"):
-        return dict(model=conversing(), capabilities=capabilities(lang))
+        return dict(model=conversing(), capabilities=capabilities(lang), cloudProviders=cloud.PROVIDERS)
 
     @router.get("/suggestions")
     def options(project: str | None = None, clip: str | None = None, book: str | None = None, chapter: int | None = None,

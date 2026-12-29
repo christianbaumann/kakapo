@@ -62,19 +62,62 @@ def _local(request: Request, response: Response):
 
 
 @contextmanager
-def _errors():
+def _errors(*, stopped="Stopped. Completed scenes are saved."):
     try:
         yield
     except (ValueError, ProjectError, books.Paused) as exc:
         raise HTTPException(409, str(exc) or "The chapter changed. Reopen the plan.") from exc
     except cancellation.Stopped as exc:
-        raise HTTPException(409, "Stopped. Completed scenes are saved.") from exc
+        raise HTTPException(409, stopped) from exc
     except TimeoutError as exc:
         raise HTTPException(409, "The model timed out. Try a shorter scene or a smaller model.") from exc
     except RuntimeError as exc:
         raise HTTPException(409, "The selected model could not finish. Check its setup and try a shorter scene.") from exc
     except (KeyError, OSError) as exc:
         raise HTTPException(409, "A project, voice or model is missing. Check the saved chapter and Models.") from exc
+
+
+def chapter_snapshot(workflow, bid, n, expected=None):
+    store, shelf = workflow.plans.store, workflow.shelf
+    with shelf.lock, store.lock:
+        require_book(shelf, bid, n)
+        lines, _ = shelf.view(bid, n)
+        project = shelf.chapters.find(bid, n)
+        if not lines or project is None:
+            raise ValueError("Split and save the chapter before planning a scene.")
+        if not book_project.linked(project, bid, n):
+            raise ValueError("The chapter project changed.")
+        if expected is not None:
+            if preview.fingerprint(project) != expected:
+                raise ValueError("The chapter changed. Reopen the scene plan.")
+            if workflow.runner.uses(bid, n, include_queue=True):
+                raise ValueError("Wait for the chapter job to finish.")
+        return lines, project
+
+
+def passage(lines, project, body, *, allow_planned=False):
+    if not body.first <= body.last <= len(lines):
+        raise ValueError("Choose consecutive saved lines.")
+    source = production.script(lines[body.first - 1:body.last])
+    ids = [x["id"] for x in source]
+    if not allow_planned and any(set(ids).intersection(s["ids"]) for s in project.extra.get(production.SCENES, {}).values()):
+        raise ValueError("These lines already have a plan. Choose a different passage or remove the old plan first.")
+    return source, ids
+
+
+def save_draft(studio, bid, n, body, source, plan, **metadata):
+    workflow = studio.workflow
+    store, shelf = workflow.plans.store, workflow.shelf
+    skill = skills.resolve(studio, body.skill_id, body.skill_revision)
+    with shelf.lock, store.lock:
+        lines, project = chapter_snapshot(workflow, bid, n, body.revision)
+        current, ids = passage(lines, project, body)
+        if current != source:
+            raise ValueError("The script changed. Reopen the scene plan.")
+        project.extra.setdefault(production.SCENES, {})[ids[0]] = dict(
+            ids=ids, source=revision(source), skill_id=body.skill_id, skill_revision=body.skill_revision, title=skill.title,
+            brief=body.brief, plan=plan, staged=body.staged, applied=False, **metadata)
+        return lines, store.save(project)
 
 
 def mount(app, studio):
@@ -97,20 +140,7 @@ def mount(app, studio):
                 running.pop(project.id, None)
 
     def snapshot(bid, n, expected=None):
-        with shelf.lock, store.lock:
-            require_book(shelf, bid, n)
-            lines, _ = shelf.view(bid, n)
-            project = shelf.chapters.find(bid, n)
-            if not lines or project is None:
-                raise ValueError("Split and save the chapter before planning a scene.")
-            if not book_project.linked(project, bid, n):
-                raise ValueError("The chapter project changed.")
-            if expected is not None:
-                if preview.fingerprint(project) != expected:
-                    raise ValueError("The chapter changed. Reopen the scene plan.")
-                if workflow.runner.uses(bid, n, include_queue=True):
-                    raise ValueError("Wait for the chapter job to finish.")
-            return lines, project
+        return chapter_snapshot(workflow, bid, n, expected)
 
     def view(lines, project, *, catalog=False):
         choices = {}
@@ -148,12 +178,7 @@ def mount(app, studio):
     def create(bid: str, n: int, body: Generate):
         with _errors():
             lines, project = snapshot(bid, n, body.revision)
-            if not body.first <= body.last <= len(lines):
-                raise ValueError("Choose consecutive saved lines.")
-            source = production.script(lines[body.first - 1:body.last])
-            ids = [x["id"] for x in source]
-            if any(set(ids).intersection(s["ids"]) for s in project.extra.get(production.SCENES, {}).values()):
-                raise ValueError("These lines already have a plan. Choose a different passage or remove the old plan first.")
+            source, ids = passage(lines, project, body)
             skill = skills.resolve(studio, body.skill_id, body.skill_revision)
             with working(project):
                 timing, limits = production.planning_context(workflow.plans, project, ids)
@@ -161,13 +186,7 @@ def mount(app, studio):
                                skill_id=body.skill_id) if body.staged else {}
                 plan = scene_planner.plan_scene(studio, skill, body.brief, source, project=project,
                                                 timing=timing, max_cue_s=limits, **options)
-            skills.resolve(studio, body.skill_id, body.skill_revision)
-            with shelf.lock, store.lock:
-                lines, project = snapshot(bid, n, body.revision)
-                project.extra.setdefault(production.SCENES, {})[ids[0]] = dict(
-                    ids=ids, source=revision(source), skill_id=body.skill_id, skill_revision=body.skill_revision, title=skill.title,
-                    brief=body.brief, plan=plan, staged=body.staged, applied=False)
-                return view(lines, store.save(project))
+            return view(*save_draft(studio, bid, n, body, source, plan))
 
     @router.post("/save")
     def save(bid: str, n: int, body: Edit):

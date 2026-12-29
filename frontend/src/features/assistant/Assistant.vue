@@ -828,7 +828,7 @@ onUnmounted(() => {
           <span>{{ chatTitle || ui('Choose a chat', '选择对话') }}</span>
           <ChevronDown :size="14" />
         </button>
-        <CloudChat :scope="scope" :ui="ui" :busy="busy || switching" :local="guide?.model" @fresh="newConnection" @disconnect="endConnection" />
+        <CloudChat :scope="scope" :providers="guide?.cloudProviders" :skill="skill" :ui="ui" :busy="busy || switching" :local="guide?.model" @fresh="newConnection" @disconnect="endConnection" />
         <button class="link thread-new" :disabled="busy" @click="fresh">
           <SquarePen :size="14" />{{ ui('New chat', '新对话') }}
         </button>
