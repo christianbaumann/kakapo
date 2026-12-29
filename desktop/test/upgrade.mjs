@@ -28,23 +28,11 @@ if (action === '--init') {
   const pub = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64')
   appendFileSync(GITHUB_ENV, 'KAKAPO_UPDATE_PUBLIC_KEY=' + pub + '\nKAKAPO_UPDATE_TAG=' + first + '\n')
 } else if (action === '--build') {
-  // Bump only this runner's source copy, including the version the embedded Python reports.
-  const originals = new Map()
-  try {
-    for (const [file, prefix] of [[pkg, '"version": '], ['pyproject.toml', 'version = '], ['src/kakapo/__init__.py', '__version__ = ']]) {
-      const before = readFileSync(file, 'utf8')
-      originals.set(file, before)
-      const after = before.replace(prefix + JSON.stringify(original), prefix + JSON.stringify(next))
-      assert.notEqual(after, before, file)
-      writeFileSync(file, after)
-    }
-    const args = platform === 'win32' ? ['--win', 'nsis'] : ['--linux', 'deb']
-    execFileSync('npm', ['run', 'package', '--', ...args, '--x64'], {
-      cwd: 'desktop', stdio: 'inherit', shell: platform === 'win32', env: { ...process.env, KAKAPO_UPDATE_TAG: second }
-    })
-  } finally {
-    for (const [file, data] of originals) writeFileSync(file, data)
-  }
+  // As a release does: the tag alone decides the version, also the one the embedded Python reports.
+  const args = platform === 'win32' ? ['--win', 'nsis'] : ['--linux', 'deb']
+  execFileSync('npm', ['run', 'package', '--', ...args, '--x64'], {
+    cwd: 'desktop', stdio: 'inherit', shell: platform === 'win32', env: { ...process.env, KAKAPO_UPDATE_TAG: second }
+  })
 } else {
   assert(action === undefined || action === '--back' || action === '--verify')
   const files = new Map()

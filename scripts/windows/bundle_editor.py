@@ -10,6 +10,9 @@ from pathlib import Path
 
 from native_editor import PROBE, PYTHON, SOURCE, copy_source, set_apart
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from release_version import stamp  # noqa: E402
+
 UV_VERSION = "0.13.10"
 TARGETS = {("win32", "win-amd64"): "windows", ("linux", "x86_64"): "linux", ("darwin", "arm64"): "linux"}  # Mac test harness uses the same pins
 
@@ -24,7 +27,8 @@ def build_target():
     return target, runtime
 
 
-def bundle(destination: Path):
+def bundle(destination: Path, version: str | None = None):
+    """version: what Electron calls the app, which refuses an editor of any other version. Default: the source's own."""
     target, runtime = build_target()
     lock = SOURCE / "requirements" / f"{target}-editor-py313.txt"
     uv = os.environ.get("UV") or shutil.which("uv")
@@ -48,6 +52,8 @@ def bundle(destination: Path):
         site = Path(run(python, "-I", "-X", "utf8", "-c", query, capture_output=True, encoding="utf8").stdout.strip()).resolve()
         site.relative_to(standalone)
         source = copy_source(SOURCE, root)
+        if version:
+            stamp(source, version)
         run(uv, "build", "--wheel", "--python", python, "--out-dir", root, source)
         wheel, = root.glob("kakapo-*.whl")
         install = [uv, "pip", "install", "--python", python, "--target", site, "--no-deps"]
@@ -65,14 +71,18 @@ def bundle(destination: Path):
         shutil.copytree(standalone, destination, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         executable = destination / python.relative_to(standalone)
     # Verify relocation after the whole build directory has disappeared.
-    probe = "import cryptography, kakapo.studio.desktop_host; from kakapo import config; print(*sorted(p.name for p in config.PACKAGE_PARENT.iterdir())); " + PROBE
+    probe = ("import cryptography, kakapo.studio.desktop_host; from kakapo import __version__, config; print(__version__); "
+             "print(*sorted(p.name for p in config.PACKAGE_PARENT.iterdir())); " + PROBE)
     out = subprocess.check_output([executable, "-I", "-B", "-X", "utf8", "-c", probe], cwd=destination, env=env, encoding="utf8")
     if not Path(out.strip().splitlines()[-1]).resolve().is_relative_to(destination.resolve()):
         raise RuntimeError("Packaged editor imported from outside the application.")
     subprocess.run([executable.with_name("uv.exe" if os.name == "nt" else "uv"), "--version"], env=env, check=True)
-    if out.split("\n", 1)[0].split() != ["kakapo", "kakapo_plugin", "vs_conformance"]:
+    stamped, packages = out.splitlines()[:2]
+    if version and stamped != version:
+        raise RuntimeError(f"Packaged editor is version {stamped}, expected {version}.")
+    if packages.split() != ["kakapo", "kakapo_plugin", "vs_conformance"]:
         raise RuntimeError("Model workers would import the editor's packages in place of their own.")
 
 
 if __name__ == "__main__":
-    bundle(Path(sys.argv[1]).absolute())
+    bundle(Path(sys.argv[1]).absolute(), *sys.argv[2:3])

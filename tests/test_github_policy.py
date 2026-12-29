@@ -145,6 +145,19 @@ def test_workflow_permissions_runners_and_pins():
                     assert step["with"]["persist-credentials"] == "false"
 
 
+def test_every_installer_is_built_from_the_tag_of_the_release():
+    release = workflow("release")
+    assert release["env"]["TAG"] == release["env"]["KAKAPO_UPDATE_TAG"] == "${{ inputs.tag }}"
+    runs = {name: "\n".join(step.get("run", "") for step in job["steps"]) for name, job in release["jobs"].items()}
+    assert 'bash scripts/make_dmg.sh "$TAG"' in runs["release"] and 'bash scripts/make_installers.sh "$TAG"' in runs["release"]
+    # The desktop app reads KAKAPO_UPDATE_TAG (desktop/builder.cjs), so no step may set another one.
+    assert "npm run package" in runs["desktop"]
+    for job in release["jobs"].values():
+        assert not any("KAKAPO_UPDATE_TAG" in x.get("env", {}) for x in [job, *job["steps"]])
+    package = json.loads((ROOT.parent / "desktop/package.json").read_text())
+    assert "electron-builder --config builder.cjs " in package["scripts"]["package"]
+
+
 def test_release_publication_only_dispatches_a_protected_build():
     trigger = workflow("release-published")
     assert trigger["on"] == {"release": {"types": ["published"]}}

@@ -3,12 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="${1:?output directory}"
+tag="${2:?release tag}"
 repo="${GITHUB_REPOSITORY:-xiaozealer/kakapo}"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 1
 sha="$(git rev-parse HEAD)"
 base="https://github.com/$repo"
 mkdir -p "$out"
 printf 'Kakapo Studio\nRevision %s\nSource and build scripts: %s/tree/%s\nSource archive: %s/archive/%s.tar.gz\n' "$sha" "$base" "$sha" "$base" "$sha" > "$out/SOURCE.txt"
+printf 'Built as %s: scripts/release_version.py wrote this version into pyproject.toml and src/kakapo/__init__.py\n' "$tag" >> "$out/SOURCE.txt"
 for language in en zh; do
   if [ "$language" = en ]; then
     name=README.md

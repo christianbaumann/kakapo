@@ -99,14 +99,24 @@ Use the private reporting process in [SECURITY.md](SECURITY.md) for security pro
 
 ## Building release installers
 
-Publishing a GitHub release or prerelease for a protected version tag (for example,
-`v0.4.0-preview`) automatically rebuilds the macOS, Linux and Windows WSL2 installers. The experimental
-desktop app for Windows and Linux is then built on each system and added.
-The version must match `pyproject.toml`. Use a commit from `main`. The build waits
-for push CI on that commit and uses the tagged source even if the branch advances.
-The release is visible during the build. Only these five installer names are replaced.
+Choose a commit on protected `main` that passed push CI. An administrator creates
+a protected tag such as `v1.2.3`, `v1.2.3-preview` or `v1.2.3-preview.2`.
+Check the commit and spelling before creating the tag. Tags are public and permanent.
 
-To review installers privately first, tag the current green `main` commit and run
-**Actions → Build release installers** on `main` with the tag and a blank release ID.
-This creates a draft. Publishing it later triggers a fresh build. To retry a failed
-build, rerun **Build release installers** for that tag in Actions.
+The tag sets the version for all five installers. For example, `v1.2.3-preview.2`
+uses `1.2.3` for the Python and desktop packages and keeps the full tag for updates.
+GitHub applies the version during packaging. Leave the version fields in the source
+tree alone. A source checkout still uses its development version.
+
+- **Private review** — Run **Actions → Build release installers** on `main` with
+  the existing tag and a blank release ID. Check all five downloads in the draft.
+- **Public release** — Publish the draft or create a release in GitHub using the
+  desired tag. Mark preview tags as prereleases. Publication automatically rebuilds
+  the installers from the tagged revision, even if `main` advances. The release
+  is visible during the build. The [update feeds](../docs/design/DESKTOP_UPDATES.md)
+  are signed after the final downloads are verified.
+
+The build checks the exact tagged commit’s CI results before uploading the Mac,
+Linux and Windows WSL2 installers. The Windows and Linux desktop packages are
+then built and tested on their respective systems. To retry a failed build, use
+**Re-run failed jobs** on that workflow run.

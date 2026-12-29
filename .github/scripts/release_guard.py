@@ -20,7 +20,10 @@ def require(condition, message):
 
 def check(sha, tag, get=api, *, release_id="", wait=False):
     require(re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid commit")
-    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9][A-Za-z0-9.-]*)?", tag), "Invalid version tag")
+    # Reject unsupported channels before building or replacing any files. Match sign_updates.mjs and Sparkle.
+    number = r"(?:0|[1-9][0-9]*)"
+    require(len(tag) <= 64 and re.fullmatch(rf"v{number}\.{number}\.{number}(?:-preview(?:\.[1-9][0-9]*)?)?", tag),
+            "Invalid version tag")
     tip = get("branches/main")
     require(tip["protected"] is True, "Select protected main")
     ref = get(f"git/ref/tags/{tag}")["object"]
@@ -33,6 +36,7 @@ def check(sha, tag, get=api, *, release_id="", wait=False):
         require(re.fullmatch(r"[1-9][0-9]*", release_id), "Invalid release ID")
         release = get(f"releases/{release_id}")
         require(release["tag_name"] == tag and release["draft"] is False, "Published release does not match tag")
+        require(release.get("prerelease") is ("-" in tag), "Preview tag and prerelease flag must agree")
         require(not release.get("immutable"), "Release assets are immutable")
     # A merge can land while a release waits for a runner. Both the trusted
     # workflow revision and the immutable build tag must remain on main.
