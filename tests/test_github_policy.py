@@ -37,7 +37,8 @@ def test_main_requires_pull_requests_and_checks_matching_real_jobs():
     assert pr["required_review_thread_resolution"] and pr["dismiss_stale_reviews_on_push"]
     assert pr["required_approving_review_count"] == 0  # owner review is conditional and checked separately
     required = rules["required_status_checks"]
-    assert required["strict_required_status_checks_policy"] is True
+    # A change to main alone should not invalidate a PR's passing checks.
+    assert required["strict_required_status_checks_policy"] is False
     checks = required["required_status_checks"]
     assert {c["context"] for c in checks} == CI | {"kakapo/cla", "kakapo/owner-review"}
     assert len(checks) == len(CI) + 2 and all(c["integration_id"] == ACTIONS for c in checks)
