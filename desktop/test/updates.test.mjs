@@ -3,11 +3,12 @@ import { spawnSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { installed, linuxScript, runInstaller } from '../src/main/installer.ts'
-import { assetName, assetURL, compareTags, listURL, manifestName, readManifest, updateIdentity, updateResource } from '../src/main/manifest.ts'
+import { assetName, assetURL, compareTags, listURL, manifestName, readManifest, releaseVersion, updateIdentity, updateResource } from '../src/main/manifest.ts'
 import { updateView } from '../src/main/update-view.ts'
 import { Updates } from '../src/main/updates.ts'
 
@@ -67,6 +68,27 @@ test('a build without a key has no updater, and a half-configured one does not b
   assert.deepEqual(updateIdentity(key, 'v0.5.6-preview.1', '0.5.6'), { key, tag: 'v0.5.6-preview.1' })
   for (const args of [[key, undefined], [key, 'v0.5.7'], [key, 'v0.5.60'], ['AAAA', 'v0.5.6'], [key + '\n', 'v0.5.6']])
     assert.throws(() => updateIdentity(...args, '0.5.6'), /KAKAPO_UPDATE/)
+})
+
+test('the release tag decides the version of the app and of the editor inside it', t => {
+  assert.equal(releaseVersion(undefined, '0.5.5'), '0.5.5')
+  assert.equal(releaseVersion('', '0.5.5'), '0.5.5')
+  for (const tag of ['v0.6.0', 'v0.6.0-preview', 'v0.6.0-preview.2', 'v0.6.0-rc.1']) {
+    assert.equal(releaseVersion(tag, '0.5.5'), '0.6.0')
+    assert.deepEqual(updateIdentity(key, tag, releaseVersion(tag, '0.5.5')), { key, tag })
+  }
+  for (const tag of ['0.6.0', 'v0.6', 'v01.6.0', 'v0.6.0-', 'v0.6.0\n', 'main'])
+    assert.throws(() => releaseVersion(tag, '0.5.5'), /KAKAPO_UPDATE_TAG/)
+
+  const require = createRequire(import.meta.url)
+  const { build, version } = require('../package.json')
+  const before = process.env.KAKAPO_UPDATE_TAG
+  t.after(() => before === undefined ? delete process.env.KAKAPO_UPDATE_TAG : process.env.KAKAPO_UPDATE_TAG = before)
+  for (const [tag, want] of [['', version], ['v12.0.0-preview.3', '12.0.0']]) {
+    process.env.KAKAPO_UPDATE_TAG = tag
+    delete require.cache[require.resolve('../builder.cjs')]
+    assert.deepEqual(require('../builder.cjs'), { ...build, extraMetadata: { version: want } })
+  }
 })
 
 test('a manifest must be signed by the pinned key and describe exactly the requested release', () => {

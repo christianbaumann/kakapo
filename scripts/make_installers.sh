@@ -8,8 +8,7 @@ git diff --quiet HEAD -- scripts requirements src sdk pyproject.toml LICENSE NOT
 }
 version=$(git show HEAD:pyproject.toml | sed -n 's/^version = "\(.*\)"/\1/p')
 tag="${1:-v$version-preview}"
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ && "${tag%%-*}" == "v$version" ]] ||
-  { echo "Tag must match v$version, optionally with a prerelease suffix." >&2; exit 1; }
+python3 scripts/release_version.py "$tag" >/dev/null  # the tag decides, whatever version the repository has
 out="${KAKAPO_DIST:-$PWD/dist}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
@@ -21,10 +20,16 @@ sum="Kakapo-$tag-Setup.sha256"
 for name in "$linux" "$windows" "$sum"; do
   [ ! -e "$out/$name" ] || { echo "Output exists: $out/$name" >&2; exit 1; }
 done
-bash scripts/installer_docs.sh "$tmp"
+bash scripts/installer_docs.sh "$tmp" "$tag"
+# The two files that name the version, from this revision, with the version of the tag.
+mkdir "$tmp/stamped"
+git archive HEAD -- pyproject.toml src/kakapo/__init__.py | tar -xf - -C "$tmp/stamped"
+python3 scripts/release_version.py "$tag" "$tmp/stamped" >/dev/null
 # Include only tracked application inputs from this revision, never local workspaces or model downloads.
 git archive --add-file="$tmp/SOURCE.txt" --add-file="$tmp/README.md" --add-file="$tmp/README_zh-CN.md" \
-  HEAD -- .python-version pyproject.toml MANIFEST.in LICENSE NOTICE \
+  --add-file="$tmp/stamped/pyproject.toml" \
+  --prefix=src/kakapo/ --add-file="$tmp/stamped/src/kakapo/__init__.py" --prefix= \
+  HEAD -- ':(exclude)pyproject.toml' ':(exclude)src/kakapo/__init__.py' .python-version MANIFEST.in LICENSE NOTICE \
   src sdk scripts/install.sh scripts/launch.sh \
   scripts/make_desktop.sh scripts/windows docs/LICENSING-SCOPE.md docs/ASSISTANT_MODELS.md \
   docs/USAGE.md docs/MODELS.md docs/media/last-train.vsproj docs/media/last-train-zh.vsproj \

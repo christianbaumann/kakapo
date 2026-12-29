@@ -54,13 +54,20 @@ function publicKey(key: string) {
   return createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), raw]), format: 'der', type: 'spki' })
 }
 
+/** The version of a build: its release tag decides. A build without a tag has the version in package.json. */
+export function releaseVersion(tag: string | undefined, version: string) {
+  if (!tag) return version
+  if (!validTag(tag)) throw Error('KAKAPO_UPDATE_TAG must be a version tag such as v0.6.0 or v0.6.0-preview.1.')
+  return tag.slice(1).split('-', 1)[0]
+}
+
 /** The build's pinned key and release tag. The app version alone cannot tell two previews apart. */
 export function updateIdentity(key: string | undefined, tag: string | undefined, version: string): Identity | null {
   if (!key) return null
   try { publicKey(key) } catch { throw Error('KAKAPO_UPDATE_PUBLIC_KEY must be a raw 32-byte Ed25519 key in base64.') }
   if (!validTag(tag)) throw Error('Set KAKAPO_UPDATE_TAG to the release tag when KAKAPO_UPDATE_PUBLIC_KEY is set.')
   if (tag !== 'v' + version && !tag.startsWith('v' + version + '-'))
-    throw Error(`KAKAPO_UPDATE_TAG ${tag} does not match version ${version} in package.json.`)
+    throw Error(`KAKAPO_UPDATE_TAG ${tag} does not match version ${version}.`)
   return { key, tag }
 }
 
