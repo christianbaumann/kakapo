@@ -1,8 +1,7 @@
-"""What a CI run tests: the documentation-only plan, and the parts scripts/test.py splits the files into."""
+"""What a CI run tests: whether it needs tests, and the parts scripts/test.py splits the files into."""
 
 import argparse
 import importlib.util
-import json
 from pathlib import Path
 
 import pytest
@@ -23,32 +22,23 @@ runner = load("kakapo_test_runner", "scripts/test.py")
 
 @pytest.mark.parametrize("path", ["README.md", "README_zh-CN.md", "docs/USAGE.md", "docs/design/PLAN.md",
                                   "docs/media/banner.png", ".github/CONTRIBUTING.md"])
-def test_a_document_or_its_picture_is_documentation(path):
-    assert ci_plan.docs_only([path])
-    assert not ci_plan.docs_only([path, "src/kakapo/llm.py"])
+def test_a_pull_request_with_only_documents_and_their_pictures_needs_no_tests(path):
+    assert ci_plan.docs_only("pull_request", lambda: [path])
+    assert not ci_plan.docs_only("pull_request", lambda: [path, "src/kakapo/llm.py"])
+    for event in ("push", "workflow_dispatch"):  # a release needs the full run on main
+        assert not ci_plan.docs_only(event, lambda: [path])
 
 
 @pytest.mark.parametrize("path", [
     "src/kakapo/skills/scenes.md", "sdk/README.md", "frontend/README.md", "tests/data/book.md",  # shipped or tested
     "docs/media/last-train.vsproj", "docs/conf.py", ".github/workflows/ci.yml", ".github/scripts/ci_plan.py",
     "pyproject.toml", "LICENSE", "docs/a.md/worker.py", "docs/notes.md\nsrc/x.py"])
-def test_anything_else_is_not(path):
-    assert not ci_plan.docs_only([path])
+def test_anything_else_needs_them(path):
+    assert not ci_plan.docs_only("pull_request", lambda: [path])
 
 
-def test_only_a_documentation_pull_request_runs_less():
-    everything = {"docs_only": "false", "shards": json.dumps(["1/3", "2/3", "3/3"]), "tests": ""}
-    assert ci_plan.plan("pull_request", lambda: ["docs/USAGE.md", "src/kakapo/llm.py"]) == everything
-    assert ci_plan.plan("pull_request", lambda: []) == everything
-    for event in ("push", "workflow_dispatch"):  # a release needs the full run on main
-        assert ci_plan.plan(event, lambda: ["README.md"]) == everything
-    less = ci_plan.plan("pull_request", lambda: ["README.md"])
-    assert less["docs_only"] == "true" and less["shards"] == '["1/1"]'
-    tests = less["tests"].split()
-    # The last two read documents through a script.
-    assert {"tests/test_plugin_docs.py", "tests/test_license_boundaries.py", "tests/test_action_inventory.py",
-            "tests/test_native_editor_setup.py"} <= set(tests)
-    assert all((ROOT / t).is_file() for t in tests)
+def test_a_pull_request_without_changes_runs_in_full():
+    assert not ci_plan.docs_only("pull_request", lambda: [])
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 7])

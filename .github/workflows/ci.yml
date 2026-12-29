@@ -16,16 +16,16 @@ concurrency:
 # The ruleset of main requires these four job names: test, plugins, windows-launcher and mac-install. Runner images and
 # test tools are pinned, so that a new release of one does not block every merge. Raise them in a pull request of their own.
 #
-# `test` stands for four jobs that run at the same time: plan, studio, unit and browser.
+# `test` stands for three jobs that run at the same time: studio, unit and browser.
+#
+# A pull request that only changes documentation skips every job with tests (.github/scripts/ci_plan.py). GitHub accepts
+# a skipped job as a passed check. If plan itself fails, the jobs after it are skipped too, and `test` fails.
 jobs:
-  # A pull request that only changes documentation needs fewer tests (.github/scripts/ci_plan.py).
   plan:
     timeout-minutes: 5
     runs-on: ubuntu-24.04
     outputs:
       docs_only: ${{ steps.plan.outputs.docs_only }}
-      shards: ${{ steps.plan.outputs.shards }}
-      tests: ${{ steps.plan.outputs.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +35,8 @@ jobs:
         run: python3 .github/scripts/ci_plan.py
 
   studio:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     timeout-minutes: 20
     runs-on: ubuntu-24.04  # its image has the Chrome that the browser tests use
     defaults:
@@ -87,12 +89,13 @@ jobs:
 
   unit:
     needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        shard: [1/3, 2/3, 3/3]
     defaults:
       run:
         shell: bash
@@ -103,8 +106,7 @@ jobs:
       - name: Unit tests, one file per core at once
         env:
           SHARD: ${{ matrix.shard }}
-          TESTS: ${{ needs.plan.outputs.tests }}
-        run: python scripts/test.py --shard "$SHARD" $TESTS  # no names: every file
+        run: python scripts/test.py --shard "$SHARD"
 
   # These use the page in the repository. The studio job checks that it is the one the frontend source builds.
   browser:
@@ -132,7 +134,7 @@ jobs:
           npm ci
           npm run e2e -- --project=chrome --shard="$SHARD"
 
-  # GitHub accepts a skipped job as a passed check. This one therefore always runs, and fails unless every part passed.
+  # This job always runs. It fails unless every part passed, or the plan skipped them all.
   test:
     if: always()
     needs: [plan, studio, unit, browser]
@@ -149,11 +151,12 @@ jobs:
           DOCS_ONLY: ${{ needs.plan.outputs.docs_only }}
         run: |
           echo "plan: $PLAN, studio: $STUDIO, unit: $UNIT, browser: $BROWSER (documentation only: $DOCS_ONLY)"
-          if [[ "$PLAN $STUDIO $UNIT" != "success success success" ]]; then exit 1; fi
-          if [[ "$BROWSER" == skipped && "$DOCS_ONLY" == true ]]; then exit 0; fi
-          [[ "$BROWSER" == success ]]
+          if [[ "$DOCS_ONLY" == true ]]; then expected=skipped; else expected=success; fi
+          [[ "$PLAN $STUDIO $UNIT $BROWSER" == "success $expected $expected $expected" ]]
 
   plugins:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
@@ -177,6 +180,8 @@ jobs:
   # the Windows launcher (scripts/windows): the studio itself runs in WSL, so only the launcher is tested here, with
   # stand-ins for wsl.exe and the browser
   windows-launcher:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     timeout-minutes: 15
     runs-on: windows-2025
     steps:
@@ -192,6 +197,8 @@ jobs:
         run: python -m pytest -q tests/test_desktop.py
 
   mac-install:
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
