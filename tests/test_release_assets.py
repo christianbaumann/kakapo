@@ -13,6 +13,18 @@ TAG = "v0.4.0-preview"
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/release_assets.py"
 
 
+def test_release_metadata_is_utf8_even_with_a_windows_locale(monkeypatch):
+    notes = "“夜航”"
+    module = runpy.run_path(str(SCRIPT))
+
+    def output(args, *, encoding):
+        assert args == ["gh", "api", "releases/77"]
+        return notes.encode("utf-8").decode(encoding)
+
+    monkeypatch.setattr(subprocess, "check_output", output)
+    assert module["gh"]("api", "releases/77") == notes
+
+
 @pytest.fixture
 def build(tmp_path, monkeypatch):
     module = runpy.run_path(str(SCRIPT))
@@ -29,6 +41,7 @@ def build(tmp_path, monkeypatch):
 
 def test_draft_never_publishes(build, monkeypatch):
     attach, files = build
+    assert [file.name for file in files] == [f"Kakapo-{TAG}-macOS-arm64.dmg", f"Kakapo-{TAG}-Linux-x86_64-Setup"]
     calls = []
     monkeypatch.setitem(attach.__globals__, "gh", lambda *args: calls.append(args))
     attach(TAG, "")
@@ -56,7 +69,7 @@ def test_published_release(build, monkeypatch, scenario):
                 if scenario == "upload error":
                     raise subprocess.CalledProcessError(1, "upload")
             if scenario == "bad digest":
-                digests[12] = "wrong"
+                digests[10] = "wrong"
         elif args == ("api", base + "/77"):
             return json.dumps({"tag_name": TAG, "draft": False, "assets": [
                 dict(name=name, id=i, state="uploaded", digest=digests.get(i)) for i, name in assets.items()]})

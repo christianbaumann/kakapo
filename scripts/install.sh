@@ -7,11 +7,11 @@
 # It installs uv (the Python package manager, from astral.sh) when missing, puts Kakapo in ~/Kakapo, sets up
 # the studio's Python environment and lets you choose a speech model that suits this computer, or none. On a Mac it also adds Kakapo to
 # Applications (/Applications when it can write there, else ~/Applications). On Linux the models are the makers' own PyTorch builds for NVIDIA GPUs (docs/MODELS.md).
-# Not supported: Intel Macs, Linux on ARM, Windows (use WSL2 with the NVIDIA driver for WSL, then this script inside it).
+# Not supported: Intel Macs, Linux on ARM, Windows (use the native desktop installer).
 # Settings: KAKAPO_HOME (install folder), KAKAPO_REF (branch or tag), KAKAPO_MODELS (models to set up without asking, as
 # "<id> <id> ...", which accepts their licences, or "none"; a folder path here is where models are kept, as everywhere else),
 # KAKAPO_APP (macOS: where to put the app; default /Applications/Kakapo.app, or ~/Applications when
-# /Applications is not writable; "none" for no app, also for no entry in a Linux desktop's menu or the Windows Start menu).
+# /Applications is not writable; "none" for no app, also for no entry in a Linux desktop's menu).
 set -euo pipefail
 
 REPO=""
@@ -45,7 +45,7 @@ elif [ "$OS" = Linux ] && [ "$ARCH" = x86_64 ]; then
   KIND=linux
 else
   echo "Kakapo runs on a Mac with Apple silicon (M1 or later) or on 64-bit Intel/AMD Linux with an NVIDIA GPU."
-  echo "This is $OS on $ARCH. On Windows, install WSL2 and the NVIDIA driver for WSL, then run this script inside WSL."
+  echo "This is $OS on $ARCH. On Windows, use the native desktop installer from https://github.com/xiaozealer/kakapo/releases/latest."
   exit 1
 fi
 
@@ -162,15 +162,9 @@ if [ "$KIND" = mac ]; then
 fi
 
 # 6. Linux with a desktop: Kakapo in the applications menu (the studio in a window of its own; closing it stops it).
-#    In WSL: a shortcut in the Windows Start menu instead (the window is Edge or Chrome on the Windows side).
 DESKTOP=""
 if [ "$KIND" = linux ] && [ "${KAKAPO_APP:-}" != none ]; then
-  if grep -qi microsoft /proc/version 2>/dev/null && command -v powershell.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
-    step "Adding Kakapo to the Windows Start menu"
-    if powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$DIR/scripts/windows/Install-Shortcut.ps1")" \
-        -Distro "${WSL_DISTRO_NAME:-}" -Folder "$DIR" < /dev/null; then DESKTOP=windows
-    else echo "That did not work; the studio is not affected. In Windows, run scripts\\windows\\Install-Shortcut.ps1 from this folder to try again."; fi
-  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}${XDG_CURRENT_DESKTOP:-}" ]; then
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}${XDG_CURRENT_DESKTOP:-}" ]; then
     step "Adding Kakapo to the applications menu"
     if bash scripts/make_desktop.sh "$DIR"; then DESKTOP=linux; fi
   fi
@@ -214,8 +208,6 @@ if [ "$KIND" = mac ] && [ "${APP:-none}" != none ]; then
 elif [ "$DESKTOP" = linux ]; then
   echo "$N. Open Kakapo from the applications menu (or run: $(tilde "$DIR")/.venv/bin/kakapo app)."
   echo "   The studio opens in a window of its own; closing the window stops it."
-elif [ "$DESKTOP" = windows ]; then
-  echo "$N. Open Kakapo from the Windows Start menu. The studio opens in a window of its own; closing it stops it."
 else
   echo "$N. Start the studio:  $SHORT start     then open http://localhost:8770"
   [ "$KIND" = linux ] && echo "   On a remote machine, first:  ssh -L 8770:localhost:8770 <this machine>   then open http://localhost:8770 there."

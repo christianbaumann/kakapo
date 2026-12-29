@@ -1,5 +1,5 @@
-"""Test the first native Windows speech worker (kakapo.transformers, its cuda-windows build) with one small public model,
-without WSL. For maintainers: the build is a preview, hidden from the app unless KAKAPO_PREVIEW_BUILDS=1, which this sets.
+"""Test the first native Windows speech worker (kakapo.transformers, its cuda-windows build) with one small public model.
+For maintainers: the build is a preview, hidden from the app unless KAKAPO_PREVIEW_BUILDS=1, which this sets.
 
 Run it with an installed Kakapo's own Python, so what is tested is what was packaged, in a new empty folder:
 

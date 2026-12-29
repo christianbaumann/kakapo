@@ -1,9 +1,4 @@
-"""`kakapo app` (src/kakapo/desktop.py): the studio in a window of its own on Linux, and the launchers around
-it (scripts/make_desktop.sh; scripts/windows/*.ps1 for the studio in WSL).
-
-The window is a stand-in here (a program that asks the status page how things stand), except in one test that opens a
-real Chrome under a virtual display when the machine has both (CI does). The Windows scripts run only on Windows, with
-stand-ins for wsl.exe and the browser."""
+"""Linux desktop launcher, browser window and native Windows startup."""
 import json
 import os
 import shutil
@@ -314,67 +309,6 @@ class LauncherTest(unittest.TestCase):
             self.assertEqual(subprocess.run(["bash", "-n", str(ROOT / "scripts" / name)]).returncode, 0, name)
         install = (ROOT / "scripts/install.sh").read_text()
         self.assertIn('bash scripts/make_desktop.sh "$DIR"', install)
-        self.assertIn("scripts/windows/Install-Shortcut.ps1", install)
-
-
-@unittest.skipUnless(sys.platform == "win32", "the Windows launcher runs on Windows")
-class WindowsLauncherTest(unittest.TestCase):
-    """scripts/windows/Kakapo.ps1 with stand-ins for wsl.exe and the browser (both note how they were called)."""
-
-    def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.dir, True)
-        self.log = self.dir / "calls.txt"
-        (self.dir / "wsl.cmd").write_text(
-            '@echo off\r\necho wsl %* >> "%VS_LOG%"\r\n'
-            'echo %* | findstr /C:"launch.sh start" >nul\r\nif errorlevel 1 exit /b 0\r\n'
-            'echo %VS_START_SAYS%\r\nexit /b %VS_START_CODE%\r\n')
-        (self.dir / "browser.cmd").write_text('@echo off\r\necho browser %* >> "%VS_LOG%"\r\n')
-
-    def run_ps(self, script, *args, says="Kakapo is running at http://localhost:8770", code="0"):
-        env = {**os.environ, "VS_LOG": str(self.log), "VS_START_SAYS": says, "VS_START_CODE": code, "LOCALAPPDATA": str(self.dir / "local")}
-        return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts/windows" / script), *args],
-                              capture_output=True, text=True, env=env, timeout=180)
-
-    def launch(self, **kw):
-        r = self.run_ps("Kakapo.ps1", "-Wsl", str(self.dir / "wsl.cmd"), "-Browser", str(self.dir / "browser.cmd"), "-Quiet", "-Folder", "~/Kakapo", **kw)
-        calls = self.log.read_text().splitlines() if self.log.exists() else []
-        return r, [c for c in calls if "sleep" not in c]  # the keep-alive runs beside the others
-
-    def test_it_starts_the_studio_opens_the_window_and_stops_the_studio(self):
-        r, calls = self.launch()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(len(calls), 3, calls)
-        self.assertIn("KAKAPO_NO_BROWSER=1 KAKAPO_PORT=8770 ~/Kakapo/scripts/launch.sh start", calls[0])
-        self.assertIn("browser --app=http://localhost:8770/", calls[1])
-        self.assertIn("--user-data-dir=", calls[1])
-        self.assertIn("launch.sh stop", calls[2])
-        marker = calls[0].split("KAKAPO_LAUNCH_ID=")[1].split()[0]
-        self.assertRegex(marker, "^[0-9a-f]{32}$")
-        self.assertIn("KAKAPO_LAUNCH_ID=" + marker, calls[2])
-
-    def test_a_studio_that_was_running_is_left_running(self):
-        r, calls = self.launch(says="Kakapo is already running at http://localhost:8770")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(len(calls), 2, calls)
-        self.assertNotIn("launch.sh stop", " ".join(calls))
-
-    def test_a_studio_that_does_not_start_is_reported_and_no_window_opens(self):
-        r, calls = self.launch(says="Kakapo did not start. The end of its log", code="1")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("did not start", r.stdout)
-        self.assertEqual(len(calls), 1, calls)
-
-    def test_the_shortcut_is_made(self):
-        r = self.run_ps("Install-Shortcut.ps1", "-Distro", "Ubuntu", "-Folder", "/home/x/Kakapo", "-Dest", str(self.dir / "dest"), "-Menu", str(self.dir / "menu"))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue((self.dir / "dest/Kakapo.ps1").exists())
-        link = self.dir / "menu/Kakapo.lnk"
-        self.assertTrue(link.exists())
-        read = subprocess.run(["powershell", "-NoProfile", "-Command", f"(New-Object -ComObject WScript.Shell).CreateShortcut('{link}').Arguments"],
-                              capture_output=True, text=True, timeout=60).stdout
-        for part in ("-File", "Kakapo.ps1", '-Folder "/home/x/Kakapo"', '-Distro "Ubuntu"', "-Port 8770"):
-            self.assertIn(part, read)
 
 
 if __name__ == "__main__":

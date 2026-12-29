@@ -103,20 +103,20 @@ Choose a commit on protected `main` that passed push CI. An administrator create
 a protected tag such as `v1.2.3`, `v1.2.3-preview` or `v1.2.3-preview.2`.
 Check the commit and spelling before creating the tag. Tags are public and permanent.
 
-The tag sets the version for all five installers. For example, `v1.2.3-preview.2`
+The tag sets the version for all four installers. For example, `v1.2.3-preview.2`
 uses `1.2.3` for the Python and desktop packages and keeps the full tag for updates.
 GitHub applies the version during packaging. Leave the version fields in the source
 tree alone. A source checkout still uses its development version.
 
 - **Private review** — Run **Actions → Build release installers** on `main` with
-  the existing tag and a blank release ID. Check all five downloads in the draft.
+  the existing tag and a blank release ID. Check all four downloads in the draft.
 - **Public release** — Publish the draft or create a release in GitHub using the
   desired tag. Mark preview tags as prereleases. Publication automatically rebuilds
   the installers from the tagged revision, even if `main` advances. The release
   is visible during the build. The [update feeds](../docs/design/DESKTOP_UPDATES.md)
   are signed after the final downloads are verified.
 
-The build checks the exact tagged commit’s CI results before uploading the Mac,
-Linux and Windows WSL2 installers. The Windows and Linux desktop packages are
+The build checks the exact tagged commit’s CI results before uploading the Mac disk image
+and Linux setup program. The Windows and Linux desktop packages are
 then built and tested on their respective systems. To retry a failed build, use
 **Re-run failed jobs** on that workflow run.

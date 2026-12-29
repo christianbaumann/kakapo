@@ -67,7 +67,7 @@ For audio, Studio reads public file metadata and small configuration files to es
 
 #### Reuse a model you already have
 
-Choose **Models → Scan a folder**. Pick a model, a ComfyUI models directory, an audio.cpp library or a Hugging Face cache. In a browser, paste the full path on the computer running Kakapo, such as `D:\Models` on native Windows, `/Volumes/Studio/Models` on a Mac or `/mnt/data/models` on Linux. Use a WSL path only when the server runs inside WSL.
+Choose **Models → Scan a folder**. Pick a model, a ComfyUI models directory, an audio.cpp library or a Hugging Face cache. In a browser, paste the full path on the computer running Kakapo, such as `D:\Models` on native Windows, `/Volumes/Studio/Models` on a Mac or `/mnt/data/models` on Linux.
 
 1. **Scan folder** checks the selected directory and its subfolders offline. A single result opens directly. For several results, choose **Review**. If a required file is missing, restore it alongside the model and scan again. If the scan reaches its limit, choose a smaller folder.
 2. For audio, **Add to library** checks the files' hashes and remembers their location on this computer. It leaves your current selections alone. Repeat for other folders. In **My models**, use **Install runtime** if needed, then **Test model**. The runtime may require its own download, including the shared audio.cpp program.
@@ -253,12 +253,12 @@ plugins' manifests.
 
 ## Local speech server
 
-On Linux, Windows or WSL2, Kakapo connects to **Fish Audio Drama 3** through SGLang-Omni. Use the NVIDIA checkpoint you already have. The MLX conversion in the table above is for Apple silicon.
+On Linux or native Windows, Kakapo connects to **Fish Audio Drama 3** through SGLang-Omni. Use the NVIDIA checkpoint you already have. The MLX conversion in the table above is for Apple silicon.
 
 If your server is running on this machine, skip to step 3.
 
 1. Install the compiler tools in the [setup guide](USAGE.md#setup). In a **separate environment** follow the [SGLang-Omni instructions for Drama 3](https://sgl-project.github.io/sglang-omni/cookbook/fishaudio_drama3.html), including the Fish Audio dependencies. The [INT4 checkpoint](https://huggingface.co/fishaudio/drama-3-int4) needs about 20.8 GB for engine weights alone. Leave additional VRAM for the cache, preprocessing and vocoder. Check that `nvcc` matches the CUDA version in the server’s PyTorch build. Allow network access on first launch to fetch the audio codec, even with local engine weights.
-2. Start the server in the same Linux or WSL2 environment as Kakapo. For a 32 GB card, see the [RTX 5090 example](#drama-3-on-a-32-gb-rtx-5090). Substitute your checkpoint folder below. To download weights instead, use `fishaudio/drama-3-int4` as the model path.
+2. Start the server in a supported environment accessible to Kakapo. For a 32 GB card, see the [RTX 5090 example](#drama-3-on-a-32-gb-rtx-5090). Substitute your checkpoint folder below. To download weights instead, use `fishaudio/drama-3-int4` as the model path.
 
    ```bash
    sgl-omni serve --model-path /path/to/drama-3-int4 --host 127.0.0.1 --port 8000

@@ -27,18 +27,15 @@ Cloud chat and passage direction are optional in v0.6.0 and later. Local inferen
 | --- | --- |
 | macOS | Apple silicon. Compatible workers use MLX. |
 | Linux from source | x86-64, NVIDIA GPU and driver 580 or newer. Check [GPU memory](MODELS.md#nvidia-gpus). |
-| Windows via WSL2 | WSL2 with the NVIDIA WSL driver. Use the Linux instructions inside Ubuntu or Fedora. |
-| Windows or Linux, experimental desktop app | Windows 11 or Ubuntu 22.04 and later, x86-64. No WSL2 or GPU needed. See [Packaged previews](#packaged-previews). |
+| Windows or Linux, experimental desktop app | Windows 11 or Ubuntu 22.04 and later, x86-64. Python is bundled. Editing works without a GPU. See [Packaged previews](#packaged-previews). |
 
-The source preview was tested on Apple silicon. Fresh source installs also passed on Ubuntu 22.04 with an NVIDIA RTX 5090 and RTX PRO 6000. WSL2 still needs verification. The installer sets up Python 3.13. Kakapo can use bundled FFmpeg for editing. Install `ffprobe` as well for audiobook ingestion. It comes with `ffmpeg` on Homebrew and Ubuntu, and `ffmpeg-free` on Fedora.
+The source preview was tested on Apple silicon. Fresh source installs also passed on Ubuntu 22.04 with an NVIDIA RTX 5090 and RTX PRO 6000. The installer sets up Python 3.13. Kakapo can use bundled FFmpeg for editing. Install `ffprobe` as well for audiobook ingestion. It comes with `ffmpeg` on Homebrew and Ubuntu, and `ffmpeg-free` on Fedora.
 
 ## Setup
 
 For a ready-made installer, see [Packaged previews](#packaged-previews). To install from source, follow the steps below.
 
-**1. Prepare Linux or WSL2.** Skip this step on a Mac. If macOS offers to install the command line developer tools when you run `git`, accept and run the command again.
-
-For WSL2, install the NVIDIA driver on Windows. Run `wsl --list --online` in PowerShell to see the current distribution names, then `wsl --install -d <name>` with Ubuntu or Fedora. Run every later command inside that distribution and keep the checkout in its home folder, not under `/mnt/c`.
+**1. Prepare Linux.** Skip this step on a Mac. If macOS offers to install the command line developer tools when you run `git`, accept and run the command again.
 
 Install Git, the download tools and a C compiler:
 
@@ -67,7 +64,7 @@ Before any models, the installer downloads about 2 GB on a Mac or 6 GB on Linux.
 
 **Choosing a narrator.** Setup shows the speech models available for this computer. Check both the download size and the memory estimate. If you plan to run a chat model alongside the narrator, leave room for both. You can skip this step and choose a voice model later under **Models → Add model**. The editor and sample project work without a narrator.
 
-**Options.** To skip the model prompt, run `KAKAPO_MODELS=none KAKAPO_APP=none bash scripts/install.sh`. Leave out `KAKAPO_APP=none` to add Kakapo to Applications on a Mac, the applications menu on Linux or the Start menu from WSL2.
+**Options.** To skip the model prompt, run `KAKAPO_MODELS=none KAKAPO_APP=none bash scripts/install.sh`. Leave out `KAKAPO_APP=none` to add Kakapo to Applications on a Mac or the applications menu on Linux.
 
 **Update.** From the checkout, run `git pull`, the same install command and `bash scripts/launch.sh restart`.
 
@@ -77,7 +74,7 @@ Use `bash scripts/launch.sh status` to check the server and selected models. Use
 
 ### Packaged previews
 
-Open [GitHub Releases](https://github.com/xiaozealer/kakapo/releases) and expand **Assets** under the preview you want. Pick the macOS disk image, the experimental desktop app for Windows or Linux, or the setup program for Linux or Windows WSL2 with an NVIDIA GPU. Models are downloaded separately.
+Open [GitHub Releases](https://github.com/xiaozealer/kakapo/releases) and expand **Assets** under the preview you want. Pick the macOS disk image, the experimental desktop app for Windows or Linux, or the Linux setup program for an NVIDIA GPU. Models are downloaded separately.
 
 **Updating Kakapo** · In desktop builds with [signed updates](design/DESKTOP_UPDATES.md), choose **Settings → General → Check for updates…**. Daily checks are optional. You decide when to download and restart. Version 0.5.5 and earlier need one more manual installation to get the updater.
 
@@ -107,7 +104,7 @@ Before distributing it publicly, review the runtime licences and verify the fina
 
 </details>
 
-**Experimental desktop app for Windows and Linux** · It brings its own Python and editor, so it needs no WSL2, terminal or GPU.
+**Experimental desktop app for Windows and Linux** · It brings its own Python and editor, so you can edit audio without a terminal or GPU.
 
 | Platform | How to install | How to open |
 | --- | --- | --- |
@@ -116,19 +113,16 @@ Before distributing it publicly, review the runtime licences and verify the fina
 
 At first launch, choose **Kokoro 82M** (0.3 GB) to generate speech on the computer's own processor. On Windows it uses an NVIDIA GPU when there is one. It speaks in its own voices and does not clone yours. Windows and Linux are offered the same models; those built on Apple's MLX need a Mac. Large models can run without an NVIDIA GPU, but slowly. **Experimental** marks one not fully tested on your system: it may be slow or fail. Recording from a microphone, waking from sleep and upgrading over an older version have not been tested on real computers, so keep a copy of work you care about with **Save Project File…**. The app keeps its own workspace and does not open a library from WSL2 by itself. [Bring a project over](../desktop/README.md#bring-a-project-over-from-wsl2).
 
-**Linux and Windows WSL2 setup programs** · Use the matching x86-64 installer. Both include the editor, its source and two sample projects. Setup downloads about 6 GB of dependencies on the first run. Choose models separately in Kakapo.
+**Linux setup for NVIDIA GPUs** · The x86-64 setup program includes the editor, its source and two sample projects. It downloads about 6 GB of dependencies on first run. Choose models separately in Kakapo.
 
-| Platform | How to install | How to open |
-| --- | --- | --- |
-| Linux | In the download folder, run `chmod +x Kakapo-*-Linux-x86_64-Setup` and then `./Kakapo-*-Linux-x86_64-Setup`. Keep just one version in that folder. | Choose Kakapo in Applications or use the command printed by setup. |
-| Windows | Configure an x86-64 WSL2 distribution such as Ubuntu as the default, then run the `Windows-x64-WSL2-Setup.exe` installer. | Open Kakapo in Start. The editor uses Edge or Chrome and the backend runs in WSL2. |
+In the download folder, run `chmod +x Kakapo-*-Linux-x86_64-Setup` and then `./Kakapo-*-Linux-x86_64-Setup`. Keep just one version in that folder. Open Kakapo from Applications or use the command printed by setup.
 
-Both installers use `~/.local/share/kakapo` inside Linux. Projects and models live outside the versioned application folders. A separate source checkout keeps its own workspace. These are test builds pending verification on Linux and Windows hardware.
+Setup stores projects and models under `~/.local/share/kakapo`, outside the versioned application folders. A separate source checkout keeps its own workspace.
 
 <details>
-<summary>Build both setup programs locally</summary>
+<summary>Build the Linux setup program locally</summary>
 
-With Git, Bash and Go 1.27.5 installed, run `bash scripts/make_installers.sh`. It packages the tracked application from the current Git commit and cross-compiles the installers using the Go standard library. Find both files and a shared SHA-256 list in `dist/`. Pass `--verify` to either executable to check its embedded archive without installing anything.
+With Git, Bash, Python 3 and Go 1.27.5 installed, run `bash scripts/make_installers.sh`. It packages the tracked application from the current Git commit. Find the executable and its SHA-256 checksum in `dist/`. Pass `--verify` to the executable on Linux to check the embedded archive without installing anything.
 
 </details>
 

@@ -11,12 +11,12 @@ from pathlib import Path
 
 
 def gh(*args):
-    return subprocess.check_output(["gh", *args], text=True)
+    return subprocess.check_output(["gh", *args], encoding="utf-8")
 
 
 def installers(tag):
     return [Path("source/dist") / f"Kakapo-{tag}-{suffix}" for suffix in
-            ("macOS-arm64.dmg", "Linux-x86_64-Setup", "Windows-x64-WSL2-Setup.exe")]
+            ("macOS-arm64.dmg", "Linux-x86_64-Setup")]
 
 
 def desktop(tag, platform):
@@ -82,7 +82,7 @@ def refresh(tag, release_id, files):
 
 
 def attach(tag, release_id, files=None):
-    added = files is not None  # to the draft that the three installers made
+    added = files is not None  # desktop packages join the draft after the Mac and Linux builds
     files = files or installers(tag)
     if not all(f.stat().st_size for f in files):
         raise SystemExit("Empty installer")

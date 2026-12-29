@@ -1,4 +1,4 @@
-"""Set up and test the audio editor on native Windows, without WSL2. An experiment (docs/design/DESKTOP.md): it installs
+"""Set up and test the audio editor on native Windows. An experiment (docs/design/DESKTOP.md): it installs
 no model, no CUDA package and no code sandbox, and changes nothing outside the folder it is given.
 
 Run it from a copy of the source with uv 0.13.10, in PowerShell:

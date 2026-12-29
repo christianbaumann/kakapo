@@ -34,7 +34,7 @@ body:
       options:
         - Mac with Apple silicon
         - Linux with an NVIDIA GPU
-        - Windows (WSL) with an NVIDIA GPU
+        - Windows x64 desktop
         - Other
     validations:
       required: true

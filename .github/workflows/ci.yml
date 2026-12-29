@@ -177,8 +177,7 @@ jobs:
           python -m pip install build
           python -m build
           python scripts/test_external.py
-  # the Windows launcher (scripts/windows): the studio itself runs in WSL, so only the launcher is tested here, with
-  # stand-ins for wsl.exe and the browser
+  # Keep the required check name while testing native Windows startup and editor setup.
   windows-launcher:
     needs: plan
     if: needs.plan.outputs.docs_only != 'true'
@@ -193,8 +192,8 @@ jobs:
           python-version-file: .python-version
       - name: Install
         run: python -m pip install pytest==9.2.0
-      - name: The launcher and the desktop program's own logic
-        run: python -m pytest -q tests/test_desktop.py
+      - name: Check native startup and Python setup on Windows
+        run: python -m pytest -q tests/test_desktop.py tests/test_native_editor_setup.py
 
   mac-install:
     needs: plan
