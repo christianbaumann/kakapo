@@ -42,7 +42,7 @@ The current SDK works on requests such as a clip, a line or a prompt. Custom edi
 
 ## Try the local examples
 
-**Companion repositories are pending publication.** Nightfall, the Chimes template and the registry are separate projects. The commands below require local copies. To get started with just this checkout, use the [SDK example](../sdk/README.md) or [generate a plugin](PLUGINS.md#quick-start).
+The [community registry](#community-registry) is public. The Nightfall and Chimes commands below require separate local copies of those examples. To get started with just this checkout, use the [SDK example](../sdk/README.md) or [generate a plugin](PLUGINS.md#quick-start).
 
 **Plugins run with your permissions.** Inspect the code, dependencies and model terms before setup. A listing alone cannot establish trust. The examples below assume the companion folders are next to `kakapo/` and you are in that checkout with its Python environment activated. You can also install a trusted ZIP through **Models → Add Plugin… → Set Up**.
 
