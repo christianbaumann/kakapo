@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag (e.g. v0.4.0)
+        description: Existing protected tag that sets all package versions (vX.Y.Z, vX.Y.Z-preview or vX.Y.Z-preview.N)
         required: true
         type: string
       release_id:
@@ -18,7 +18,7 @@ concurrency:
 env:
   TAG: ${{ inputs.tag }}
   KAKAPO_UPDATE_PUBLIC_KEY: ${{ vars.KAKAPO_UPDATE_PUBLIC_KEY }}
-  KAKAPO_UPDATE_TAG: ${{ inputs.tag }}
+  KAKAPO_UPDATE_TAG: ${{ inputs.tag }}  # also the version of the desktop app
   RELEASE_ID: ${{ inputs.release_id }}
 
 jobs:

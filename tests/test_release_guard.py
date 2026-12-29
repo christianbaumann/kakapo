@@ -7,7 +7,7 @@ import pytest
 
 check = runpy.run_path(str(Path(__file__).resolve().parents[1] / ".github/scripts/release_guard.py"))["check"]
 SHA = "a" * 40
-TAG = "v0.4.0-rc.1"
+TAG = "v0.4.0-preview.1"
 RUNS = f"actions/workflows/ci.yml/runs?event=push&branch=main&head_sha={SHA}&per_page=1"
 JOBS = "actions/runs/9/attempts/2/jobs?per_page=100"
 
@@ -77,17 +77,17 @@ def test_builds_exact_green_tag_after_main_moves(release_id):
     data = replies()
     data["branches/main"]["commit"]["sha"] = "c" * 40
     data[f"compare/{SHA}...{'c' * 40}"] = {"status": "ahead", "merge_base_commit": {"sha": SHA}}
-    data["releases/77"] = {"tag_name": TAG, "draft": False}
+    data["releases/77"] = {"tag_name": TAG, "prerelease": True, "draft": False}
     assert check("c" * 40, TAG, data.__getitem__, release_id=release_id) == SHA
     data[RUNS]["workflow_runs"][0]["conclusion"] = "failure"
     with pytest.raises(SystemExit):
         check("c" * 40, TAG, data.__getitem__, release_id=release_id)
 
 
-@pytest.mark.parametrize("changes", [{"draft": True}, {"tag_name": "v1.0.0"}, {"immutable": True}])
+@pytest.mark.parametrize("changes", [{"draft": True}, {"tag_name": "v1.0.0"}, {"immutable": True}, {"prerelease": False}])
 def test_refuse_other_or_unwritable_release(changes):
     data = replies()
-    data["releases/77"] = {"tag_name": TAG, "draft": False, **changes}
+    data["releases/77"] = {"tag_name": TAG, "prerelease": True, "draft": False, **changes}
     with pytest.raises(SystemExit):
         check(SHA, TAG, data.__getitem__, release_id="77")
 
@@ -110,3 +110,19 @@ def test_main_advances_while_waiting_for_a_runner():
     data[f"compare/{SHA}...{tip}"]["merge_base_commit"]["sha"] = workflow
     with pytest.raises(SystemExit):
         check(workflow, TAG, data.__getitem__)
+
+@pytest.mark.parametrize("tag", ["v1.2.3-rc.1", "v1.2.3-preview.0", "v1.2.3-preview.01", "v1.2.3-beta"])
+def test_official_builds_require_a_channel_the_update_signer_supports(tag):
+    with pytest.raises(SystemExit, match="Invalid version"):
+        check(SHA, tag, lambda _: pytest.fail("unexpected API request"))
+
+
+def test_stable_rebuild_requires_a_stable_release():
+    data = replies()
+    stable = "v1.2.3"
+    data[f"git/ref/tags/{stable}"] = data.pop(f"git/ref/tags/{TAG}")
+    data["releases/77"] = {"tag_name": stable, "prerelease": False, "draft": False}
+    assert check(SHA, stable, data.__getitem__, release_id="77") == SHA
+    data["releases/77"]["prerelease"] = True
+    with pytest.raises(SystemExit, match="prerelease flag"):
+        check(SHA, stable, data.__getitem__, release_id="77")
