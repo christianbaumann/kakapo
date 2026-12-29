@@ -26,6 +26,8 @@
 2. 对比普通朗读和导演建议的语气。逐句调整后，再生成整章。
 3. 请助手在念到“暴风雨”时加上雷声，再安排三声敲门声。检查入点，先单听背景，再配合对白试听。
 
+**用[场景计划](ASSISTANT.md#produce-scenes-from-a-book)再试一种混音。** 让风声贯穿几句对白，等最后一句说完再敲门，回复时只保留人声。选择**检查并优化试听**，对比两个版本后再应用。
+
 ![四个声音的《灯塔》剧本和下方的多轨配乐](media/readme/lighthouse.jpg)
 
 [设计声音](USAGE.md#design-a-voice) · [指导表演](ASSISTANT.md#direct-a-book-from-script) · [通过 MCP 连接智能体](ASSISTANT.md#connecting-an-outside-agent-mcp)
