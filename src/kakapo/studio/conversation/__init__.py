@@ -341,14 +341,14 @@ class Conversation:
             # A call that produced no card is a refusal like any other: it goes back to the model.
             failure = harness.failure(result) if result else results.ToolResult(
                 results.REFUSED, "no_preview", "Studio has no preview for this call on the current selection. Nothing changed.").public()
-            if not failure or not chat.loop.rejected(decision, failure):
+            if not failure or not director.automatic_followups or not chat.loop.rejected(decision, failure):
                 break
             if not chat.selection_current():
                 return chat.stale()
             chat.proposed_settings = []
             chat.report = None
             chat.scanned = 0
-        if (not recovering and chat.loop and not chat.manual and not chat.subagent and not chat.ctx.get("dirty")
+        if (not recovering and director.automatic_followups and chat.loop and not chat.manual and not chat.subagent and not chat.ctx.get("dirty")
                 and result and result.get("render") and harness.calls_of(chat.loop.turn, decision)):
             # Keep the original tool calls and budget with their one-use approval. A failed private
             # preview can resume planning, never rendering, once the receipt proves no changes.
@@ -463,7 +463,7 @@ class Conversation:
                 card["_failure"] = failure
             return card
 
-    def ask(self, body):
+    def ask(self, body, *, cloud=None):
         ctx = body.context.editor()
         t = say(ctx)
         selected = None
@@ -498,8 +498,8 @@ class Conversation:
         except ProjectError as exc:
             raise HTTPException(409, str(exc)) from None
         recording, saved = self.sessions.bind(
-            body.session, ctx, attachments=refs, limit=body.historyTurns,
-            restore=not (body.previous or body.historyFrom) and body.intent == "auto", running=self.turns.running())
+            body.session, ctx, cloud=cloud is not None, attachments=refs, limit=body.historyTurns,
+            restore=cloud is None and not (body.previous or body.historyFrom) and body.intent == "auto", running=self.turns.running())
         if saved:
             previous = saved
             if kept := previous.pop("_kept_draft", None):
@@ -513,7 +513,7 @@ class Conversation:
             except HTTPException as exc:
                 _refused(body, exc)
                 raise
-        director = Director(project)
+        director = cloud.bind(project) if cloud is not None else Director(project)
         director.selected_skill = selected
         controls = {k: body.controlLabels.get(k) or k.replace("_", " ") for k in body.controls}
         # A goal round carries no words from the user: the host's sentence stands in for them.
@@ -715,6 +715,8 @@ def mount(app, workflow, url_of, **services):
     service.attachments = attachments.mount(app, service)
     turns.resolve_refs = service.attachments.resolve
     router = APIRouter(prefix="/api/assistant")
+    from . import cloud
+    connections = cloud.mount(router, service)
 
     @router.post("/sessions")
     def search_sessions(body: ChatSearch):
@@ -800,7 +802,11 @@ def mount(app, workflow, url_of, **services):
         run = _turn_run(question)
         try:
             with pending.track(question.requestId), (activity.running(run) if run else contextlib.nullcontext()):
-                card = service.ask(question)
+                if cloud.HEADER in request.headers:
+                    with connections.access(request) as grant:
+                        card = grant.run(service, question)
+                else:
+                    card = service.ask(question)
         except cancellation.Stopped:
             if run:
                 run.finish("cancelled")

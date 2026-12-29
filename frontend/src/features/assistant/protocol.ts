@@ -1,3 +1,4 @@
+import { withCloud, type Usage as CloudUsage } from './cloud'
 // The editor sends stable identifiers only. Draft text, the transcript and voice
 // samples stay in their owning views. Scope and continuation tokens are distinct.
 import type { Usage } from './budgets'
@@ -101,6 +102,7 @@ export interface DraftBranch {
 }
 
 export interface Reply {
+  cloudUsage?: CloudUsage
   session?: string
   historyError?: boolean
   // A pending job becomes a conversational turn only when the action finishes.
@@ -189,13 +191,15 @@ export async function request<T>(
   body?: object,
   signal?: AbortSignal,
   prefix = '/api/assistant',
+  ticket = '',
 ): Promise<T> {
   const response = await fetch(prefix + suffix, {
     signal,
     cache: 'no-store',
     ...(body && {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(ticket && { 'X-Kakapo-Chat': ticket }) },
+      ...(ticket && { redirect: 'error' as const }),
       body: JSON.stringify(body),
     }),
   })
@@ -256,7 +260,7 @@ export const assistant = {
   },
   guide: (lang: Context['lang'], signal: AbortSignal) => request<Guide>('?lang=' + lang, undefined, signal),
   ask: (question: Question, requestId: string, signal: AbortSignal) =>
-    request<Reply>('', { ...question, requestId }, signal),
+    withCloud((ticket) => request<Reply>('', { ...question, requestId }, signal, '/api/assistant', ticket)),
   stop: (requestId: string) => request<unknown>('/stop', { requestId }),
   dismiss: (turn: string, context: Context) =>
     request<{ dismissed: boolean; goal?: Goal }>('/dismiss', { turn, context }),

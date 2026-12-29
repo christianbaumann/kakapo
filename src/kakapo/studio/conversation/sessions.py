@@ -211,7 +211,8 @@ class Sessions:
                 return dict(days=days)
             entries = [json.loads(r[0]) for r in db.execute(
                 "SELECT body FROM exchanges WHERE session=? ORDER BY seq", (row["id"],))]
-            return dict(days=days, id=row["id"], title=row["title"], scope=row["scope"],
+            cloud = db.execute("SELECT 1 FROM flags WHERE session=? AND flag='cloud'", (row["id"],)).fetchone()
+            return dict(days=days, id=row["id"], title=row["title"], scope=row["scope"], **({"cloud": True} if cloud else {}),
                         current=row["document"] == scope and not archived, entries=entries)
 
     @staticmethod
@@ -236,7 +237,7 @@ class Sessions:
         with self._db(body.days):
             return dict(days=body.days)
 
-    def bind(self, key, ctx, *, attachments=False, restore=False, limit=DEFAULT_TURNS, running=()):
+    def bind(self, key, ctx, *, cloud=False, attachments=False, restore=False, limit=DEFAULT_TURNS, running=()):
         if not key:
             return None, None
         scope = document(ctx)
@@ -247,6 +248,9 @@ class Sessions:
         goal = None
         if key != "new":
             with self._db() as (db, days):
+                prior = db.execute("SELECT 1 FROM flags WHERE session=? AND flag='cloud'", (key,)).fetchone()
+                if bool(prior) != cloud:
+                    raise HTTPException(409, "This chat is disconnected. Start a new chat to continue.")
                 if self._find(db, key)["document"] != scope:
                     raise HTTPException(409, "Open this chat in its original workspace.")
                 if db.execute("SELECT 1 FROM flags WHERE session=? AND flag='archived'", (key,)).fetchone():
@@ -301,7 +305,7 @@ class Sessions:
             # The pending draft's change log. Replayed by the conversation; never an approval.
             previous = previous or dict(dialogue=[], editor_changed=True, selection_changed=True)
             previous["_kept_draft"] = kept
-        return Recording(self, scope, private, None if key == "new" else key), previous
+        return Recording(self, scope, private, None if key == "new" else key, cloud=cloud), previous
 
     @staticmethod
     def _snapshot(db, key):
@@ -375,6 +379,7 @@ class Recording:
     document: str
     private: bool
     id: str | None
+    cloud: bool = False
 
     def append(self, prompt, reply):
         """Record a completed response. A disk error must never turn a successful edit into a retry."""
@@ -389,6 +394,8 @@ class Recording:
                     title = " ".join(prompt.split())[:80] or row.get("title", "Chat")[:80]
                     db.execute("INSERT INTO sessions VALUES(?,?,?,?,?)",
                                (self.id, self.document, title, row.get("scope", ""), now))
+                    if self.cloud:
+                        db.execute("INSERT INTO flags VALUES(?, 'cloud')", (self.id,))
                     db.execute("INSERT OR REPLACE INTO active_chat VALUES(?,?)", (self.document, self.id))
                 elif not db.execute("UPDATE sessions SET updated=? WHERE id=?", (now, self.id)).rowcount:
                     # Never resurrect a deleted session when an old render finishes.

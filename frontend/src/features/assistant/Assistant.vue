@@ -27,6 +27,8 @@ import {
   SquarePen,
   X,
 } from '@lucide/vue'
+import CloudChat from './CloudChat.vue'
+import { cloud, disconnect } from './cloud'
 import ChatHistory from './ChatHistory.vue'
 import SkillsDialog from './SkillsDialog.vue'
 import { getSkills, skillSource, type Skill, type SkillPin } from '../../api/skills'
@@ -530,6 +532,23 @@ async function restoreChat(chat: Chat, visible: () => boolean) {
   await reopen(chat, visible)
   if (!browsing.value && open.value) focus()
 }
+function endConnection() {
+  if (busy.value) {
+    const done = watch(busy, (active) => {
+      if (!active) {
+        done()
+        fresh()
+      }
+    })
+    if (canStop.value) stopRequest()
+  } else fresh()
+}
+function newConnection() {
+  const picked = skill.value
+  fresh()
+  skill.value = picked
+  mode.value = 'interactive'
+}
 function fresh() {
   if (busy.value) return
   stop()
@@ -643,6 +662,7 @@ watch(busy, (next, previous) => {
 })
 watch(() => scope.value.stamp, stop)
 onMounted(() => {
+  window.addEventListener('pagehide', disconnect)
   registerUpdateGuard(() => busy.value || !!draft.value.trim() || attachments.items.length > 0)
   window.addEventListener('keydown', key, true)
   window.addEventListener('studio:assistant', toggle)
@@ -653,6 +673,8 @@ onMounted(() => {
   document.addEventListener('play', otherPlayback, true)
 })
 onUnmounted(() => {
+  window.removeEventListener('pagehide', disconnect)
+  disconnect()
   close(false)
   window.removeEventListener('keydown', key, true)
   window.removeEventListener('studio:assistant', toggle)
@@ -797,12 +819,16 @@ onUnmounted(() => {
           <X :size="17" />
         </button>
       </header>
+      <p v-if="saved?.cloud && !cloud" class="assistant-note" role="status">
+        {{ ui('Cloud chat disconnected. Start a new chat to continue.', '云端对话已断开。请新建对话以继续。') }}
+      </p>
       <div class="assistant-thread">
         <button class="link thread-title" :disabled="busy" :title="chatTitle"
           :aria-label="ui('Switch chat', '切换对话')" :aria-expanded="browsing" @click="toggleHistory">
           <span>{{ chatTitle || ui('Choose a chat', '选择对话') }}</span>
           <ChevronDown :size="14" />
         </button>
+        <CloudChat :scope="scope" :ui="ui" :busy="busy || switching" :local="guide?.model" @fresh="newConnection" @disconnect="endConnection" />
         <button class="link thread-new" :disabled="busy" @click="fresh">
           <SquarePen :size="14" />{{ ui('New chat', '新对话') }}
         </button>
@@ -982,8 +1008,8 @@ onUnmounted(() => {
               :ui="ui"
             />
             <template v-if="!entry.reply && views.get(entry)?.tail">
-              <div v-if="guide?.model" class="assistant-byline">
-                <MessageCircleMore :size="15" /><span :title="guide.model">{{ guide.model }}</span>
+              <div v-if="cloud || guide?.model" class="assistant-byline">
+                <MessageCircleMore :size="15" /><span :title="cloud?.label || guide?.model">{{ cloud?.label || guide?.model }}</span>
               </div>
               <StreamingMarkdown
                 class="assistant-prose assistant-streaming"
@@ -1576,10 +1602,10 @@ onUnmounted(() => {
                 <span v-if="phase || active?.listening" class="spin" aria-hidden="true" />
                 <span role="status">{{ status }}</span>
                 <span
-                  v-if="phase === 'ask' && guide?.model"
+                  v-if="phase === 'ask' && (cloud || guide?.model)"
                   class="assistant-active-model"
-                  :title="guide.model"
-                  >{{ guide.model }}</span
+                  :title="cloud?.label || guide?.model"
+                  >{{ cloud?.label || guide?.model }}</span
                 >
                 <span role="timer" aria-live="off">{{ elapsed }}</span>
                 <button v-if="job && !phase" class="link" type="button" @click="check()">
@@ -1598,7 +1624,7 @@ onUnmounted(() => {
               </button>
             </template>
             <template v-else>
-              <AttachmentPicker
+              <AttachmentPicker v-if="!cloud"
                 :ui="ui"
                 :context="scope.context"
                 :item="scope.item"
@@ -1613,6 +1639,7 @@ onUnmounted(() => {
               ><BookOpenCheck :size="14" />{{ ui('Skills', '技能库') }}</button>
               <select
                 v-model="mode"
+                :disabled="!!cloud"
                 class="assistant-mode"
                 :aria-label="ui('AI Kakapo mode', 'AI Kakapo 模式')"
                 :title="modeHint"

@@ -1,3 +1,4 @@
+import { disconnect } from './cloud'
 import { ChatNavigationError, documentKey, useSessions, type Chat, type Saved } from './sessions'
 import { defaultMode, useHistoryLimit, type AssistantMode } from '../models/preferences'
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
@@ -376,6 +377,7 @@ export function useAssistant() {
     queue.value = []
     background.value = []
     turns.value = []
+    disconnect()
     skill.value = undefined
     attachments.clear()
     mode.value = defaultMode()

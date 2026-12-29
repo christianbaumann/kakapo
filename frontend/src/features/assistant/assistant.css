@@ -840,7 +840,7 @@ body[data-workspace='review'].projmode .assistant-trigger {
 }
 
 .assistant-thread,
-.assistant-thread button {
+.assistant-thread > button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -848,6 +848,7 @@ body[data-workspace='review'].projmode .assistant-trigger {
 }
 .assistant-thread {
   flex: none;
+  flex-wrap: wrap;
   padding: 0 16px 10px;
   font-size: 13px;
 }
