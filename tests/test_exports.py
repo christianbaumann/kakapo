@@ -68,7 +68,8 @@ class LibraryTest(WorkspaceCase):
         self.assertEqual(exports.reveal_command(f, "darwin", none), ["open", "-R", f])  # the file, selected in its folder
         self.assertEqual(exports.reveal_command(os.path.dirname(f), "darwin", none), ["open", os.path.dirname(f)])
         self.assertEqual(exports.reveal_command(f, "linux", lambda name: name == "xdg-open" and "/usr/bin/xdg-open"), ["xdg-open", os.path.dirname(f)])
-        self.assertEqual(exports.reveal_command(f, "linux", lambda name: "/bin/" + name)[-1], os.path.dirname(f))  # WSL: Explorer, by the Windows path
+        self.assertEqual(exports.reveal_command(f, "linux", lambda name: "/bin/" + name), ["xdg-open", os.path.dirname(f)])
+        self.assertEqual(exports.reveal_command(f, "win32", lambda name: name), ["explorer.exe", "/select,", f])
         self.assertIsNone(exports.reveal_command(f, "linux", none))
 
     def test_a_chapter_pasted_into_the_studio_is_kept_under_its_title(self):

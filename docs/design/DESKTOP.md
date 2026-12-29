@@ -40,7 +40,7 @@ The host owns the window. It may choose an installation, select files, show a sa
 | --- | --- | --- |
 | 1. Backend contract | Separate desktop startup from [the current launcher](../../scripts/launch.sh). Add ownership, readiness, shutdown and recovery tests. Start the native Windows experiment at the same time. | A real backend can be started, verified, stopped and restarted with the correct workspace. A second launch cannot take over an existing server. |
 | 2. Desktop preview | One Electron host with native launch, setup and recovery on both platforms. | The packaged build passes the desktop checks below on Windows 11 and Linux. |
-| 3. Native Windows editor | Verify the bundled editor and local Windows workspace on a clean system. | Install, edit, record, export and reopen on a clean Windows machine without WSL, Python, Git, CUDA or developer tools. |
+| 3. Native Windows editor | Verify the bundled editor and local Windows workspace on a clean system. | Install, edit, record, export and reopen on a clean Windows machine without Python, Git, CUDA or developer tools. |
 | 4. Native Windows AI | Enable each worker only after its own Windows validation. | A supported local model generates real output on the advertised hardware and survives cancellation and restart. |
 
 Test native editor startup and a project round trip independently of model support. Start native AI validation with a single speech worker. Keep the existing public Windows launcher available to users whose models still require Linux.
@@ -68,7 +68,7 @@ Implement this before introducing dynamic ports. Today the [shell launcher](../.
 
 ## 3. Files, drafts and upgrades
 
-- Only prefill a saved selection for a supported native mode. A previous WSL2 selection must default to the packaged editor and its separate local workspace. Leave the old [Windows shortcut](../../scripts/windows/Install-Shortcut.ps1), distribution and library untouched.
+- Only prefill a saved selection for a supported native mode. A previous WSL2 selection must default to the packaged editor and its separate local workspace. Leave the old Windows shortcut, distribution and library untouched.
 - Import user-selected files as streams and export via a save dialog with a temporary file and atomic replacement. Do not forward raw host paths as shell commands. For model folders, use an explicitly selected backend-accessible directory or offer a verified copy with a space estimate. Never silently duplicate multi-gigabyte weights.
 - [Own chapters](../../src/kakapo/studio/editor/chapters.js) normally live in the workspace. The older `studio.own` fallback and [preferences](../../src/kakapo/studio/editor/state.js) are tied to browser origin. A new port or profile cannot recover them automatically. Provide an export or migration action in the original window, import into a new chapter with confirmation, and retain the original until verified. Never scrape a browser profile.
 - Move durable preferences and recovery drafts into per-user workspace storage before changing ports. Flush the 300 ms pending chapter save on close. On failure, keep the window open with retry and export options. Restore the last acknowledged edit after a crash and flag any newer recovery copy.
@@ -95,7 +95,7 @@ Before replacing shortcuts, start the candidate against a temporary workspace an
 
 | Test | Pass condition |
 | --- | --- |
-| Clean install and repair | Windows 11 and Ubuntu x86-64 launch without preinstalled Python or WSL2. A missing GPU, unavailable network, low disk space and interrupted setup give actionable recovery. Installed editor opens offline. |
+| Clean install and repair | Windows 11 and Ubuntu x86-64 launch without preinstalled Python. A missing GPU, unavailable network, low disk space and interrupted setup give actionable recovery. Installed editor opens offline. |
 | Audio | Open Last Train Home, record with permission, seek, mix, edit, save, reopen and export. Check denied microphone access, long playback, range requests and agent event reconnects in the packaged app. Compare dropouts and drift against the existing Chrome path. |
 | Data | Upgrade an existing library, recover a legacy draft, close within 300 ms of typing, and test Unicode, spaces, locked output files and a cancelled export. Simulate a failed upgrade, restore a backup and compare project IDs and media checksums. Reinstall without losing projects or weights. |
 | Isolation | Race two launches through different aliases, including CLI versus desktop. Only one writer wins. Reject missing credentials, wrong endpoint identity, foreign origins and redirects. A saved phone key cannot expose desktop mode. |

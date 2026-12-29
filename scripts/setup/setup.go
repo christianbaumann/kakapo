@@ -1,4 +1,4 @@
-// Kakapo's Linux and Windows (WSL2) installers share the same Linux payload.
+// Kakapo setup for x86-64 Linux.
 // Only the dependency installer needs a network connection.
 package main
 
@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -28,23 +27,13 @@ var license string
 var version, digest string
 
 func run(phase string, in io.Reader) error {
-	args := []string{"-c", script, "kakapo", phase, version, digest}
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		wsl := filepath.Join(os.Getenv("SystemRoot"), "System32", "wsl.exe")
-		cmd = exec.Command(wsl, append([]string{"--exec", "/bin/bash"}, args...)...)
-	} else {
-		cmd = exec.Command("/bin/bash", args...)
-	}
+	cmd := exec.Command("/bin/bash", "-c", script, "kakapo", phase, version, digest)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, os.Stdout, os.Stderr
 	return cmd.Run()
 }
 
 func setup() error {
 	fmt.Println("Kakapo", version, runtime.GOOS, runtime.GOARCH)
-	if runtime.GOOS == "windows" {
-		fmt.Println("Requires a configured x86-64 WSL2 distribution with Bash. Uses the default distribution.")
-	}
 	if fmt.Sprintf("%x", sha256.Sum256(payload)) != digest {
 		return fmt.Errorf("damaged installer, download it again")
 	}
@@ -79,10 +68,6 @@ func main() {
 	err := setup()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Setup failed:", err)
-	}
-	if runtime.GOOS == "windows" && len(os.Args) == 1 {
-		fmt.Print("Press Enter to close.")
-		bufio.NewReader(os.Stdin).ReadString('\n')
 	}
 	if err != nil {
 		os.Exit(1)

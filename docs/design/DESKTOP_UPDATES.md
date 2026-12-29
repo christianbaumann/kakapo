@@ -2,7 +2,7 @@
 
 Use **Settings → General → Check for updates…**. The equivalent menu is **Kakapo** on macOS and **Help** on Windows and Linux. Checks contact GitHub after launch and at most once a day following a successful check. You can disable daily checks and separately opt into previews. You choose when to download and restart. Once you approve a Mac update, Sparkle may finish installing it the next time you quit. Leave the app open and try again when work finishes if it asks you to wait. Save open edits, finish recording and generation, clear unsent assistant messages and close other dialogs or file editors.
 
-The first update from 0.5.5 or earlier requires a manual install. The controls appear only in desktop builds with an embedded verification key. Browser sessions, source installs, AppImage, unpacked Electron builds and the WSL2 launcher retain their existing upgrade procedure.
+The first update from 0.5.5 or earlier requires a manual install. The controls appear only in desktop builds with an embedded verification key. Browser sessions, source installs, AppImage and unpacked Electron builds retain their existing upgrade procedure.
 
 ## Installation and recovery
 

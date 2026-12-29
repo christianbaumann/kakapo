@@ -132,13 +132,13 @@ https://github.com/user-attachments/assets/00a88f06-bb94-4a50-a78c-8cd6d9e7cca9
 
 ## 快速开始
 
-在 [GitHub Releases](https://github.com/xiaozealer/kakapo/releases) 下载 macOS、Windows 或 Linux 预览版安装包，其中包括无需 WSL2 和 NVIDIA 显卡的 Windows 与 Linux 桌面应用（实验版）。首次启动和校验下载文件的步骤见[安装指南](docs/USAGE.md#packaged-previews)。
+在 [GitHub Releases](https://github.com/xiaozealer/kakapo/releases) 下载 macOS、Windows 或 Linux 预览版安装包，其中 Windows 和 Linux 原生桌面应用（实验版）自带 Python，无需独立显卡即可编辑音频。首次启动和校验下载文件的步骤见[安装指南](docs/USAGE.md#packaged-previews)。
 
 **我需要哪个版本？** 扫描模型目录、技能分享、场景计划和可选的云端对话需要 v0.6.0 或更高版本。如果你使用的是 v0.5.5 或更早版本，请手动安装一次新版桌面应用，之后即可使用[应用内更新](docs/design/DESKTOP_UPDATES.md)。各版本的设置方法见[版本说明](docs/USAGE.md#feature-availability)。
 
-如果想从源码安装，需要 Apple 芯片的 Mac，或配有 NVIDIA 显卡的 x86-64 Linux 或 WSL2。Linux 和 WSL2 仍处于实验阶段。[环境要求](docs/USAGE.md#requirements)
+如果想从源码安装，需要 Apple 芯片的 Mac，或配有 NVIDIA 显卡的 x86-64 Linux。Linux 支持仍处于实验阶段。[环境要求](docs/USAGE.md#requirements)
 
-在 Linux 或 WSL2 中，请先安装系统工具：
+在 Linux 中，请先安装系统工具：
 
 | Ubuntu 或 Debian | Fedora |
 | --- | --- |

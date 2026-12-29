@@ -85,10 +85,10 @@ jobs:
           echo "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  go.tar.gz" | shasum -a 256 -c -
           tar -xzf go.tar.gz
           echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
-      - name: Build Linux and Windows WSL2 installers from the same revision
+      - name: Build the Linux setup program from the same revision
         working-directory: source
         run: bash scripts/make_installers.sh "$TAG"
-      - name: Recheck the tag and CI before attaching all three installers
+      - name: Recheck the tag and CI before attaching the Mac and Linux installers
         id: upload
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,8 +96,7 @@ jobs:
           python3 -I .github/scripts/release_guard.py
           python3 -I .github/scripts/release_assets.py
 
-  # The desktop app for Windows and Linux, marked experimental. Each is built on its own system and added once the three
-  # installers are in place, so a failure here leaves those as they are.
+  # Attach the native desktop packages once the Mac and Linux uploads succeed.
   desktop:
     needs: [verify, release]
     outputs:

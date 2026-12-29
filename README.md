@@ -132,13 +132,13 @@ https://github.com/user-attachments/assets/00a88f06-bb94-4a50-a78c-8cd6d9e7cca9
 
 ## Quick start
 
-[Download a desktop installer](https://github.com/xiaozealer/kakapo/releases) for macOS, Windows or Linux. The desktop app for Windows and Linux is experimental and needs neither WSL2 nor an NVIDIA GPU. See the [installation guide](docs/USAGE.md#packaged-previews) for first launch and download verification.
+[Download a desktop installer](https://github.com/xiaozealer/kakapo/releases) for macOS, Windows or Linux. The experimental Windows and Linux apps run natively and include Python. You can edit audio without a GPU. See the [installation guide](docs/USAGE.md#packaged-previews) for first launch and download verification.
 
 **Which version do I need?** Use v0.6.0 or later for model library scanning, shareable skills, scene planning and optional cloud chat. If you have v0.5.5 or earlier, install the new desktop app manually once to get [in-app updates](docs/design/DESKTOP_UPDATES.md). See [feature availability](docs/USAGE.md#feature-availability) for setup steps by version.
 
-To build from source instead, you need a Mac with Apple silicon, or x86-64 Linux or WSL2 with an NVIDIA GPU. Linux and WSL2 are experimental. [Requirements](docs/USAGE.md#requirements)
+To build from source instead, you need a Mac with Apple silicon, or x86-64 Linux with an NVIDIA GPU. Linux support is experimental. [Requirements](docs/USAGE.md#requirements)
 
-On Linux or inside WSL2, install the system tools first:
+On Linux, install the system tools first:
 
 | Ubuntu or Debian | Fedora |
 | --- | --- |

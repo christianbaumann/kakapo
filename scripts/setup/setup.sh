@@ -1,4 +1,4 @@
-# Executed by setup.go inside Linux or the default WSL2 distribution.
+# Executed by setup.go on Linux.
 set -euo pipefail
 umask 077
 phase=$1
@@ -6,10 +6,6 @@ tag=$2
 digest=$3
 [[ "$tag" =~ ^v[0-9][A-Za-z0-9.-]*$ && "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
 [[ "$(uname -sm)" = "Linux x86_64" ]] || { echo "Kakapo requires x86-64 Linux." >&2; exit 1; }
-if grep -qi microsoft /proc/version && ! grep -Eqi 'wsl2|microsoft-standard' /proc/version; then
-  echo "Select a WSL2 distribution before running setup." >&2
-  exit 1
-fi
 root="$HOME/.local/share/kakapo"
 dir="$root/releases/$tag-${digest:0:12}"
 mkdir -p "$root/releases"

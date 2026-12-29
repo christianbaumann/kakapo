@@ -6,7 +6,7 @@ Hardware, software versions and model choices affect all measurements.
 
 On Apple silicon, a test build exercised **Download Editor** in an empty workspace. The packaged app reopened the four-track *Last Train Home* project offline with a saved gain change. Exporting and reopening the project created a second copy. Both copies retained that change after installing the optional AI tools from cache. This test did not exercise Gatekeeper on a notarized download.
 
-The Linux and Windows installers were cross-compiled. Their shared setup flow passed a simulated dependency install, cancellation and repeat installation. The Windows launcher relies on a configured WSL2 distribution. Fresh installations on Linux and Windows hardware remain unverified.
+The Linux setup flow passed a simulated dependency install, cancellation and repeat installation. [Native desktop tests](https://github.com/xiaozealer/kakapo/actions/runs/52416487031) exercised installation, project saves, upgrade and rollback on GitHub’s Windows and Ubuntu runners.
 
 ## One set of builds for Linux and Windows (2026-12-25)
 

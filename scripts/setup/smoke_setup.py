@@ -42,7 +42,7 @@ esac
         for subdir in ("work", "studio"):
             assert (release / subdir / "keep").read_text() == "existing"
             assert (release / subdir).resolve() == (base / subdir).resolve()
-        for path in (".venv/bin/python", "scripts/windows/Kakapo.ps1", "docs/media/last-train.vsproj",
+        for path in (".venv/bin/python", "scripts/make_desktop.sh", "docs/media/last-train.vsproj",
                      "src/kakapo/studio/web/index.html", "sdk/LICENSE", "LICENSE", "NOTICE", "SOURCE.txt"):
             assert (release / path).is_file(), path
         assert not (release / ".env").exists()

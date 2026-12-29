@@ -72,8 +72,7 @@ def chapter_tags(book, chapter, n, cover=None):
 
 
 def reveal_command(path, platform=None, which=shutil.which):
-    """The command that shows a file (selected in its folder) or a folder in the system's file manager, or None when
-    there is none: Finder on macOS; Explorer on Windows and from WSL; elsewhere the folder with xdg-open."""
+    """Show a file or folder in the native file manager when one is available."""
     platform = platform or sys.platform
     folder = path if os.path.isdir(path) else os.path.dirname(path)
     if platform == "darwin":
@@ -81,8 +80,6 @@ def reveal_command(path, platform=None, which=shutil.which):
     if platform == "win32":
         tool = which("explorer.exe")
         return [tool, path] if tool and os.path.isdir(path) else [tool, "/select,", path] if tool else None
-    if which("wslpath") and which("explorer.exe"):
-        return ["sh", "-c", 'explorer.exe "$(wslpath -w "$1")"', "reveal", folder]
     return ["xdg-open", folder] if which("xdg-open") else None
 
 

@@ -206,21 +206,22 @@ def check_provenance(repo, text, tag):
 
 
 @pytest.mark.parametrize("tag, number", TAGS)
-def test_linux_and_wsl_installers_carry_the_version_of_the_tag(repo, tmp_path, tag, number):
+def test_linux_installer_carries_the_version_of_the_tag(repo, tmp_path, tag, number):
     done = repo.run("bash", "scripts/make_installers.sh", *filter(None, [tag]))
     assert done.returncode == 0, done.stdout + done.stderr
     tag = tag or f"v{OLD}-preview"
-    payloads = [(repo.dist / f"Kakapo-{tag}-{name}").read_bytes() for name in ("Linux-x86_64-Setup", "Windows-x64-WSL2-Setup.exe")]
-    assert payloads[0] == payloads[1]
+    setup = repo.dist / f"Kakapo-{tag}-Linux-x86_64-Setup"
+    assert {file.name for file in repo.dist.iterdir()} == {setup.name, f"Kakapo-{tag}-Setup.sha256"}
     app = tmp_path / "app"
-    names = unpack(payloads[0], app)
+    names = unpack(setup.read_bytes(), app)
+    assert not any(name.startswith("scripts/windows/") for name in names)
     assert versions(app) == (number, number)
     check_provenance(repo, (app / "SOURCE.txt").read_text(), tag)
     # Everything else is the commit's own file.
     for name in names - set(rv.FILES) - {"SOURCE.txt", "README.md", "README_zh-CN.md"}:
         assert (app / name).read_bytes() == (repo.root / name).read_bytes(), name
     assert {"src/kakapo/cli.py", "scripts/install.sh", ".python-version", "docs/USAGE.md"} <= names
-    assert repo.log.read_text().count(f"-X main.version={tag} ") == 3  # two installers and the check of the payload
+    assert repo.log.read_text().count(f"-X main.version={tag} ") == 2  # Linux installer and host verification
     assert repo.run("git", "status", "--porcelain").stdout == ""
 
 
