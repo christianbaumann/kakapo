@@ -100,7 +100,7 @@ async function starterVoices(check) {  // true when the bank has voices afterwar
 async function starterMake() {
   toast(t("Making the starter voices: about a minute…"), 240000);
   try {
-    const r = await api("/api/voices/starter", {lang: starterLang()});
+    const r = await api("/api/voices/starter", {lang: starterLang(), text: ($("src") || {}).value || ""});
     INFO = await api("/api/info"); DEFAULT_REF = {}; renderCast(); render();
     toast(t("Starter voices made: {names}. Hear them under Cast.", {names: tj(r.voices.map(v => v.name))}), 6000);
     return INFO.voices.length > 0;

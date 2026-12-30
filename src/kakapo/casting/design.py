@@ -301,21 +301,21 @@ def spoken_texts(spec, breeze):
     flag or None). The character's own language when the design model speaks it: with the sentences its manifest gives for
     it ([op.direction.vocabulary.samples.<language>]: anchor, neutral, and one list per mood) or that were written for it
     (spec's samples: write_samples), else the built-in ones of ANCHOR_TEXT, else the character's own lines. A model that does not declare the language says the built-in sentences
-    instead, and the voice is flagged ("language")."""
+    of one it does instead, and the voice is flagged ("language")."""
     lines, spoken = spec.get("lines") or [], spec.get("spoken") or spec["lang"]
     known = speaks(breeze)
     given = {**(spec.get("samples") or {}), **((vocabulary(breeze).get("samples") or {}).get(spoken) or {})}
     listed = lambda x: [x] if isinstance(x, str) else list(x or [])  # noqa: E731
-    flag = None
+    speaks_it = lambda x: not known or x in known or "*" in known  # noqa: E731
     if spoken not in ANCHOR_TEXT or given:
         own = neutral_texts(lines, spoken, NEUTRAL_CLIPS + 1)
         anchor = (listed(given.get("anchor")) or own or listed(ANCHOR_TEXT.get(spoken)))[:1]
-        if anchor and (not known or spoken in known or "*" in known):
+        if anchor and speaks_it(spoken):
             calm = [t for t in dict.fromkeys([*own, *listed(given.get("neutral"))]) if t != anchor[0]][:NEUTRAL_CLIPS]
             moods = {m: list(dict.fromkeys([*mood_texts(lines, m, spoken), *listed(given.get(m))]))[:MOOD_CLIPS] for m in MOODS}
             return spoken, anchor[0], calm, moods, None
-        flag = None if spoken in ANCHOR_TEXT else "language"
-    lang = spoken if spoken in ANCHOR_TEXT else spec["lang"]
+    lang = next((x for x in (spoken, spec["lang"]) if x in ANCHOR_TEXT and speaks_it(x)), "en")
+    flag = None if lang == spoken else "language"
     lines = lines if lang == spoken else []
     return lang, ANCHOR_TEXT[lang], neutral_texts(lines, lang), {m: mood_texts(lines, m, lang) for m in MOODS}, flag
 

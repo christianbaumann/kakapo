@@ -45,7 +45,8 @@ def voice_profile(gender, age):
 
 
 class StarterReq(BaseModel):
-    lang: str = "en"  # the language of the starter voices' names and sentences: "en" or "zh"
+    lang: str = "en"  # the language of the starter voices' names and sentences: "en", "zh" or "de"
+    text: str = ""  # what is to be spoken, when the page has it: German text gets German voices
 
 
 class BankReq(BaseModel):
@@ -235,8 +236,10 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             raise HTTPException(400, "no speech model that designs voices is set up here yet: set one up under Models")
         if reason := jobs.bank_busy():
             raise HTTPException(409, reason)
+        from kakapo.language import detect
+
         try:
-            return starter.make(engine, p, engine.speech.design, lang=r.lang, log=lambda m: print(m, flush=True))
+            return starter.make(engine, p, engine.speech.design, lang=detect(r.text) or r.lang, log=lambda m: print(m, flush=True))
         except starter.StarterError as ex:
             raise HTTPException(500, str(ex)) from ex
         except ValueError as ex:  # the model could not start here, or the run failed as a whole

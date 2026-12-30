@@ -27,21 +27,24 @@ TRIES = 3  # seeds tried for a voice whose take runs away or whose pitch is the 
 
 # gender and age as the voice cards have them (casting/cards.py); a name is the voice's name in the bank
 VOICES = (
-    {"key": "narrator", "narrator": True, "gender": "男", "age": "中年", "name": {"en": "Narrator", "zh": "旁白"},
+    {"key": "narrator", "narrator": True, "gender": "男", "age": "中年", "name": {"en": "Narrator", "zh": "旁白", "de": "Erzähler"},
      "description": {"en": "A man in his forties with a warm, low, steady voice. He speaks clearly and without hurry, like the narrator of a documentary.",
                      "zh": "四十多岁的男性，声音温暖、低沉、平稳，吐字清晰，语速从容，像纪录片的旁白。"},
      "text": {"en": "Good evening, and welcome. Tonight we begin with a small story, and we will take our time telling it.",
-              "zh": "晚上好，欢迎收听。今晚我们从一个小故事讲起，慢慢地把它讲完。"}},
-    {"key": "woman", "gender": "女", "age": "青年", "name": {"en": "Emma", "zh": "小雅"},
+              "zh": "晚上好，欢迎收听。今晚我们从一个小故事讲起，慢慢地把它讲完。",
+              "de": "Guten Abend und herzlich willkommen. Wir beginnen heute mit einer kleinen Geschichte und lassen uns Zeit dabei."}},
+    {"key": "woman", "gender": "女", "age": "青年", "name": {"en": "Emma", "zh": "小雅", "de": "Anna"},
      "description": {"en": "A woman in her late twenties with a bright, friendly, natural voice. She speaks at an easy, conversational pace.",
                      "zh": "二十多岁的女性，声音明亮、亲切、自然，像平常聊天一样，语速适中。"},
      "text": {"en": "Hi, it's good to be here. I had the best idea on the way over, and I can't wait to tell you about it.",
-              "zh": "嗨，很高兴来到这里。我在来的路上想到一个特别好的主意，等不及要告诉你了。"}},
-    {"key": "man", "gender": "男", "age": "青年", "name": {"en": "James", "zh": "小林"},
+              "zh": "嗨，很高兴来到这里。我在来的路上想到一个特别好的主意，等不及要告诉你了。",
+              "de": "Hallo, schön, hier zu sein. Auf dem Weg hierher hatte ich eine tolle Idee, und ich muss sie dir unbedingt erzählen."}},
+    {"key": "man", "gender": "男", "age": "青年", "name": {"en": "James", "zh": "小林", "de": "Jonas"},
      "description": {"en": "A man in his late twenties with a relaxed, clear, friendly voice. He speaks at an easy, conversational pace.",
                      "zh": "二十多岁的男性，声音放松、清晰、亲切，像平常聊天一样，语速适中。"},
      "text": {"en": "Sure, that sounds good to me. Give me a minute to think it over, and then we can get started.",
-              "zh": "好啊，我觉得可以。让我想一分钟，然后我们就开始吧。"}},
+              "zh": "好啊，我觉得可以。让我想一分钟，然后我们就开始吧。",
+              "de": "Klar, das klingt gut. Gib mir eine Minute zum Überlegen, dann können wir anfangen."}},
 )
 
 
@@ -116,14 +119,17 @@ def _own_voice(engine, plugin, v, lang):
 def make(engine, plugin, run, lang="en", log=print, pitch=None) -> dict:
     """Make the starter voices the bank lacks and put them in it. engine: the SpeechEngine (its bank, folders and
     narrator); plugin: designer()'s; run(plugin, items) -> the items' results (services/speak.py
-    SpeakService.design): design_voice/1 items, or speak/1 items for a model of its own voices; lang: "en" or "zh", the
-    language of the names, descriptions and sentences; pitch(path) -> the take's median f0 in Hz (default design.pitch; None when it cannot be measured). Returns {"voices": [{name, key,
+    SpeakService.design): design_voice/1 items, or speak/1 items for a model of its own voices; lang: "en", "zh" or "de",
+    the language of the names, descriptions and sentences ("de" has English descriptions, which the model follows better,
+    and is "en" for a model that does not design in German); pitch(path) -> the take's median f0 in Hz (default design.pitch; None when it cannot be measured). Returns {"voices": [{name, key,
     seed, flag}], "narrator": the bank's narrator after, "model": the plugin's name}. Raises StarterError when a voice
     could not be made at all; the voices made before it are kept."""
     from kakapo.casting import design
     from kakapo.tts.base import portable
 
-    lang = "zh" if lang == "zh" else "en"
+    if lang == "de" and not (plugin.manifest.serves(OP) and "de" in plugin.manifest.op(OP).languages):
+        lang = "en"
+    lang = lang if lang in ("zh", "de") else "en"
     if pitch is None:
         def pitch(path):
             try:
@@ -135,7 +141,7 @@ def make(engine, plugin, run, lang="en", log=print, pitch=None) -> dict:
     had_narrator = engine.narrator()
     made, narrator = [], None
     for v in missing(engine.bank, lang):
-        name, text, desc = v["name"][lang], v["text"][lang], v["description"][lang]
+        name, text, desc = v["name"][lang], v["text"][lang], v["description"].get(lang) or v["description"]["en"]
         folder = engine.voice_dir(name)
         os.makedirs(folder, exist_ok=True)
         cid = "starter_" + hashlib.sha1(f"{name}|{text}".encode()).hexdigest()[:12]

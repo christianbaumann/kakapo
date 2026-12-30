@@ -119,6 +119,25 @@ seeds each. A voice whose clip is in another language was not checked.
   changed the length much. The recogniser heard none of the direction words spoken. The Director writes its words in
   the line's language, so for German lines expect them to have little effect.
 
+## Voice design in German (2026-12-30)
+
+On an M4 Max (128 GB), `mlx-community/VoxCPM2-bf16` designed voices with `design_voice/1`, German sentences, default
+steps and guidance, and German or English descriptions of the same kinds of speaker. Median pitch was held against the
+plugin's calibration bars (man at most 185 Hz, woman at least 140 Hz, child at least 220 Hz).
+
+**The author has not yet listened to these voices. NVIDIA (`cuda`) was not checked. Design a Voice… as a whole, with its
+scoring and mood clips, was not run with VoxCPM2 in German.**
+
+| Description | Takes outside the pitch bars |
+| --- | --- |
+| German | 15 of 51, among them 8 of 9 for a young girl |
+| English | 1 of 39 |
+
+- **Words.** Qwen3-ASR 1.7B (MLX bf16) heard 3 of 1620 words wrong over the 90 takes, none of them with a German
+  description. The built-in German sentences: 2 of 465 words, both in spelling (`Igitt`, `Ekliges`).
+- **Limits.** Pitch says nothing about accent, age in an adult voice or likeness to the description. A few seeds per
+  description.
+
 ## Historical Director model checks
 
 Checked on 2026-12-01 on an M3 Max (48 GB), using local Director 0.8B and 2B copies. The test ran 8 held-out requests of each of six steps

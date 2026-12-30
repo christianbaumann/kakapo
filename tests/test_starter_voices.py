@@ -69,7 +69,7 @@ class ManifestTest(unittest.TestCase):
         op = p.manifest.op("design_voice/1")
         self.assertIsNotNone(op)
         self.assertFalse(op.auto)  # Design a Voice… stays Breeze TTS 2's: its takes are heard, scored and chosen among
-        self.assertEqual((op.languages, op.sample_rate, op.direction.get("style_text")), (("zh", "en"), 48000, "emulated"))
+        self.assertEqual((op.languages, op.sample_rate, op.direction.get("style_text")), (("zh", "en", "de"), 48000, "emulated"))
         self.assertTrue(speak.narrates(p))  # and it is still a chapter's speech model
         c = select.choose("design_voice", (), self.reg.serving("design_voice"), "personal", "mlx", "darwin-arm64", 64.0, {VOX})
         self.assertEqual(c.plugin.id, BREEZE)
@@ -156,6 +156,23 @@ class MakeTest(WorkspaceCase):
         r = self.make(Designer(by_sex), "zh")
         self.assertEqual([v["name"] for v in r["voices"]], ["旁白", "小雅", "小林"])
         self.assertEqual(self.engine.narrator(), "旁白")
+
+    def test_german_names_and_sentences(self):
+        self.plugin.manifest.op.return_value.languages = ("zh", "en", "de")
+        run = Designer(by_sex)
+        r = self.make(run, "de")
+        self.assertEqual([v["name"] for v in r["voices"]], ["Erzähler", "Anna", "Jonas"])
+        self.assertEqual({i["lang"] for i in run.items}, {"de"})
+        self.assertEqual([i["text"] for i in run.items], [v["text"]["de"] for v in starter.VOICES])
+        # the model follows an English description better than a German one (docs/VERIFIED.md)
+        self.assertEqual([i["description"] for i in run.items], [v["description"]["en"] for v in starter.VOICES])
+
+    def test_a_designer_without_german_makes_the_english_voices(self):
+        self.plugin.manifest.op.return_value.languages = ("zh", "en")
+        run = Designer(by_sex)
+        r = self.make(run, "de")
+        self.assertEqual([v["name"] for v in r["voices"]], ["Narrator", "Emma", "James"])
+        self.assertEqual({i["lang"] for i in run.items}, {"en"})
 
     def test_a_take_of_the_other_sex_or_one_that_runs_on_is_made_again(self):
         def hz(item, n):  # the narrator's first take is a woman's pitch, the woman's first runs on
@@ -334,6 +351,16 @@ class ApiTest(WorkspaceCase):
         cast = self.client.post("/api/cast", json={"lines": lines["lines"], "profiles": {"Maya": {"gender": "female", "age": "young"}, "Leo": {"gender": "male", "age": "young"}}}).json()
         self.assertEqual(cast["voices"], ["Emma", "James"])
 
+    def test_german_text_gets_german_starter_voices(self):
+        p = mock.Mock(id=VOX)
+        p.name = "VoxCPM2"
+        p.manifest.op.return_value.languages = ("zh", "en", "de")
+        p.manifest.op.return_value.vocabulary = {}
+        with mock.patch.object(starter, "designer", lambda *a, **k: p), mock.patch.object(self.engine.speech, "design", Designer(by_sex)):
+            r = self.client.post("/api/voices/starter", json={"lang": "en", "text": "Ich habe dir doch gesagt, dass er heute nicht mehr kommt."})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([v["name"] for v in r.json()["voices"]], ["Erzähler", "Anna", "Jonas"])
+
     def test_a_voice_that_fails_is_a_sentence(self):
         p = mock.Mock(id=VOX)
         p.name = "VoxCPM2"
@@ -378,7 +405,7 @@ class PageTest(unittest.TestCase):
     def test_an_empty_bank_offers_starter_voices_where_the_user_is(self):
         self.assertIn("if (!INFO.voices.length && !(await starterVoices())) return false;", PAGE)  # Split, and so Generate All
         self.assertIn('onclick="starterVoices()"', PAGE)  # the empty bank's own screen
-        self.assertIn('api("/api/voices/starter", {lang: starterLang()})', PAGE)
+        self.assertIn('api("/api/voices/starter", {lang: starterLang(), text: ($("src") || {}).value || ""})', PAGE)
         self.assertIn("synthetic voices, no one's recording", PAGE)
         self.assertIn('t("To use your own voice instead, cancel and press Record a Voice….")', PAGE)
 

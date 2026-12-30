@@ -190,6 +190,14 @@ class DescriptionTest(unittest.TestCase):
         self.assertEqual(design.spread(list(range(10)), 3), [0, 4, 9])
         self.assertEqual((design.lang_of(["Hello there."]), design.lang_of(["你好。"])), ("en", "zh"))
 
+    def test_german_sentences_are_as_long_as_a_clip(self):
+        de, en = design.MOOD_TEXT["de"], design.MOOD_TEXT["en"]
+        self.assertEqual({m: len(x) for m, x in de.items()}, {m: len(x) for m, x in en.items()})
+        texts = [design.ANCHOR_TEXT["de"], *design.FALLBACK["de"]]
+        self.assertEqual((design.sized(texts, "de"), len(texts)), (texts, design.NEUTRAL_CLIPS + 1))
+        for mood, x in de.items():
+            self.assertEqual(design.sized(x, "de", 4.0, 10.0), x, mood)
+
     def test_the_page_words_build_the_designers_sentence(self):  # the studio's form builds it as dsSentence does from these
         w = design.page_words(BREEZE)
         gs, ages = {"male": "男", "female": "女", "": "不明"}, {"child": "儿童", "young": "青年", "middle": "中年", "old": "老年", "": "不明"}

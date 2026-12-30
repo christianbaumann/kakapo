@@ -128,9 +128,11 @@ style_text = {en = "<b>Clear:</b> whisper, angry or loud (louder, higher), happy
 # A new voice from a description of it, with no clip (the model's voice design): the starter voices of an empty voice
 # bank (casting/starter.py). Kept after speak/1, the model's first operation. auto = false: it is used when named, so Design a Voice… stays Breeze TTS 2's, whose takes the
 # studio hears, scores and chooses among; here one take is made and nothing judges it.
+# German: it speaks the words well, but keeps to a German description's gender and age less often than to an English one
+# (docs/VERIFIED.md, 2026-12-30)
 [[op]]
 contract = "design_voice/1"
-languages = ["zh", "en"]
+languages = ["zh", "en", "de"]
 sample_rate = 48000
 batch = 1
 self_guards = ["runaway", "trim_silence"]
