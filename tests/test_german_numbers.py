@@ -43,6 +43,11 @@ def test_written_and_spoken_german_numbers_are_the_same(written, spoken):
     ("1.000 Euro", "hundert Euro"),
     ("21", "zwölf"),
     ("ein Haus", "eine Haus"),
+    ("Am 23.05.1989", "am dreiundzwanzigsten fünften neunzehnhundertachtundneunzig"),
+    ("-5 Grad", "fünf Grad"),
+    ("5 %", "fünf"),
+    ("3,05", "drei Komma fünf"),
+    ("Er kam erst spät", "Er kam eins spät"),
 ])
 def test_a_wrong_german_number_or_word_is_still_an_error(written, spoken):
     ref, heard, _ = comparison(written, spoken, "de")
