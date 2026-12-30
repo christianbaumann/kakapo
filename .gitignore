@@ -6,6 +6,7 @@
 !/.python-version
 !/.env.example
 !/.github/
+!/CLAUDE.md
 !/README.md
 !/README_zh-CN.md
 !/pyproject.toml
