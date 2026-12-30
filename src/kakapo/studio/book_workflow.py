@@ -223,7 +223,7 @@ class BookWorkflow:
             own, mentions = design.book_evidence(self.shelf, bid, c)
             texts = [x["text"] for x in own] + mentions[:10]
             lang = design.lang_of(texts)
-            spoken = resolve(" ".join(texts), book_hint(" ".join(texts), self.shelf.lang(bid) or self.shelf.auto_lang(bid)), default=lang)
+            spoken = resolve(" ".join(texts), book_hint(" ".join(texts), self.shelf.voice_lang(bid)), default=lang)
             if r.get("design") == "extra":
                 name = design.extra_name(prof.get("gender"), prof.get("age"), lang)
                 extras[c] = name

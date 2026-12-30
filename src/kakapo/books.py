@@ -398,6 +398,15 @@ class Shelf:
         ns = [n] if n is not None else [c["n"] for c in b["chapters"] if c["include"]][:LANGUAGE_CHAPTERS]
         return next((code for m in ns if (code := detect(self.text(bid, m)))), None)
 
+    def voice_lang(self, bid):
+        """What a voice for the whole book speaks: the user's choice or the book's metadata, else "de" only when most of
+        the chapters auto_lang reads are German, so one German chapter leaves an English book's voices English."""
+        if code := self.lang(bid):
+            return code
+        ns = [c["n"] for c in self.get(bid)["chapters"] if c["include"]][:LANGUAGE_CHAPTERS]
+        german = sum(detect(self.text(bid, n)) == "de" for n in ns)
+        return "de" if german * 2 > len(ns) else None
+
     @staticmethod
     def _choose_lang(item, value):
         if not value:

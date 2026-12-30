@@ -626,6 +626,22 @@ class StudioDesignTest(WorkspaceCase):
             made["design"](bid, {"Anna": {"profile": {}}}, lambda done, msg: None, lambda: False)
         self.assertEqual(run.call_args.args[0][0]["spoken"], "de")
 
+    def test_one_german_chapter_does_not_make_an_english_book_german(self):
+        from kakapo.casting import design
+
+        en = "The morning was quiet, and I walked slowly along the road to the village."
+        de = "Der Morgen war still, und ich ging langsam die Straße zum Dorf entlang. Ich wusste nicht, was ich sagen sollte."
+        evidence = ([{"text": "Come on, then!", "mood": "neutral"}], [])
+        for chapters, spoken in (((en, de), "en"), ((en, de, de), "de")):
+            text = "".join(f"Chapter {n}\n\n{t}\n\n" for n, t in enumerate(chapters, 1))
+            bid = self.client.post("/api/books", files={"file": (f"{spoken}.txt", text.encode(), "text/plain")}).json()["id"]
+            self.assertEqual(len(self.client.get(f"/api/books/{bid}").json()["chapters"]), len(chapters))
+            with mock.patch.object(design, "book_evidence", return_value=evidence), \
+                    mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"voice": "Anna"}]}) as run:
+                job = self.client.post("/api/voices/design", json={"book": bid, "character": "Anna", "description": "a young woman", "lang": "en"})
+                self.assertEqual(self.wait(job.json()["job"])["state"], "done")
+            self.assertEqual(run.call_args.args[0][0]["spoken"], spoken)
+
     def test_a_books_casting_is_kept_and_checked(self):
         self.assertEqual(self.client.get(f"/api/books/{self.bid}").json()["casting"], "fit")  # Breeze can design here
         self.assertEqual(self.client.patch(f"/api/books/{self.bid}", json={"casting": "design"}).json()["casting"], "design")
