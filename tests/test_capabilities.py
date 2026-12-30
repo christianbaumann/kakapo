@@ -19,7 +19,9 @@ class View(unittest.TestCase):
     def test_speak_view_has_the_contract_shape(self):
         v = cap.view(self.reg, {"speak": "openbmb.voxcpm2"})["speak"]
         self.assertEqual(set(v), KEYS)
-        self.assertEqual((v["plugin"], v["name"], v["memory_gb"], v["languages"]), ("openbmb.voxcpm2", "VoxCPM2", 8, ["zh", "en"]))
+        self.assertEqual((v["plugin"], v["name"], v["memory_gb"], v["languages"]), ("openbmb.voxcpm2", "VoxCPM2", 8, ["zh", "en", "de"]))
+        self.assertIn("German", v["about"]["en"])
+        self.assertIn("德文", v["about"]["zh"])
         self.assertEqual(v["voice"], {"modes": ["clone"], "refs": {"min": 1, "max": 1}})
         self.assertEqual(v["direction"], {"style_text": "native", "mood": "emulated", "exemplar": "native", "events": "native",
                                           "strength": "emulated", "takes": "native"})

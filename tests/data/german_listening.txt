@@ -1,0 +1,17 @@
+# German listening test: one spoken line per row; "#" rows are not spoken.
+# Franz Kafka, "Die Verwandlung" (1915), public domain
+Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich in seinem Bett zu einem ungeheueren Ungeziefer verwandelt.
+Er lag auf seinem panzerartig harten Rücken und sah, wenn er den Kopf ein wenig hob, seinen gewölbten, braunen, von bogenförmigen Versteifungen geteilten Bauch, auf dessen Höhe sich die Bettdecke, zum gänzlichen Niedergleiten bereit, kaum noch erhalten konnte.
+Seine vielen, im Vergleich zu seinem sonstigen Umfang kläglich dünnen Beine flimmerten ihm hilflos vor den Augen.
+»Was ist mit mir geschehen?«, dachte er.
+Es war kein Traum.
+# Numbers, dates, abbreviations
+Am 23. Mai 1949 wurde das Grundgesetz verkündet.
+Der Zug fährt um 7:45 Uhr von Gleis 12 ab.
+Das Buch kostet 19,90 Euro, also ca. 5 % mehr als im Vorjahr.
+Dr. Weber wohnt in der Goethestr. 8, 3. Stock, bzw. seit dem 1. April im Nachbarhaus.
+Im 19. Jahrhundert lebten dort 1.250 Menschen, z. B. Bauern, Müller usw.
+# Dialogue
+„Kommst du heute Abend mit?“, fragte sie leise.
+„Nein“, sagte er, „ich habe noch zu tun.“
+„Schade! Dann eben morgen.“
