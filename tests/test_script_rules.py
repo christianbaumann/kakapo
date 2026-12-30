@@ -51,7 +51,22 @@ def test_a_german_story_told_as_ich_is_first_person():
 
 def test_german_pronouns_are_not_characters():
     assert {"ich", "wir", "ihr", "mich", "ihn", "ihm"} <= script.RULES.pronouns
-    assert not {"du", "er", "es", "sie", "mir"} & script.RULES.pronouns  # also names: a voice called "Du" stays in the cast
+    assert not {"du", "er", "es", "sie", "mir"} & script.RULES.pronouns  # names elsewhere: pronouns in German text only
+
+
+@pytest.mark.parametrize("text, name, offered, label", [
+    ("Er ging nicht nach Hause und sie sah ihm nach.", "er", False, "er"),
+    ("Du went home, and she watched him leave.", "Er", True, "Anna"),
+    ("小杜回家了，她看着他走远。", "er", True, "Anna")])
+def test_du_er_and_sie_are_pronouns_in_german_text_only(text, name, offered, label):
+    prompts = []
+
+    def ask(prompt, schema, max_tokens=0, **kw):
+        prompts.append(prompt)
+        return {k: {"name": name, "speaker": "O", "mood": "neutral", "sure": "yes"} for k in schema["properties"]}
+
+    got = script.label_segments([("narr", text), ("quote", "Ja.")], True, ["Du"], alias={name: "Anna"}, first_person=False, reader=ask)
+    assert ("=Du" in prompts[0]) is offered and got[1][0] == label
 
 
 def test_words_are_added_and_numbers_replace():

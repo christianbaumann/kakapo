@@ -8,7 +8,7 @@ script's directions stay with it and are never read out: `stage_direction` is wh
 import re
 from dataclasses import dataclass, replace
 
-from kakapo import llm
+from kakapo import language, llm
 from kakapo.casting import cast as casting
 from kakapo.storage import read_json, write_json
 
@@ -18,7 +18,8 @@ NARRATION_NAMES = {"narrator", "the narrator", "narration", "旁白", "叙述者
 UNNAMED = {"other", "unknown", "someone", "speaker", "character", "未知", "其他", "其他角色", "某人", "无名", "不明"}  # no name given
 PRONOUNS = {"我", "俺", "咱", "你", "您", "他", "她", "它", "我们", "咱们", "你们", "他们", "她们",
             "i", "me", "you", "he", "him", "she", "her", "it", "we", "us", "they", "them",
-            "ich", "mich", "dich", "dir", "ihn", "ihm", "ihr", "ihnen", "wir", "uns", "euch"}  # not du, er, es, sie, mir: names too
+            "ich", "mich", "dich", "dir", "ihn", "ihm", "ihr", "ihnen", "wir", "uns", "euch"}
+GERMAN_PRONOUNS = {"du", "er", "es", "sie", "mir"}  # names too ("Du"), so pronouns in German text only
 
 
 def spaced(text):
@@ -314,8 +315,10 @@ def label_segments(segs, has_quotes, cast, ctx="", alias=None, first_person=None
     third-person chapter, it named a character "我" for saying "我" in his own speech."""
     if first_person is None:
         first_person = told_by_i(segs, has_quotes, rules)
+    german = language.detect(" ".join([ctx, *(s for _, s in segs)])) == "de"
+    pronouns = rules.pronouns | GERMAN_PRONOUNS if german else rules.pronouns
     if not first_person:  # no character is called "我" in a story told in the third person
-        cast = [c for c in cast if c.lower() not in rules.pronouns]
+        cast = [c for c in cast if c.lower() not in pronouns]
     codes = {"N": "NARRATOR", **{f"C{i + 1}": c for i, c in enumerate(cast)}, "O": "OTHER"}
     # with quotation marks only the quoted segments can be dialogue: the LLM sees every segment for context but
     # labels only the quotes (less output, and narration about a character is never given that character's voice)
@@ -377,7 +380,7 @@ def label_segments(segs, has_quotes, cast, ctx="", alias=None, first_person=None
                 out.append((lab, r["mood"]))
                 continue
             # a pronoun means whoever speaks in *this* text: the source audiobook's alias for it (its own "我") does not apply
-            lab = (nm if nm.lower() in rules.pronouns else (alias or {}).get(nm, nm)) or "OTHER"
+            lab = (nm if nm.lower() in pronouns else (alias or {}).get(nm, nm)) or "OTHER"
             if nm.lower() in rules.narrators:  # the LLM named the narration itself as a speaker
                 lab = "NARRATOR"
         out.append((lab, r["mood"]) + (("unsure",) if r.get("sure") == "no" and lab != "NARRATOR" else ()))
