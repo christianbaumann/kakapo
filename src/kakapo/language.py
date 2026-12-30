@@ -14,10 +14,12 @@ TAG = r"[a-z]{2,3}(-[A-Za-z0-9]{1,8})*"
 # Common German words. Left out: words that English or Dutch prose also uses (die, war, man, in, was).
 _GERMAN = frozenset("""
 aber auch auf aus bei bitte danke das dass daß dein dem der dich diese diesem diesen dieser dieses dir doch durch
-ein eine einem einen einer etwas für gegen geht gibt habe haben hatte heute ich ihr ihre immer ist jetzt kann kein
+ein eine einem einen einer etwas für gegen geht gibt habe haben hatte heute ich ihm ihn ihnen ihr ihre immer ist jetzt kann kein
 keine können mein meine mich mir mit muss möchte nach nein nicht nichts noch nur oder ohne sagte schon sehr seine
 sich sie sind sollte uns und über weil wenn wieder wir wird wollte wurde zu zum zur zwischen
 """.split())
+# Also used by Danish, Dutch or Luxembourgish, or joining names: they count, but never decide without another word.
+_WEAK = frozenset("der dir doch mir mit noch und".split())
 # Frequent in English, Dutch or Scandinavian prose: where they match the German words, a quote does not decide.
 _OTHER = frozenset("""
 and are but for from have he her his it not of she that the they this to with you
@@ -56,10 +58,10 @@ def detect(text):
     if script(text) != "LATIN":
         return None
     words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", text).lower())
-    hits = sum(w in _GERMAN or "ß" in w for w in words)
-    # Other languages have umlauts too, so they only add to a German word.
-    if hits:
-        hits += sum(w not in _GERMAN and "ß" not in w and any(c in "äöü" for c in w) for w in words)
+    # Names have ß and umlauts too, so those only add to a German word.
+    if not any(w in _GERMAN and w not in _WEAK for w in words):
+        return None
+    hits = sum(w in _GERMAN or any(c in "äöüß" for c in w) for w in words)
     if hits < _GERMAN_MIN_HITS or hits < _GERMAN_MIN_SHARE * len(words) or hits <= sum(w in _OTHER for w in words):
         return None
     return "de"
