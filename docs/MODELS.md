@@ -160,7 +160,7 @@ with `recognition`, Chinese books' lines are also checked). Add the others for t
 
 Three more bundled plugins have no short id and are set up from their row under Models or with
 `kakapo plugins setup <id>`: CosyVoice3 0.5B (`funaudiollm.cosyvoice3`, Mac, 2.3 GB at most), which speaks in
-projects; DeepFilterNet 3 (`rikorose.deepfilternet3`, Mac, an 8 MB download, on the CPU), which takes noise and hum out
+projects ([German as measured](VERIFIED.md#cosyvoice3-in-german-2026-12-30)); DeepFilterNet 3 (`rikorose.deepfilternet3`, Mac, an 8 MB download, on the CPU), which takes noise and hum out
 of a recording for **Clean Up a Recording** and leaves a strong room echo mostly as it is (MIT or Apache-2.0); and
 Speech service (HTTP) (`generic.http-speech`), which downloads nothing and needs your own service and key.
 Every model is a plugin; `kakapo plugins list` shows them all ([PLUGINS.md](PLUGINS.md)).

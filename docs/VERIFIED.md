@@ -119,6 +119,44 @@ seeds each. A voice whose clip is in another language was not checked.
   changed the length much. The recogniser heard none of the direction words spoken. The Director writes its words in
   the line's language, so for German lines expect them to have little effect.
 
+## CosyVoice3 in German (2026-12-30)
+
+On the same M4 Max, `mlx-community/Fun-CosyVoice3-0.5B-2512-8bit` (with `mlx-community/S3TokenizerV3`) spoke the same
+text through the plugin's worker, cloning the same two reference clips (which VoxCPM2 designed) with their words, with the
+same seeds, recogniser and measures. Its set-up from the lock needed no fix.
+
+**Nobody has listened to this audio yet. Which of the two models is preferred for German is undecided: the author's
+listening is pending.** CosyVoice3 runs on Apple silicon only.
+
+| Words heard wrong | VoxCPM2 | CosyVoice3 |
+| --- | --- | --- |
+| all 13 lines | 5.3% (52 of 990) | 7.8% (77 of 990) |
+| Kafka / numbers and abbreviations / dialogue | 1.4% / 12.7% / 0% | 0.8% / 20.1% / 1.7% |
+| with the four readings above accepted | 3.0% (30 of 996) | 4.9% (49 of 996) |
+| also accepting `z. B.`, `usw.` and `19,90 Euro` read out in full | 3.0% (30 of 997) | 1.0% (10 of 1012) |
+
+- **Recognition.** CosyVoice3 read `19,90 Euro` as "neunzehn Euro neunzig", `z. B.` as "zum Beispiel" and `usw.` as
+  "und so weiter", which the comparison does not match; the last row accepts these for both models. Repeated differences
+  left: `Goethestr.` garbled, `3. Stock` heard as "drei Stock" or "achter Stock". Single cases: "sieben Mars" for
+  `7:45`, "so weiter" missing at the end of one take, an extra word in two dialogue takes.
+- **Length.** The 13 German lines took 83 s (female) and 88 s (male); VoxCPM2 took 69 s and 72 s.
+- **Volume.** RMS level over the 39 lines of a voice, standard deviation: female 1.9 dB, male 1.8 dB (VoxCPM2 1.7 and
+  2.4). The English translation: 1.2 dB and 1.3 dB. Within one run of the German lines, loudest and quietest were
+  4.5–7.4 dB apart. No sample clipped. The mean of the three German sentences a volume target is relative to was 2.0 dB
+  (female) and 0.5 dB (male) above the mean of the lines.
+- **Direction words** go to the model's instruct mode as an English sentence around the words. Against no words (which
+  uses another mode, zero-shot, so the mode is part of each difference), female / male voice:
+
+  | Words | Level (dB) | Words | Level (dB) |
+  | --- | --- | --- | --- |
+  | `angry, loud` | +5.5 / +3.7 | `wütend, laut` | +4.0 / +2.2 |
+  | `sad, quiet` | +0.8 / −1.4 | `traurig, leise` | −0.2 / −0.6 |
+  | `whisper` | +4.4 / +2.7 | `flüsternd` | +0.8 / −0.9 |
+  | `fast, hurried` | +5.2 / +2.7 | `schnell, hastig` | +4.6 / +2.2 |
+
+  A directed line was also longer (3.5–5.0 s against 3.0–3.3 s), except `fast, hurried` (2.8 s). `whisper` did not get
+  quieter. The recogniser heard none of the direction words spoken. Acoustic measures only, four seeds.
+
 ## Historical Director model checks
 
 Checked on 2026-12-01 on an M3 Max (48 GB), using local Director 0.8B and 2B copies. The test ran 8 held-out requests of each of six steps
