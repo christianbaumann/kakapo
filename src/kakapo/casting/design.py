@@ -57,6 +57,7 @@ import time
 from importlib.resources import files
 
 from kakapo import config
+from kakapo.language import detect
 
 SEED = 7  # the first seed of every design, so the same request makes the same voice
 NEUTRAL_CLIPS, MOOD_CLIPS, REVISIONS = 6, 3, 2
@@ -768,7 +769,6 @@ def voice_moods(voice, moods=None, bank=None, breeze=None, scorer=None, progress
     stand = bank.pick_ref(voice)
     if not str(stand.get("text") or "").strip():
         raise ValueError(f"{voice}'s standing clip has no words: choose another under its clips")
-    lang = lang_of([stand["text"]])
     own = [r for r in refs if not made_clip(r)]
     have = collections.Counter(r.get("emotion") for r in own)
     wanted = [m for m in (moods or MOODS) if m in MOODS and have[m] < HAVE_MOOD]
@@ -781,9 +781,10 @@ def voice_moods(voice, moods=None, bank=None, breeze=None, scorer=None, progress
     a = _unit(np.mean([_unit(scorer.emb(path(r))) for r in calm], axis=0))
     scores = [r.get("emotion_scores") or scorer.emotions(path(r)) for r in calm]
     base = {m: float(np.mean([x.get(m, 0.0) for x in scores])) for m in MOODS}
-    texts = {m: mood_texts([], m, lang) for m in MOODS}
     own_breeze = breeze is None
     breeze = breeze or Breeze()
+    lang = lang_of([stand["text"]])
+    lang, _, _, texts, _ = spoken_texts({"lang": lang, "spoken": detect(stand["text"]) or lang, "lines": []}, breeze)
     work = tempfile.mkdtemp(prefix="moods_", dir=bank.custom)
     try:
         designed_ = any(str(r.get("src", "")).startswith("designed") for r in own)  # a designed voice's own anchor: its own bar

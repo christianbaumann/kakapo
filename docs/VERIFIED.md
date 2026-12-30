@@ -128,10 +128,12 @@ plugin's calibration bars (man at most 185 Hz, woman at least 140 Hz, child at l
 **The author has not yet listened to these voices. NVIDIA (`cuda`) was not checked. Design a Voice… as a whole, with its
 scoring and mood clips, was not run with VoxCPM2 in German.**
 
+Same speaker kinds (narrator, woman, man, old man, young girl) and the same seeds for both:
+
 | Description | Takes outside the pitch bars |
 | --- | --- |
-| German | 15 of 51, among them 8 of 9 for a young girl |
-| English | 1 of 39 |
+| German | 9 of 39, among them 6 of 6 for a young girl |
+| English | 1 of 39, none of 6 for a young girl |
 
 - **Words.** Qwen3-ASR 1.7B (MLX bf16) heard 3 of 1620 words wrong over the 90 takes, none of them with a German
   description. The built-in German sentences: 2 of 465 words, both in spelling (`Igitt`, `Ekliges`).

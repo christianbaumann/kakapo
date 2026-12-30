@@ -47,6 +47,7 @@ def voice_profile(gender, age):
 class StarterReq(BaseModel):
     lang: str = "en"  # the language of the starter voices' names and sentences: "en", "zh" or "de"
     text: str = ""  # what is to be spoken, when the page has it: German text gets German voices
+    book: str = ""  # the open book: its language goes before the text's
 
 
 class BankReq(BaseModel):
@@ -238,8 +239,12 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             raise HTTPException(409, reason)
         from kakapo.language import detect
 
+        hint = None
+        if r.book:
+            require_book(shelf, r.book)
+            hint = shelf.lang(r.book) or shelf.auto_lang(r.book)
         try:
-            return starter.make(engine, p, engine.speech.design, lang=detect(r.text) or r.lang, log=lambda m: print(m, flush=True))
+            return starter.make(engine, p, engine.speech.design, lang=hint or detect(r.text) or r.lang, log=lambda m: print(m, flush=True))
         except starter.StarterError as ex:
             raise HTTPException(500, str(ex)) from ex
         except ValueError as ex:  # the model could not start here, or the run failed as a whole
@@ -443,7 +448,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             own, mentions = design.book_evidence(shelf, r.book, character)
             text = " ".join([x["text"] for x in own] + mentions[:10]) or desc
             lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([text])
-            spoken = resolve(text, book_hint(text, shelf.lang(r.book)), r.lang, default=lang)
+            spoken = resolve(text, book_hint(text, shelf.lang(r.book) or shelf.auto_lang(r.book)), r.lang, default=lang)
             mains = design.main_voices(b, shelf.character_counts(r.book), character)
             name = (r.name or "").strip() or design.voice_name(engine, cards, character, b["title"], r.book)
             spec = {"character": character, "name": name, "description": desc, "profile": prof, "lines": own, "lang": lang,

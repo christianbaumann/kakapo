@@ -359,6 +359,25 @@ class VoiceMoodsTest(WorkspaceCase):
         return f"rec/{name}.wav"
 
     @unittest.skipUnless(all(importlib.util.find_spec(m) for m in ("torch", "torchaudio", "librosa")), "measures the made clips: needs torch, torchaudio and librosa")
+    def test_a_german_voice_gets_mood_clips_in_german(self):
+        from kakapo.tts.base import VoiceBank
+
+        refs = [clip("n0", audio=self.wav("n0", 0.02), loud=-37.0, text="Der Morgen war still, und ich ging langsam zum Dorf.")]
+        self.write_json("clone/bank/bank.json", {"W": refs})
+
+        class German(FakeBreeze):
+            def plugin(self):
+                return mock.Mock(id="openbmb.voxcpm2", manifest=mock.Mock(op=lambda name: mock.Mock(languages=("zh", "en", "de"), vocabulary={})))
+
+        class Calm(FakeScorer):  # no mood is heard, so no clip is kept and measured
+            def emotions(self, path):
+                return {m: 0.1 for m in ["neutral", *design.MOODS]}
+
+        b = German()
+        design.voice_moods("W", ["happy"], VoiceBank(), b, Calm())
+        self.assertTrue(b.takes)
+        self.assertLessEqual({t["text"] for t in b.takes}, set(design.MOOD_TEXT["de"]["happy"]))
+
     def test_a_recorded_voice_gets_clips_of_the_moods_it_lacks_and_they_are_used(self):
         from kakapo.pipeline.addvoice import label_moods
         from kakapo.tts.base import VoiceBank
@@ -577,6 +596,35 @@ class StudioDesignTest(WorkspaceCase):
                                             "小个子": {"design": "extra", "profile": {"gender": "男", "age": "儿童"}}},
                                  lambda done, msg: None, lambda: False)
         self.assertEqual(got, {"老王": "老王", "小个子": design.extra_name("男", "儿童", "zh")})
+
+    def german_book(self):
+        text = "Kapitel 1\n\nDer Morgen war still, und ich ging langsam die Straße zum Dorf entlang. Ich wusste nicht, was ich sagen sollte.\n"
+        return self.client.post("/api/books", files={"file": ("de.txt", text.encode(), "text/plain")}).json()["id"]
+
+    def test_a_character_of_a_german_book_speaks_german_however_short_the_lines(self):
+        from kakapo.casting import design
+
+        bid, short = self.german_book(), ([{"text": "Ja, komm!", "mood": "neutral"}], [])
+        with mock.patch.object(design, "book_evidence", return_value=short), \
+                mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"voice": "Anna"}]}) as run:
+            for lang in ({"lang": "en"}, {}):  # the dialog's description language does not override the book's
+                job = self.client.post("/api/voices/design", json={"book": bid, "character": "Anna", "description": "a young woman", **lang})
+                self.assertEqual(self.wait(job.json()["job"])["state"], "done")
+                self.assertEqual(run.call_args.args[0][0]["spoken"], "de", lang)
+
+    def test_a_book_job_designs_a_german_voice_from_short_lines(self):
+        from fastapi.testclient import TestClient
+
+        from kakapo.casting import design
+        from kakapo.studio import server
+
+        bid, runner, made = self.german_book(), server.books.Runner, {}
+        with mock.patch.object(server.books, "Runner", side_effect=lambda *a, **k: made.update(k) or runner(*a, **k)):
+            client = TestClient(server.create_app(self.engine))
+        with client, mock.patch.object(design, "book_evidence", return_value=([{"text": "Ja, komm!", "mood": "neutral"}], [])), \
+                mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"character": "Anna", "voice": "Anna"}]}) as run:
+            made["design"](bid, {"Anna": {"profile": {}}}, lambda done, msg: None, lambda: False)
+        self.assertEqual(run.call_args.args[0][0]["spoken"], "de")
 
     def test_a_books_casting_is_kept_and_checked(self):
         self.assertEqual(self.client.get(f"/api/books/{self.bid}").json()["casting"], "fit")  # Breeze can design here

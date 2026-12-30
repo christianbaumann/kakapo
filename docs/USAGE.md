@@ -36,8 +36,8 @@ The bundled models for these features do not list German.
 
 VoxCPM2 designs German voices. The author has not yet accepted them by ear.
 
-- **Starter voices:** pasted German text gets Erzähler, Anna and Jonas.
-- **Design a Voice…:** name VoxCPM2 for the step with `.venv/bin/kakapo steps --set design=openbmb.voxcpm2`. Without it, Breeze TTS 2 speaks English or Chinese sentences for a German character and flags the voice.
+- **Starter voices:** a German book or pasted German text gets Erzähler, Anna and Jonas.
+- **Design a Voice…:** name VoxCPM2 for the step with `.venv/bin/kakapo steps --set design=openbmb.voxcpm2`. Without it, Breeze TTS 2 speaks English or Chinese sentences for a German character and flags the voice. Design a Voice… with VoxCPM2 in German, with its scoring and mood clips, has not been run end to end.
 - **Description:** write it in English. [German descriptions](VERIFIED.md#voice-design-in-german-2026-12-30) more often give the wrong gender or age.
 
 ## Requirements

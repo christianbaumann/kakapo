@@ -361,6 +361,18 @@ class ApiTest(WorkspaceCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual([v["name"] for v in r.json()["voices"]], ["Erzähler", "Anna", "Jonas"])
 
+    def test_a_german_book_gets_german_starter_voices(self):
+        p = mock.Mock(id=VOX)
+        p.name = "VoxCPM2"
+        p.manifest.op.return_value.languages = ("zh", "en", "de")
+        p.manifest.op.return_value.vocabulary = {}
+        text = "Kapitel 1\n\nDer Morgen war still, und ich ging langsam die Straße zum Dorf entlang. Ich wusste nicht, was ich sagen sollte.\n"
+        bid = self.client.post("/api/books", files={"file": ("de.txt", text.encode(), "text/plain")}).json()["id"]
+        with mock.patch.object(starter, "designer", lambda *a, **k: p), mock.patch.object(self.engine.speech, "design", Designer(by_sex)):
+            r = self.client.post("/api/voices/starter", json={"lang": "en", "book": bid})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([v["name"] for v in r.json()["voices"]], ["Erzähler", "Anna", "Jonas"])
+
     def test_a_voice_that_fails_is_a_sentence(self):
         p = mock.Mock(id=VOX)
         p.name = "VoxCPM2"
@@ -405,7 +417,7 @@ class PageTest(unittest.TestCase):
     def test_an_empty_bank_offers_starter_voices_where_the_user_is(self):
         self.assertIn("if (!INFO.voices.length && !(await starterVoices())) return false;", PAGE)  # Split, and so Generate All
         self.assertIn('onclick="starterVoices()"', PAGE)  # the empty bank's own screen
-        self.assertIn('api("/api/voices/starter", {lang: starterLang(), text: ($("src") || {}).value || ""})', PAGE)
+        self.assertIn('api("/api/voices/starter", {lang: starterLang(), text: ($("src") || {}).value || "", book: MODE === "book" && BOOKCH ? BOOKCH.book.id : ""})', PAGE)
         self.assertIn("synthetic voices, no one's recording", PAGE)
         self.assertIn('t("To use your own voice instead, cancel and press Record a Voice….")', PAGE)
 
