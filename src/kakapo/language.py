@@ -11,6 +11,21 @@ from collections import Counter
 
 TAG = r"[a-z]{2,3}(-[A-Za-z0-9]{1,8})*"
 
+# Common German words. Left out: words that English or Dutch prose also uses (die, war, man, in, was).
+_GERMAN = frozenset("""
+aber auch auf aus bei bitte danke das dass daß dein dem der dich diese diesem diesen dieser dieses dir doch durch
+ein eine einem einen einer etwas für gegen geht gibt habe haben hatte heute ich ihr ihre immer ist jetzt kann kein
+keine können mein meine mich mir mit muss möchte nach nein nicht nichts noch nur oder ohne sagte schon sehr seine
+sich sie sind sollte uns und über weil wenn wieder wir wird wollte wurde zu zum zur zwischen
+""".split())
+# Frequent in English, Dutch or Scandinavian prose: where they match the German words, a quote does not decide.
+_OTHER = frozenset("""
+and are but for from have he her his it not of she that the they this to with you
+een het ik niet det ikke inte och og
+""".split())
+_GERMAN_MIN_HITS = 2
+_GERMAN_MIN_SHARE = 0.15
+
 
 def tag(value):
     """Canonical primary tag for operation capability matching, or None for an unspecified language."""
@@ -36,6 +51,20 @@ def script(text):
     return letters.most_common(1)[0][0] if letters else ""
 
 
+def detect(text):
+    """"de" for text that is clearly German, else None. Short or unclear text stays undecided."""
+    if script(text) != "LATIN":
+        return None
+    words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", text).lower())
+    hits = sum(w in _GERMAN or "ß" in w for w in words)
+    # Other languages have umlauts too, so they only add to a German word.
+    if hits:
+        hits += sum(w not in _GERMAN and "ß" not in w and any(c in "äöü" for c in w) for w in words)
+    if hits < _GERMAN_MIN_HITS or hits < _GERMAN_MIN_SHARE * len(words) or hits <= sum(w in _OTHER for w in words):
+        return None
+    return "de"
+
+
 # Compatibility hints for tools that require a spoken language. This never filters the
 # languages a worker can declare, and never overrides the user's own language tag.
 _HINTS = {"KANA": "ja", "HANGUL": "ko", "CJK": "zh", "LATIN": "en", "CYRILLIC": "ru",
@@ -56,4 +85,4 @@ def resolve(text, *hints, default=None):
     for hint in hints:
         if code := tag(hint):
             return code
-    return _HINTS.get(script(text), default)
+    return detect(text) or _HINTS.get(script(text), default)
