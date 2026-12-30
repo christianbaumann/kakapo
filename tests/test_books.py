@@ -1046,6 +1046,26 @@ class BookLanguageTest(WorkspaceCase):
         shelf.update(books.OWN, chapters=[{"n": n, "lang": ""}])
         self.assertEqual(shelf.lang(books.OWN, n), "de")
 
+    def test_a_choice_replaces_the_language_detected_in_text_that_has_changed_since(self):
+        shelf = books.Shelf(self.ws)
+        n = shelf.own()["chapters"][0]["n"]
+        shelf.own_text(n, GERMAN)
+        req = {"text": "„Nein.“", "voice": "NARRATOR", "lang": "de"}
+        shelf.save_lines(books.OWN, n, [{"text": "„Nein.“", "voice": "NARRATOR", "lang": "de", "req": req, "key": "k"}])
+        shelf.own_text(n, "")
+        shelf.update(books.OWN, chapters=[{"n": n, "lang": "en"}])
+        line = shelf.view(books.OWN, n)[0][0]
+        self.assertEqual((line.get("lang"), line["req"].get("lang")), (None, None))
+
+    def test_the_language_of_a_long_book_is_told_from_its_first_chapters(self):
+        shelf = books.Shelf(self.ws)
+        bid = shelf.add(german_txt(self.ws), "german.txt")["id"]
+        chapters = [{"n": n, "include": True} for n in range(1, 40)]
+        shelf.save({**shelf.get(bid), "chapters": chapters})
+        with mock.patch.object(shelf, "text", return_value="It was a cold day.") as text:
+            self.assertIsNone(shelf.auto_lang(bid))
+        self.assertEqual(text.call_count, books.LANGUAGE_CHAPTERS)
+
 
 class BookLanguageApiTest(BookApiCase):
     def lines(self, *texts):

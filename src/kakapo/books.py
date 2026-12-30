@@ -47,7 +47,7 @@ import time
 import traceback
 
 from kakapo import book_memory, book_project, ebook, portable
-from kakapo.language import book_hint, detect, tag
+from kakapo.language import DETECTABLE, book_hint, detect, tag
 from kakapo.reviewer import speech_profiles
 from kakapo.storage import write_json
 
@@ -57,6 +57,7 @@ OWN_NAME = 24  # the characters of its first words a chapter of your own not nam
 OPENING = 160  # characters of a chapter's start an import preview shows
 CHECK_FLAG = speech_profiles.STANDARD.error  # default for pre-profile checks
 EXTRA_FLAG = 6  # and so is one with this many syllables in a row that its text does not have (speech_models.extra_heard), however long the line
+LANGUAGE_CHAPTERS = 5  # the chapters of a book read to name its automatic language: it is asked on every view
 REVIEW_TAKES = 4  # extra takes a workflow may spend on a chapter's failed and flagged lines, when it does not say itself
 
 
@@ -389,12 +390,12 @@ class Shelf:
         return detect(self.text(bid, n) if text is None else text)
 
     def auto_lang(self, bid, n=None):
-        """What lang() gives with no choice made: for chapter n, or for a book, from the first chapter that is read
-        and tells."""
+        """What lang() gives with no choice made: for chapter n, or for a book, from the first of the first
+        LANGUAGE_CHAPTERS read chapters that tells."""
         b = self.get(bid)
         if code := tag(b.get("lang")):
             return code
-        ns = [n] if n is not None else [c["n"] for c in b["chapters"] if c["include"]]
+        ns = [n] if n is not None else [c["n"] for c in b["chapters"] if c["include"]][:LANGUAGE_CHAPTERS]
         return next((code for m in ns if (code := detect(self.text(bid, m)))), None)
 
     @staticmethod
@@ -406,15 +407,17 @@ class Shelf:
         else:
             raise ValueError("Choose a valid language.")
 
-    def _unhint(self, bid, n, lang):
-        """Lines without audio forget the language they were given from the chapter's former one, to get the new one."""
+    def _unhint(self, bid, n, former):
+        """Lines without audio forget the language they were given before, to get the new one. The text of a chapter of
+        your own changes, so any language detection can answer may have been given to them, not only the former one."""
+        given = {former, *(DETECTABLE if self.get(bid).get("own") else ())}
         st, changed = self.state(bid, n), False
         for x in st["lines"]:
-            hint = book_hint(x.get("text", ""), lang)
-            if not hint or x.get("key") in st["results"]:
+            hints = {book_hint(x.get("text", ""), lang) for lang in given} - {None}
+            if x.get("key") in st["results"]:
                 continue
             for holder in (x, x.get("req") or {}):
-                if holder.get("lang") == hint:
+                if holder.get("lang") in hints:
                     del holder["lang"]
                     x.pop("key", None)
                     changed = True

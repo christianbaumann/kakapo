@@ -26,6 +26,7 @@ and are but for from have he her his it not of she that the they this to with yo
 een het ik niet det ikke inte och og
 """.split())
 _GERMAN_MIN_HITS = 2
+DETECTABLE = ("de",)  # what detect() can answer
 _GERMAN_MIN_SHARE = 0.15
 
 
