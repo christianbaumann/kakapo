@@ -1,10 +1,12 @@
 """German numbers in one spelling, so a line's digits and the words a recogniser writes compare equal.
 
-Number words become digits and ordinals lose their inflection. Both texts get the same treatment,
-so a word that only looks like a number ("acht geben") still matches itself.
+Number words become digits and ordinals lose their inflection where the other text writes digits.
+Where both texts spell a word, an ordinal stays as spelled ("achte" is not "achten" or "acht").
 """
 
 import re
+from difflib import SequenceMatcher
+from typing import NamedTuple
 
 from kakapo.spoken_words import review_tokens
 
@@ -20,6 +22,12 @@ _UNDER_100 |= {f"{unit}und{ten}": _UNDER_100[ten] + _UNDER_100[unit]
 # "ein Euro" is how "1 Euro" is read, but is otherwise the article.
 _ARTICLES = {"ein", "eine", "einen", "einem", "einer", "eines"}
 
+_MONTHS = "januar februar märz april mai juni juli august september oktober november dezember".split()
+_MONTHS = {name: n for n, name in enumerate(_MONTHS, 1)} | {"jänner": 1}
+_SCALES = {"million": 10**6, "millionen": 10**6, "milliarde": 10**9, "milliarden": 10**9}
+_DATE_MONTH = "monat"  # marks the month of a written date, which may be read as a number or a name
+
+_RANGE = re.compile(r"(?<![\d.,-])(\d{1,4})[-–](\d{1,4})(?![\d-])")
 _DATE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?(?!\d)")
 _THOUSANDS_POINT = re.compile(r"(?<=\d)\.(?=\d{3}(?!\d))")
 _DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
@@ -56,42 +64,87 @@ def _ordinal(word):
     return None
 
 
-def _digits(word):
+class _Token(NamedTuple):
+    word: str  # as the text has it
+    value: str  # what it is compared as
+    kind: str = ""  # "" (a word or written digits), "card", "ord", "decade", "month" or "date"
+
+
+def _token(word):
+    if word.endswith(_DATE_MONTH) and word.removesuffix(_DATE_MONTH).isdecimal():
+        return _Token(word, word.removesuffix(_DATE_MONTH), "date")
+    if word in _MONTHS:
+        return _Token(word, str(_MONTHS[word]), "month")
     if word == "ein":
-        return word
-    n = _value(word)
-    if n is None:
-        n = _ordinal(word)
-    return word if n is None else str(n)
+        return _Token(word, word)
+    if (n := _value(word)) is not None:
+        return _Token(word, str(n), "card")
+    stem = word.removesuffix("er")
+    if stem != word and stem.endswith(("zig", "ssig")) and (n := _value(stem)) is not None:
+        return _Token(word, f"{n}er", "decade")
+    if (n := _ordinal(word)) is not None:
+        return _Token(word, str(n), "ord")
+    return _Token(word, word)
 
 
 def _written(text):
-    """Dates, thousands points and decimal commas as review_tokens reads numbers."""
-    text = _DATE.sub(lambda m: f" {int(m[1])} {int(m[2])} {m[3] or ''} ", text or "")
-    text = _DECIMAL_COMMA.sub(".", _THOUSANDS_POINT.sub("", text))
+    """Dates, ranges, thousands points and decimal commas as review_tokens reads numbers."""
+    def date(m):
+        day, month = int(m[1]), int(m[2])
+        return f" {day} {month}{_DATE_MONTH if 1 <= month <= 12 else ''} {m[3] or ''} "
+
+    text = _DATE.sub(date, text or "")
+    text = _DECIMAL_COMMA.sub(".", _THOUSANDS_POINT.sub("", _RANGE.sub(r"\1 bis \2", text)))
     return text.replace("%", " Prozent ")
 
 
-def _decimals(units):
-    """Join "3 komma 1 4" to "3.14"."""
+def _compounds(tokens):
+    """Join what is said in several words: "neunzehnhundert neunundachtzig", "zwölf Millionen", "drei Komma eins vier"."""
     out, i = [], 0
-    while i < len(units):
-        if re.fullmatch(r"[+-]?\d+", units[i]) and units[i + 1:i + 2] == ["komma"] and "".join(units[i + 2:i + 3]).isdecimal():
-            fraction, end = units[i + 2], i + 3
+    while i < len(tokens):
+        token, after = tokens[i], tokens[i + 1] if i + 1 < len(tokens) else _Token("", "")
+        i += 1
+        number = re.fullmatch(r"[+-]?\d+", token.value) and token.kind in ("", "card")
+        if (token.kind == after.kind == "card" and token.word.endswith("hundert")
+                and int(token.value) >= 1100 and int(after.value) < 100):
+            token, i = _Token(token.word, str(int(token.value) + int(after.value)), "card"), i + 1
+        elif after.value in _SCALES and (number or token.word in _ARTICLES):
+            n = int(token.value) if number else 1
+            token, i = _Token(token.word, str(n * _SCALES[after.value]), "card"), i + 1
+        elif number and after.value == "komma" and i + 1 < len(tokens) and _is_fraction(tokens[i + 1]):
+            fraction, i = tokens[i + 1].value, i + 2
             if len(fraction) == 1:
-                while end < len(units) and len(units[end]) == 1 and units[end].isdecimal():
-                    fraction, end = fraction + units[end], end + 1
-            out.append(f"{units[i]}.{fraction}")
-            i = end
-        else:
-            out.append(units[i])
-            i += 1
+                while i < len(tokens) and len(tokens[i].value) == 1 and _is_fraction(tokens[i]):
+                    fraction, i = fraction + tokens[i].value, i + 1
+            token = _Token(token.word, f"{token.value}.{fraction}", token.kind)
+        out.append(token)
     return out
 
 
+def _is_fraction(token):
+    return token.value.isdecimal() and token.kind in ("", "card")
+
+
 def units(ref, heard):
-    """The words of both texts with their numbers as digits."""
-    pair = [_decimals([_digits(u) for u in review_tokens(_written(text))]) for text in (ref, heard)]
-    if any("1" in side for side in pair):
-        pair = [["1" if u in _ARTICLES else u for u in side] for side in pair]
-    return pair[0], pair[1]
+    """The words of both texts, with numbers as digits where they say the same as the other text's."""
+    pair = [_compounds([_token(u) for u in review_tokens(_written(text))]) for text in (ref, heard)]
+    # A month name is a number only against a written date's month.
+    out = [[t.word if t.kind == "month" else t.value for t in side] for side in pair]
+    ref_tokens, heard_tokens = pair
+    matcher = SequenceMatcher(None, [t.value for t in ref_tokens], [t.value for t in heard_tokens], autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if i2 - i1 != j2 - j1:
+            continue
+        for i, j in zip(range(i1, i2), range(j1, j2)):
+            a, b = ref_tokens[i], heard_tokens[j]
+            if tag == "equal":
+                kinds = {a.kind, b.kind}
+                if kinds == {"month", "date"}:
+                    out[0][i], out[1][j] = a.value, b.value
+                elif "ord" in kinds and kinds <= {"ord", "card"}:
+                    out[0][i], out[1][j] = a.word, b.word
+            elif a.word == "1" and b.word in _ARTICLES:
+                out[1][j] = "1"
+            elif b.word == "1" and a.word in _ARTICLES:
+                out[0][i] = "1"
+    return out[0], out[1]

@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from kakapo import arena, audio_review
 from kakapo.runtime import registry as rg
 from kakapo.runtime.executor import Executor
 from kakapo.services import steps
@@ -29,6 +30,15 @@ from kakapo.studio.book_workflow import BookWorkflow
     ("5 % mehr", "fünf Prozent mehr"),
     ("1 Euro, 1 Stunde", "ein Euro, eine Stunde"),
     ("Am 23. Mai 1989.", "Am 23. Mai 1989"),
+    ("1914-1918", "neunzehnhundertvierzehn bis neunzehnhundertachtzehn"),
+    ("1914–1918", "1914 bis 1918"),
+    ("12.000.000 Mark", "zwölf Millionen Mark"),
+    ("1.000.000 und 2 Millionen", "eine Million und zwei Millionen"),
+    ("die 1990er und die 80er", "die neunzehnhundertneunziger und die achtziger"),
+    ("23.05.1989", "dreiundzwanzigster Mai neunzehnhundertneunundachtzig"),
+    ("23.05.1989", "23. Mai 1989"),
+    ("Im Jahr 1989", "im Jahr neunzehnhundert neunundachtzig"),
+    ("zwei und hundert", "zwo und einhundert"),
 ])
 def test_written_and_spoken_german_numbers_are_the_same(written, spoken):
     for a, b in ((written, spoken), (spoken, written)):
@@ -48,6 +58,16 @@ def test_written_and_spoken_german_numbers_are_the_same(written, spoken):
     ("5 %", "fünf"),
     ("3,05", "drei Komma fünf"),
     ("Er kam erst spät", "Er kam eins spät"),
+    ("Der erste Mann kauft ein Haus", "Der erste Mann kauft einen Haus"),
+    ("Er hat eins und ein Haus", "Er hat eins und einen Haus"),
+    ("drei Äpfel", "dritte Äpfel"),
+    ("zwei Mal", "zweite Mal"),
+    ("Ich achte ihn", "Ich achten ihn"),
+    ("23. Mai", "dreiundzwanzigsten fünf"),
+    ("23.05.1989", "dreiundzwanzigster Juni neunzehnhundertneunundachtzig"),
+    ("1914-1918", "neunzehnhundertvierzehn bis neunzehnhundertneunzehn"),
+    ("12.000.000", "zwölf Milliarden"),
+    ("die 80er", "die neunziger"),
 ])
 def test_a_wrong_german_number_or_word_is_still_an_error(written, spoken):
     ref, heard, _ = comparison(written, spoken, "de")
@@ -84,3 +104,25 @@ def test_a_line_is_checked_by_a_recogniser_that_declares_its_language(tmp_path, 
     plugin, _, items = pool.run.call_args.args
     assert (plugin.id, items[0]["lang"]) == (model, lang)
     assert (check["model"], check["cer"]) == (model, 0)
+
+
+SIGNAL = dict(seconds=4, clipped_frames=0, internal_gap_s=0)
+
+
+@pytest.mark.parametrize("language", ["de", "de-DE"])
+def test_studio_review_accepts_spoken_german_numbers(language):
+    report = audio_review.review(SIGNAL, "Am 23. Mai 1989.", heard="am dreiundzwanzigsten Mai neunzehnhundertneunundachtzig", language=language)
+    assert report["status"] == "pass" and report["issues"] == []
+
+
+@pytest.mark.parametrize("language, heard", [("de", "am vierundzwanzigsten Mai"), ("en", "am dreiundzwanzigsten Mai")])
+def test_studio_review_still_flags_a_wrong_number_and_other_languages(language, heard):
+    report = audio_review.review(SIGNAL, "Am 23. Mai", heard=heard, language=language)
+    assert [issue["code"] for issue in report["issues"]] == ["words"]
+
+
+def test_the_listening_test_scores_german_by_words_read_as_numbers():
+    assert arena.error_rate("Am 23. Mai über fünf Brücken.", "am dreiundzwanzigsten Mai über 5 Brücken", "de") == 0
+    assert arena.error_rate("schön", "schon", "de") == 0.2
+    assert arena.error_rate("Am 23. Mai", "am 24. Mai", "de") > 0
+    assert arena.error_rate("über", "ber", "en") == 0

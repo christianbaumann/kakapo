@@ -279,11 +279,15 @@ def norm_en(s) -> str:
 
 def error_rate(text, heard, lang) -> float:
     """Character error rate of what was heard against the line: by sound for Chinese (speech_models.sound_error_rate, as
-    the studio's line check), letters and digits for English."""
+    the studio's line check), for German letters and digits with number words read as digits, else letters and digits."""
     from kakapo.speech_models import edit_rate, sound_error_rate
+    from kakapo.spoken_words import comparison
 
     if lang == "zh":
         return round(sound_error_rate(text, heard), 4)
+    if lang == "de":
+        ref, hyp, _ = comparison(text, heard, lang)
+        return round(edit_rate("".join(ref), "".join(hyp)), 4)
     return round(edit_rate(norm_en(text), norm_en(heard)), 4)
 
 

@@ -13,6 +13,7 @@ from difflib import SequenceMatcher
 
 from kakapo.language import resolve
 from kakapo.reviewer import speech_profiles
+from kakapo.spoken_words import comparison
 from kakapo.spoken_words import review_tokens as tokens
 
 
@@ -115,6 +116,10 @@ def _transcript_check(text, heard, words, language, references):
     observed = spoken(heard)
     if expected == observed or (language == "en" and expected == _english_cardinal(heard)):
         return None
+    if (language or "").partition("-")[0].lower() == "de":
+        said, listened, _ = comparison(text, heard, language)
+        if said == listened:
+            return None
     clips = (spoken(s) for s in references if s)
     if any(len(ref) >= 4 and observed[: len(ref)] == ref and expected[: len(ref)] != ref for ref in clips):
         kind, action, index = "reference_audio", "Check whether the voice reference was spoken in place of the script or before it.", 0
