@@ -183,6 +183,11 @@ class EbookTest(unittest.TestCase):
             f.write("".join(f"{t}\nEr ging nach Hause.\n" for t in titles))
         self.assertEqual([c["title"] for c in read_book(self.path("de.txt"))["chapters"]], titles)
 
+    def test_german_heading_forms_found_in_public_domain_books(self):
+        for line in ("Siebentes Kapitel", "Einunddreißigstes Kapitel.", "Elfter Teil", "ZWÖLFTES KAPITEL", "VORWORT",
+                     "Erster Teil. Die transzendentale Ästhetik"):
+            self.assertIsNotNone(ebook.HEADING.match(line), line)
+
     def test_a_german_volume_heading_prefixes_the_next_chapter(self):
         for volume in ("Teil II", "Zweiter Teil"):
             chapters = ebook.chapters_from_paragraphs([volume, "Erstes Kapitel", "Er ging."], False)
