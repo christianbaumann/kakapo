@@ -211,7 +211,8 @@ the speech model first and refuses to generate lines meanwhile: one GPU job at a
 
 **Text in other scripts, mood, language.** `script.segments` treats text with more Latin-letter words than Chinese
 characters as written with spaces: whitespace is kept, sentences end at `. ! ?` followed by a capital (not after a
-short list of abbreviations or a single initial), double quotes mark dialogue, a quoted fragment of one or two words
+short list of abbreviations, a single initial, or a one or two digit ordinal before a listed German noun as in
+"23. Mai"), double quotes mark dialogue, a quoted fragment of one or two words
 without punctuation is a term, lines are joined up to 220 characters (60 for Chinese), and never across two speeches.
 `label_segments` then asks the LLM in English. A line's mood is asked from the model by name: the speaker clip stays
 the voice's standing clip (a clip of that mood is no longer chosen, by the user's decision), the engine sends the

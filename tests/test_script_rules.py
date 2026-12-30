@@ -12,6 +12,37 @@ def test_the_built_in_rules_are_unchanged_without_options():
     assert script.Rules.of(None) == script.RULES == script.Rules.of({})
 
 
+@pytest.mark.parametrize("text", ["Er wohnt in Haus Nr. 5 am Markt.", "Er sucht eine Wohnung bzw. Haus.", "Sie kam am 23. Mai an.",
+                                  "Das war im 12. Jahrhundert.", "Er wohnt im 3. Stock.", "Lies das 2. Kapitel.", "Ich rufe zum 5. Mal an.",
+                                  "Es kostet ca. 20 Euro.", "Er wohnt in der Kant Str. 4 oben.", "Nimm Obst, z.B. Äpfel.",
+                                  "Am Ende des 19. Jahrhunderts begann es.",
+                                  "Am 3. October reisten wir ab.", "Sie gehört zur 7. Feldkompagnie.", "Er starb am 1. Sept. 1870 dort.",
+                                  "Es war sein 50. Geburtstag.", "Sie kämpften im 2. Jägerbataillon.",
+                                  "Er starb im 34. Lebensjahre in Rom.", "Das war unter der 12. Dynastie."])
+def test_german_abbreviations_and_ordinals_do_not_end_a_sentence(text):
+    assert script.sentences(text, True) == [text]
+
+
+@pytest.mark.parametrize("text, cut", [("Es war 1989. Dann ging er.", ["Es war 1989.", "Dann ging er."]),
+                                       ("Er zählte bis 12. Dann ging er.", ["Er zählte bis 12.", "Dann ging er."]),
+                                       ("Das war 1914. August war heiß.", ["Das war 1914.", "August war heiß."]),
+                                       ("Er ist 12. Maier lacht.", ["Er ist 12.", "Maier lacht."])])
+def test_a_sentence_ending_in_a_number_still_ends(text, cut):
+    assert script.sentences(text, True) == cut
+
+
+def test_a_german_story_told_as_ich_is_first_person():
+    segs, quoted = script.segments("Ich ging nach Hause. „Komm“, rief sie laut. Das war mir neu.")
+    assert quoted and script.told_by_i(segs, quoted)
+    for text in ("Mich fror.", "Mir war kalt.", "Dann ging ich."):
+        assert script.RULES.tells_i(text), text
+    assert not script.RULES.tells_i("Er ging nach Hause und sah sich um.")
+
+
+def test_german_pronouns_are_not_characters():
+    assert {"ich", "du", "er", "sie", "es", "wir", "ihr", "mich", "mir", "ihn", "ihm"} <= script.RULES.pronouns
+
+
 def test_words_are_added_and_numbers_replace():
     rules = script.Rules.of({"narrators": ["Erzähler"], "abbreviations": ["Hr."], "script_share": 0.5, "line_length": [80, 200], "moods": []})
     assert "erzähler" in rules.narrators and script.RULES.narrators < rules.narrators and "hr" in rules.abbreviations

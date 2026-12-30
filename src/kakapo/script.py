@@ -17,7 +17,8 @@ CHUNK = 50  # segments labelled per LLM call, each call with the preceding text 
 NARRATION_NAMES = {"narrator", "the narrator", "narration", "旁白", "叙述者", "敘述者", "叙述"}
 UNNAMED = {"other", "unknown", "someone", "speaker", "character", "未知", "其他", "其他角色", "某人", "无名", "不明"}  # no name given
 PRONOUNS = {"我", "俺", "咱", "你", "您", "他", "她", "它", "我们", "咱们", "你们", "他们", "她们",
-            "i", "me", "you", "he", "him", "she", "her", "it", "we", "us", "they", "them"}
+            "i", "me", "you", "he", "him", "she", "her", "it", "we", "us", "they", "them",
+            "ich", "mich", "mir", "du", "dich", "dir", "er", "ihn", "ihm", "sie", "ihr", "ihnen", "es", "wir", "uns", "euch"}
 
 
 def spaced(text):
@@ -38,10 +39,17 @@ def close_up(text):
 
 
 def _first_person(text):
-    return bool(re.search(r"\b(I|my|me)\b" if spaced(text) else "我", text))
+    return bool(re.search(r"\b(I|my|me|[Ii]ch|[Mm]ich|[Mm]ir)\b" if spaced(text) else "我", text))
 
 
-ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "etc", "no", "mt", "capt", "col", "gen", "lt", "sgt", "e.g", "i.e"}
+ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "etc", "no", "mt", "capt", "col", "gen", "lt", "sgt", "e.g", "i.e",
+                 "nr", "bzw", "ca", "ggf", "vgl", "str", "evtl", "inkl", "bzgl", "sog", "frl", "mio", "mrd", "z.b", "d.h", "u.a",  # German
+                 "febr", "sept", "okt", "dez", "jahrh"}
+# nouns that "23." counts in German ("am 23. Mai"): that full stop does not end a sentence; compounds count by their last part
+ORDINAL_NOUNS = re.compile(
+    r"(?:Januar|Jänner|Februar|Feber|März|Merz|April|Mai|Juni|Junius|Juli|Julius|August|September|Oktober|October|November|Dezember|December"
+    r"|Jan|Febr|Aug|Sept|Okt|Nov|Dez|Jahrh|Jahrhunderts?|Jahrtausends?|Jahrzehnts?|Stock|Stockwerk|Etage|Kapitels?|Teil|Band|Akt|Szene|Auflage|Dynastie|Lebensjahre"
+    r"|Mal|Male|Klasse|Grad|Weltkriegs?|\w*(?:[Jj]ahr(?:es)?|[Tt]ag(?:es)?|[Kk]ompa(?:g)?nie|[Bb]ataillons?|[Rr]egiments?|[Dd]ivision|[Aa]rmee(?:korps)?))\b")
 MAX_LINE = {False: 60, True: 220}  # characters a line may reach when short pieces are joined: Chinese text / text with spaces
 STOPS = ".!?…؟۔।॥։።"  # what ends a sentence in text with spaces
 
@@ -174,6 +182,8 @@ def sentences(s, with_spaces, short=ABBREVIATIONS):
                 continue
             word = re.search(r"([\w.]+)\.$", s[start:m.start() + 1])  # "Mr." or "J." before the space is not the end of a sentence
             if word and (word.group(1).lower() in short or len(word.group(1)) == 1):
+                continue
+            if word and re.fullmatch(r"\d{1,2}", word.group(1)) and ORDINAL_NOUNS.match(s, m.end()):
                 continue
             if any(a < m.start() < b and b - a <= long_ for a, b in spans):  # inside a short aside or quote
                 continue
