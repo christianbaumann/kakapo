@@ -46,7 +46,7 @@ async function ownLoad(n, current = () => true) {  // a chapter of your own onto
   if (request !== ownRequest || !current()) return null;
   if (ownWriter && !(await ownSend())) return null;
   if (request !== ownRequest || !current()) return null;
-  OWNCH = {book: {id: OWN_BOOK, title: ""}, chapter: {n, title: ownTitle(r.chapter)}, todo: (r.chapter || {}).todo || [], cast: (r.chapter || {}).cast || null, target_s: (r.chapter || {}).target_s || null};
+  OWNCH = {book: {id: OWN_BOOK, title: ""}, chapter: {n, title: ownTitle(r.chapter)}, todo: (r.chapter || {}).todo || [], cast: (r.chapter || {}).cast || null, lang_set: (r.chapter || {}).lang_set, lang_auto: (r.chapter || {}).lang_auto, target_s: (r.chapter || {}).target_s || null};
   $("src").value = r.text || "";
   LINES.own = ownLines(r.lines.map(l => ({...l, ref_id: l.ref_id ?? null, was: l.res ? l.res.path : null})));
   ownWriter = chapterWriter(OWNCH, "own", ownSaved);
@@ -92,6 +92,19 @@ async function ownAdd() {  // + : a new, empty chapter, its paste box open
   OWNOPEN = true; stopPlayAll(); PLAYER.pause();
   if (await ownLoad(b.added, current) && current()) { setMode("own"); showCompose(true); $("src").focus(); return true; }
 }
+function renderOwnLang() {
+  $("ownlang").hidden = $("ownlang").labels[0].hidden = !OWNCH;
+  if (OWNCH) langOptions($("ownlang"), OWNCH.lang_set, OWNCH.lang_auto);
+}
+async function ownLang(lang) {  // the language of the chapter on screen; "": automatic
+  const ch = OWNCH; if (!ch) return;
+  if (ownBusy()) { toast(t("Stop generating first: this chapter's lines are being made in this page."), 4000); return renderOwnLang(); }
+  if (!(await ownSend()) || ch !== OWNCH) return renderOwnLang();
+  try { await pjApi("PATCH", "/api/books/" + OWN_BOOK, {chapters: [{n: ch.chapter.n, lang}]}); }
+  catch (e) { toast(t("Could not change the language: {err}", {err: e.message}), 5000); return renderOwnLang(); }
+  if (ch === OWNCH && await ownLoad(ch.chapter.n) && MODE === "own") setMode("own");
+}
+$("ownlang").onchange = e => ownLang(e.target.value);
 async function ownRename(n, v) {  // "": called by its first words again
   const c = OWNS && OWNS.find(x => x.n === n); if (!c) return;
   v = v.replace(/\s+/g, " ").trim();

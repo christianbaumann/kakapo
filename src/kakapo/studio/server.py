@@ -64,6 +64,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from kakapo import __version__, books, config, director, exports, feedback, llm, llm_builtin, memory, script, speech_edit
+from kakapo.language import book_hint, detect
 from kakapo.runtime.progress import current as current_progress
 from kakapo.script import MOODS
 from kakapo.settings import WorkspaceSettings
@@ -96,6 +97,7 @@ class DirectionReq(BaseModel):
 class ParseReq(BaseModel):
     text: str
     voices: list[str] | None = None  # (no longer used: splitting does not cast; kept so an older page's request is still accepted)
+    chapter: int | None = None  # the chapter of your own the text is of: its lines are given its language
 
 
 
@@ -581,7 +583,17 @@ def create_app(engine, sample_ep="", builder=None, splitter=None, bank_builder=N
             raise HTTPException(400, "this voice bank has no voices yet: add one first")
         lines, method = script.split_text(r.text, engine.bank, ensure_llm=ensure_llm, alias=engine.aliases(), log=say, narrator=engine.narrator())
         unknown = sorted({l["label"] for l in lines if (l["label"] not in engine.bank or l["label"] == engine.narrator()) and l["label"] not in ("NARRATOR", "OTHER")})
-        return {"lines": lines, "method": method, "unknown": unknown, "cast": {}}
+        out = {"lines": lines, "method": method, "unknown": unknown, "cast": {}}
+        if r.chapter is not None:
+            try:
+                lang = shelf.lang(books.OWN, r.chapter, r.text)
+            except KeyError as ex:
+                raise HTTPException(404, "no such chapter") from ex
+            for line in lines:
+                if hint := book_hint(line["text"], lang):
+                    line["lang"] = hint
+            out["lang_auto"] = detect(r.text)
+        return out
 
     @app.post("/api/cast")
     def recast(r: CastReq):

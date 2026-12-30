@@ -126,7 +126,7 @@ def chapter_project(workspace, book_id, chapter, store: ProjectStore, artifacts:
     lines, _ = shelf.view(book_id, c["n"])
     name = name or f"{book['title']} · {c['title']}"[:200]
     return lines_to_project(workspace, lines, store, artifacts, name, {"book": book_id, "chapter": c["n"]}, pace,
-                            book.get("lang") or None, track=c["title"])
+                            shelf.lang(book_id, c["n"]), track=c["title"])
 
 
 def own_to_project(workspace, lines, store: ProjectStore, artifacts: ArtifactStore, name=None, pace: dict | None = None,

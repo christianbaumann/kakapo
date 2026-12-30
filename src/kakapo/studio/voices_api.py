@@ -440,7 +440,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             own, mentions = design.book_evidence(shelf, r.book, character)
             text = " ".join([x["text"] for x in own] + mentions[:10]) or desc
             lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([text])
-            spoken = resolve(text, book_hint(text, b.get("lang")), r.lang, default=lang)
+            spoken = resolve(text, book_hint(text, shelf.lang(r.book)), r.lang, default=lang)
             mains = design.main_voices(b, shelf.character_counts(r.book), character)
             name = (r.name or "").strip() or design.voice_name(engine, cards, character, b["title"], r.book)
             spec = {"character": character, "name": name, "description": desc, "profile": prof, "lines": own, "lang": lang,

@@ -172,3 +172,27 @@ def test_cannot_undo_script_choice_after_a_split(desk, studio, tmp_path):
     act(desk, applied, undo=True, status=409)
     assert shelf.get(book["id"])["simplify"] is False
     assert shelf.state(book["id"], 1)["lines"][0]["text"] == "保留本段"
+
+
+def test_book_language_is_chosen_and_undone(desk, studio):
+    ctx = context(studio)
+    shelf = studio.workflow.shelf
+    before = shelf.get(ctx["book"])
+    applied = act(desk, preview(desk, ctx, "book_settings", lang="de"))
+    assert shelf.get(ctx["book"])["lang_set"] == "de"
+    act(desk, applied, undo=True)
+    assert shelf.get(ctx["book"]) == before
+    preview(desk, ctx, "book_settings", lang="auto", status=409)
+    preview(desk, ctx, "book_settings", lang="German please", status=422)
+
+
+def test_personal_chapter_language_is_chosen_without_renaming(desk, studio):
+    shelf = studio.workflow.shelf
+    n = shelf.own()["chapters"][0]["n"]
+    shelf.own_text(n, "An untitled first line.")
+    ctx = context(studio, book=books.OWN, chapter=n)
+    before = shelf.get(books.OWN)
+    applied = act(desk, preview(desk, ctx, "chapter_settings", lang="de"))
+    assert shelf.chapter(shelf.get(books.OWN), n) == {**shelf.chapter(before, n), "lang_set": "de"}
+    act(desk, applied, undo=True)
+    assert shelf.get(books.OWN) == before

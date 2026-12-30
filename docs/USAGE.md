@@ -186,6 +186,8 @@ Separate the vocal from the backing. Select the isolated vocal and choose **Chan
 
 For a more detailed production, open [Scene plan](ASSISTANT.md#produce-scenes-from-a-book) in a saved chapter. Plan the performances and sounds in stages, adjust the pauses and compare previews. After applying the scene, **Continue with chapters** lets you review and approve a batch of prepared chapters.
 
+**Language.** A book is read in the language its file names. Without one, German text is detected; other text is read as before. To correct it, choose **Language** in the book's chapter list, or under your own chapter's text. AI Kakapo can set it too. **Automatic** undoes the choice. Lines that already have audio keep their language.
+
 ### Design a voice
 
 Choose **Design** next to a speaker or **Design a Voice** in the sidebar. Describe sound and delivery, for example “Low, weathered voice, slow pace, a catch before the last word.” Audition the result on dialogue before assigning it. The bundled Breeze TTS 2 integration is for research and noncommercial use on Apple silicon.

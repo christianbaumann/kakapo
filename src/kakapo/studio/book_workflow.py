@@ -223,7 +223,7 @@ class BookWorkflow:
             own, mentions = design.book_evidence(self.shelf, bid, c)
             texts = [x["text"] for x in own] + mentions[:10]
             lang = design.lang_of(texts)
-            spoken = resolve(" ".join(texts), book_hint(" ".join(texts), book.get("lang")), default=lang)
+            spoken = resolve(" ".join(texts), book_hint(" ".join(texts), self.shelf.lang(bid)), default=lang)
             if r.get("design") == "extra":
                 name = design.extra_name(prof.get("gender"), prof.get("age"), lang)
                 extras[c] = name
@@ -279,7 +279,7 @@ class BookWorkflow:
 
         req = line.get("req") or line
         text = req["text"]
-        lang = resolve(text, req.get("lang"), line.get("lang"), book_hint(text, self.shelf.get(bid).get("lang")))
+        lang = resolve(text, req.get("lang"), line.get("lang"), book_hint(text, self.shelf.lang(bid, n)))
         audio = os.path.join(self.engine.root, path)
         details = {}
         with self.checker_lock:

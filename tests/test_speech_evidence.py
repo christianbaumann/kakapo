@@ -88,7 +88,7 @@ def test_book_checks_only_use_a_ready_recognizer_in_the_chapter_policy():
     workflow.engine = SimpleNamespace(root="/tmp")
     workflow.takes = Mock()
     workflow.shelf = Mock()
-    workflow.shelf.get.return_value = {"lang": "fr"}
+    workflow.shelf.lang.return_value = "fr"
     project = workflow.shelf.chapters.find.return_value
     plans = workflow.plans = Mock()
     plans.ready.return_value = {"demo"}

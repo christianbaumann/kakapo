@@ -103,7 +103,7 @@ def test_a_line_is_checked_by_a_recogniser_that_declares_its_language(tmp_path, 
     workflow.checker, workflow.checker_lock = Scorer(), Lock()
     workflow.engine = SimpleNamespace(root=str(tmp_path))
     workflow.takes, workflow.shelf, workflow.plans = Mock(), Mock(), plans
-    workflow.shelf.get.return_value = {"lang": lang}
+    workflow.shelf.lang.return_value = lang
     workflow.shelf.chapters.find.return_value = SimpleNamespace(policy="personal")
 
     check = workflow.check_line("take.wav", {"req": {"text": text}}, "book", 1)

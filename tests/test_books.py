@@ -1004,3 +1004,88 @@ class BookApiTest(BookApiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+GERMAN = "Kapitel 1\n\nIch habe die ganze Nacht nicht geschlafen, und jetzt bin ich sehr müde.\n\n„Nein.“\n"
+
+
+def german_txt(folder):
+    path = os.path.join(folder, "german.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(GERMAN)
+    return path
+
+
+class BookLanguageTest(WorkspaceCase):
+    def test_a_choice_beats_the_metadata_and_the_metadata_beats_detection(self):
+        shelf = books.Shelf(self.ws)
+        bid = shelf.add(german_txt(self.ws), "german.txt")["id"]
+        self.assertEqual(shelf.lang(bid, 1), "de")  # detected
+        shelf.save({**shelf.get(bid), "lang": "en-GB"})
+        self.assertEqual((shelf.lang(bid, 1), shelf.auto_lang(bid)), ("en", "en"))
+        shelf.update(bid, lang="fr")
+        self.assertEqual((shelf.lang(bid, 1), shelf.lang(bid), shelf.auto_lang(bid)), ("fr", "fr", "en"))
+        shelf.update(bid, lang="")
+        self.assertEqual(shelf.lang(bid, 1), "en")
+        self.assertNotIn("lang_set", shelf.get(bid))
+        with self.assertRaises(ValueError):
+            shelf.update(bid, lang="not a language")
+        with self.assertRaises(ValueError):
+            shelf.update(bid, chapters=[{"n": 1, "lang": "de"}])  # a book has one language
+
+    def test_each_chapter_of_your_own_has_its_own_language(self):
+        shelf = books.Shelf(self.ws)
+        n = shelf.own()["chapters"][0]["n"]
+        self.assertIsNone(shelf.lang(books.OWN, n))
+        shelf.own_text(n, GERMAN)
+        other = shelf.own_add()
+        shelf.own_text(other, "It was a cold day.")
+        self.assertEqual((shelf.lang(books.OWN, n), shelf.lang(books.OWN, other)), ("de", None))
+        shelf.update(books.OWN, chapters=[{"n": n, "lang": "en"}])
+        self.assertEqual((shelf.lang(books.OWN, n), shelf.lang(books.OWN, other)), ("en", None))
+        shelf.update(books.OWN, chapters=[{"n": n, "lang": ""}])
+        self.assertEqual(shelf.lang(books.OWN, n), "de")
+
+
+class BookLanguageApiTest(BookApiCase):
+    def lines(self, *texts):
+        return [{"label": "NARRATOR", "voice": "NARRATOR", "text": x, "mood": "auto", "req": {"text": x, "voice": "NARRATOR"}} for x in texts]
+
+    def generate(self, bid):
+        self.client.post("/api/books/run", json={"book": bid, "chapters": [1], "steps": ["generate"]})
+        self.assertEqual(self.wait()["state"], "done")
+        return self.client.get(f"/api/books/{bid}/chapters/1").json()
+
+    def test_a_german_text_book_is_read_in_german_and_a_choice_moves_only_lines_without_audio(self):
+        bid = self.upload(german_txt(self.ws)).json()["id"]
+        url = f"/api/books/{bid}"
+        self.assertEqual(self.client.get(url).json()["lang_auto"], "de")
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("„Nein.“")})
+        made = self.generate(bid)["lines"]
+        self.assertEqual(made[0]["req"]["lang"], "de")
+        self.client.put(url + "/chapters/1/lines", json={"lines": made + self.lines("„Doch.“")})
+        # the page saves the hint it was given with the line
+        shown = self.client.get(url + "/chapters/1").json()["lines"]
+        self.assertEqual(shown[1]["lang"], "de")
+        shown[1]["req"]["lang"] = "de"
+        self.client.put(url + "/chapters/1/lines", json={"lines": shown})
+        self.assertEqual(self.client.patch(url, json={"lang": "en"}).json()["lang_set"], "en")
+        chosen = self.client.get(url + "/chapters/1").json()["lines"]
+        self.assertEqual((chosen[0]["req"], chosen[0]["key"], chosen[0]["res"]["path"]), (made[0]["req"], made[0]["key"], made[0]["res"]["path"]))
+        self.assertEqual(chosen[1]["lang"], "en")
+        self.client.patch(url, json={"lang": ""})
+        lines = self.generate(bid)["lines"]
+        self.assertEqual([x["req"]["lang"] for x in lines], ["de", "de"])
+
+    def test_pasted_german_text_is_split_into_german_lines(self):
+        url = f"/api/books/{books.OWN}"
+        n = self.client.get(url).json()["chapters"][0]["n"]
+        split = self.client.post("/api/parse", json={"text": GERMAN, "chapter": n}).json()
+        self.assertEqual(({x["lang"] for x in split["lines"]}, split["lang_auto"]), ({"de"}, "de"))
+        self.assertNotIn("lang", self.client.post("/api/parse", json={"text": "It was a cold day.", "chapter": n}).json()["lines"][0])
+        self.client.put(f"{url}/chapters/{n}/lines", json={"text": GERMAN, "lines": self.lines("„Nein.“")})
+        ch = self.client.get(f"{url}/chapters/{n}").json()
+        self.assertEqual((ch["lines"][0]["lang"], ch["chapter"]["lang_auto"]), ("de", "de"))
+        self.assertEqual(self.client.patch(url, json={"chapters": [{"n": n, "lang": "en"}]}).status_code, 200)
+        ch = self.client.get(f"{url}/chapters/{n}").json()
+        self.assertEqual((ch["lines"][0]["lang"], ch["chapter"]["lang_set"]), ("en", "en"))

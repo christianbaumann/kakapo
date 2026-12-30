@@ -29,7 +29,8 @@ class BookPatch(BaseModel):
     title: str | None = None
     author: str | None = None
     simplify: bool | None = None  # read a Traditional Chinese book in Simplified characters
-    chapters: list[dict] | None = None  # [{n, title?, include?}]
+    lang: str | None = None  # the language a book is read in; "": automatic
+    chapters: list[dict] | None = None  # [{n, title?, include?, lang? (a chapter of your own)}]
     characters: dict[str, str] | None = None  # character -> voice
     casting_options: CastingOptions | None = None
     narrator: str | None = None
@@ -291,6 +292,7 @@ def mount(app, workflow: BookWorkflow, library, url_of):
         with shelf.lock:
             require_book(shelf, bid)
             b = shelf.summary(bid)
+            lang_auto = None if bid == books.OWN else shelf.auto_lang(bid)
         for c in b["chapters"]:  # each chapter's MP3, as the chapter view gives it: the iPhone app plays the book from this list
             export = c["progress"]["exported"]
             c["export_url"] = url_of(os.path.join(shelf.path(bid, "export"), export)) if export else None
@@ -298,7 +300,8 @@ def mount(app, workflow: BookWorkflow, library, url_of):
         active = options(saved, saved=True)
         unavailable = saved.get("policy") if active["policy"] != saved.get("policy") else None
         return {**b, **cover_urls(b), "casting_options": active, "casting_policies": sorted(policy.POLICIES), "unavailable_policy": unavailable,
-                "estimate_s_per_char": shelf.stats()["split_s_per_char"], "casting": casting_of(b), "can_design": breeze_ready()}
+                "estimate_s_per_char": shelf.stats()["split_s_per_char"], "casting": casting_of(b), "can_design": breeze_ready(),
+                "lang_auto": lang_auto}
 
     @app.get("/api/books/job")
     def book_job():
@@ -368,9 +371,11 @@ def mount(app, workflow: BookWorkflow, library, url_of):
 
     @app.patch("/api/books/{bid}")
     def patch_book(bid: str, r: BookPatch):
-        shelf_book_or_404(bid)
+        require_book(shelf, bid)
+        if bid == books.OWN and (r.model_dump(exclude_none=True).keys() - {"chapters"} or any(x.keys() - {"n", "lang"} for x in r.chapters or [])):
+            shelf_book_or_404(bid)  # only its chapters' language is changed here
         try:
-            shelf.update(bid, r.title, r.author, r.simplify, r.chapters, r.characters, r.casting,
+            shelf.update(bid, r.title, r.author, r.simplify, r.chapters, r.characters, r.casting, lang=r.lang,
                          casting_options=r.casting_options.model_dump(exclude_none=True) if r.casting_options else None, narrator=r.narrator,
                          script_mode=r.script_mode, stage_directions=r.stage_directions, script_options=r.script_options)
         except KeyError as ex:
@@ -480,11 +485,12 @@ def mount(app, workflow: BookWorkflow, library, url_of):
             offers = votes.offers(bid, n)
             progress = shelf.progress(bid, n)
             text = shelf.text(bid, n)
+            lang, lang_auto = shelf.lang(bid, n), shelf.auto_lang(bid, n)
         zh = b.get("lang", "zh").startswith("zh") or not b.get("lang")
-        c = {**c, "minutes": round(books.audio_minutes(c["chars"], zh), 1)}
+        c = {**c, "minutes": round(books.audio_minutes(c["chars"], zh), 1), "lang_auto": lang_auto}
         clip_text = {r["id"]: r.get("text", "") for refs in engine.bank.values() for r in refs}  # as the bank has them now
         for x in lines:
-            if not x["res"] and not x.get("lang") and (hint := books.book_hint(x["text"], b.get("lang"))):
+            if not x["res"] and not x.get("lang") and (hint := books.book_hint(x["text"], lang)):
                 x["lang"] = hint
             if isinstance(x.get("takes"), list):
                 x["takes"] = [history_entry(take) for take in x["takes"]]
