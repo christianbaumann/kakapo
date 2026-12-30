@@ -336,7 +336,8 @@ they are read, the characters and their voices), `text/<n>.txt`, the cover and a
   audio, re-reading the chapter before each line so the page's changes count; a failure is recorded and the run goes on;
   each result is checked by Paraformer and compared with the text by sound: numbers written out, toneless pinyin; the
   recogniser is the recognition plugin's worker, a memory resident of the steps' pool, when it is set up, so the studio
-  process does not load Paraformer itself: `speech_models.Scorer.transcribe`, the "judge" step), and
+  process does not load Paraformer itself: `speech_models.Scorer.transcribe`, the "judge" step; another language goes to
+  a recogniser that declares it, and German is compared by words with number words read as digits, `german_numbers.py`), and
   export (ffmpeg: the lines with their pauses, each line first brought to within 2 dB of the chapter's median loudness
   less what was asked of it (tts/joining.py level_gains), loudnorm to -20 LUFS / -3 dB peaks, ID3 tags and the square cover).
   Pause stops after the current line; stop also cancels it. The measured speeds (LLM seconds per character, speech
