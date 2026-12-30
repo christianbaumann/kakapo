@@ -18,7 +18,9 @@ def test_the_built_in_rules_are_unchanged_without_options():
                                   "Am Ende des 19. Jahrhunderts begann es.",
                                   "Am 3. October reisten wir ab.", "Sie gehört zur 7. Feldkompagnie.", "Er starb am 1. Sept. 1870 dort.",
                                   "Es war sein 50. Geburtstag.", "Sie kämpften im 2. Jägerbataillon.",
-                                  "Er starb im 34. Lebensjahre in Rom.", "Das war unter der 12. Dynastie."])
+                                  "Er starb im 34. Lebensjahre in Rom.", "Das war unter der 12. Dynastie.",
+                                  # two digits: one digit never ends a sentence anyway
+                                  "Er wohnt im 13. Stock.", "Lies das 12. Kapitel.", "Ich rufe zum 10. Mal an."])
 def test_german_abbreviations_and_ordinals_do_not_end_a_sentence(text):
     assert script.sentences(text, True) == [text]
 
