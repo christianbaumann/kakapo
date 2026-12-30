@@ -281,6 +281,14 @@ class MusicAndEffectsTest(PlanCase):
         self.assertEqual(missing["zh"], "这里没有模型支持中文；这里的模型支持英语。")
         self.assertEqual(self.ex.choice({"op": "sfx/1", "args": {"prompt": "a door slams", "dur_s": 1}}, self.project())[0].id, "test.sfx")
 
+    def test_a_german_description_or_lyric_asks_for_no_german_model(self):
+        from kakapo.ops.bindings import BINDINGS
+
+        rain = "Der Regen fällt auf das Dach und es donnert."
+        sfx, music = BINDINGS["sfx/1"], BINDINGS["music/1"]
+        self.assertEqual(sfx.needs({"op": "sfx/1", "args": {"prompt": rain, "dur_s": 1}}), ["lang:en", "length:1"])
+        self.assertEqual(music.needs({"op": "music/1", "args": {"prompt": "slow piano", "lyrics": rain, "dur_s": 1}}), ["lang:en", "length:1"])
+
     def test_a_step_longer_than_a_model_makes_goes_to_one_that_can(self):
         """No fixed length for every model: each declares the most it makes at once ([op] max_s)."""
         from pathlib import Path

@@ -81,8 +81,13 @@ def book_hint(text, locale):
     return lang
 
 
+def script_hint(text, default=None):
+    """The writing system's usual language, for text that is not speech: a description may be in any."""
+    return _HINTS.get(script(text), default)
+
+
 def resolve(text, *hints, default=None):
     for hint in hints:
         if code := tag(hint):
             return code
-    return detect(text) or _HINTS.get(script(text), default)
+    return detect(text) or script_hint(text, default)
