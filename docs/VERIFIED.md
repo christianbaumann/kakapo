@@ -142,20 +142,23 @@ listening is pending.** CosyVoice3 runs on Apple silicon only.
 - **Length.** The 13 German lines took 83 s (female) and 88 s (male); VoxCPM2 took 69 s and 72 s.
 - **Volume.** RMS level over the 39 lines of a voice, standard deviation: female 1.9 dB, male 1.8 dB (VoxCPM2 1.7 and
   2.4). The English translation: 1.2 dB and 1.3 dB. Within one run of the German lines, loudest and quietest were
-  4.5–7.4 dB apart. No sample clipped. The mean of the three German sentences a volume target is relative to was 2.0 dB
-  (female) and 0.5 dB (male) above the mean of the lines.
+  4.5–7.4 dB apart. The model's vocoder limits its output to 0.99 of full scale (`audio_limit`), and 18 of the 78 German
+  line files reach that limit. The mean of the three German sentences a volume target is relative to was 2.0 dB (female)
+  and 0.5 dB (male) above the mean of the lines.
 - **Direction words** go to the model's instruct mode as an English sentence around the words. Against no words (which
   uses another mode, zero-shot, so the mode is part of each difference), female / male voice:
 
   | Words | Level (dB) | Words | Level (dB) |
   | --- | --- | --- | --- |
-  | `angry, loud` | +5.5 / +3.7 | `wütend, laut` | +4.0 / +2.2 |
-  | `sad, quiet` | +0.8 / −1.4 | `traurig, leise` | −0.2 / −0.6 |
-  | `whisper` | +4.4 / +2.7 | `flüsternd` | +0.8 / −0.9 |
+  | `angry, loud` | +5.5 / +3.7 | `wütend, laut` | +4.0 / +2.3 |
+  | `sad, quiet` | +0.8 / −1.4 | `traurig, leise` | −0.1 / −0.6 |
+  | `whisper` | +4.5 / +2.8 | `flüsternd` | +0.8 / −0.8 |
   | `fast, hurried` | +5.2 / +2.7 | `schnell, hastig` | +4.6 / +2.2 |
 
   A directed line was also longer (3.5–5.0 s against 3.0–3.3 s), except `fast, hurried` (2.8 s). `whisper` did not get
-  quieter. The recogniser heard none of the direction words spoken. Acoustic measures only, four seeds.
+  quieter. The recogniser heard none of the direction words spoken. Acoustic measures only, four seeds. Female and male
+  directed takes are not independent: their lengths are identical per seed, likely because instruct mode omits the
+  clip's words, so the two columns are not two samples.
 
 ## Historical Director model checks
 
