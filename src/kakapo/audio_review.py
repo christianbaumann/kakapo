@@ -105,13 +105,22 @@ def _english_cardinal(heard):
     return tokens(left) + spelled + tokens(right)
 
 
-def _german_seek(text, words, language):
+def _german_seek(text, heard, words, language):
     """Start of the first word that differs once numbers are read alike. Positions among the raw tokens would not line up."""
-    def listened(count):
-        return comparison(text, " ".join(word for word, _, _ in words[:count]), language)
+    # Cut the transcript itself after each aligned word: joining words would split a number the aligner split ("3", ",5").
+    heard, ends = heard.casefold(), [0]
+    for word, _, _ in words:
+        start = heard.find(word.casefold(), ends[-1])
+        if start < 0:
+            return None
+        ends.append(start + len(word.casefold()))
+    ends[-1] = len(heard)
 
-    said, heard, _ = listened(len(words))
-    at = next((i for i, (x, y) in enumerate(zip(said, heard)) if x != y), min(len(said), len(heard)))
+    def listened(count):
+        return comparison(text, heard[: ends[count]], language)
+
+    said, spoken, _ = listened(len(words))
+    at = next((i for i, (x, y) in enumerate(zip(said, spoken)) if x != y), min(len(said), len(spoken)))
     # the longest run of words before the difference: "drei Komma fünf" is one unit, so counts can shrink
     count = next(n for n in range(len(words), -1, -1) if len(listened(n)[1]) <= at)
     return words[min(count, len(words) - 1)][1]
@@ -147,7 +156,7 @@ def _transcript_check(text, heard, words, language, references):
     times = [(token, start) for word, start, _ in words for token in spoken(word)]
     at = None
     if times and [t for t, _ in times] == observed:
-        at = _german_seek(text, words, language) if german and kind == "words" else times[min(index, len(times) - 1)][1]
+        at = _german_seek(text, heard, words, language) if german and kind == "words" else times[min(index, len(times) - 1)][1]
     return dict(code=kind, action=action, at=at)
 
 

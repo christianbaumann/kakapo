@@ -147,3 +147,14 @@ def test_studio_review_seeks_the_wrong_german_word_not_a_number_that_matches(tex
     words = [(word, i, i + .5) for i, word in enumerate(heard.split())]
     issue, = audio_review.review(SIGNAL, text, heard=heard, words=words, language="de")["issues"]
     assert issue["at_s"] == at
+
+
+@pytest.mark.parametrize("text, heard, aligned, at", [
+    ("Es sind 3,5 Meter lang", "es sind 3,5 Meter breit", "es sind 3 ,5 Meter breit", 5),
+    ("Die Straße ist 5 Meter lang", "Die Straße ist fünf Meter breit.", "die strasse ist fünf meter breit", 5),
+    ("Am 23. Mai kam er", "am dreiundzwanzigsten Mai kam sie", "am 23 Mai kam sie", None),
+])
+def test_studio_review_maps_the_seek_position_onto_the_aligners_words(text, heard, aligned, at):
+    words = [(word, i, i + .5) for i, word in enumerate(aligned.split())]
+    issue, = audio_review.review(SIGNAL, text, heard=heard, words=words, language="de")["issues"]
+    assert issue["at_s"] == at
