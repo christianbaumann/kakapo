@@ -1077,6 +1077,15 @@ class BookLanguageApiTest(BookApiCase):
         lines = self.generate(bid)["lines"]
         self.assertEqual([x["req"]["lang"] for x in lines], ["de", "de"])
 
+    def test_a_made_line_keeps_its_audio_when_the_book_runs_in_another_language(self):
+        bid = self.upload(german_txt(self.ws)).json()["id"]
+        url = f"/api/books/{bid}"
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("„Nein.“")})
+        made = self.generate(bid)["lines"][0]
+        self.client.patch(url, json={"lang": "en"})
+        again = self.generate(bid)["lines"][0]
+        self.assertEqual((again["req"], again["key"], again["res"]["path"]), (made["req"], made["key"], made["res"]["path"]))
+
     def test_pasted_german_text_is_split_into_german_lines(self):
         url = f"/api/books/{books.OWN}"
         n = self.client.get(url).json()["chapters"][0]["n"]
