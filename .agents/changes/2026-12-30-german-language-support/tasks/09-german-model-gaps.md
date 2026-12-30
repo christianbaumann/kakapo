@@ -1,5 +1,6 @@
 ---
 id: 09
+status: done
 dependencies: []
 ---
 
@@ -17,12 +18,18 @@ dependencies: []
 
 ## Work
 
-* [ ] Per gap: candidates with German support quoted from the source, licence, platforms, memory
-* [ ] Propose one follow-up task per candidate worth a listening test
-* [ ] Document what is not available in German
+* [x] Per gap: candidates with German support quoted from the source, licence, platforms, memory
+* [x] Propose one follow-up task per candidate worth a listening test
+* [x] Document what is not available in German
 
 ## Verification
 
-* [ ] Every claim has a source link
-* [ ] Each of the three gaps has a candidate or a documented limit
-* [ ] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
+* [x] Every claim has a source link
+* [x] Each of the three gaps has a candidate or a documented limit
+* [x] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
+
+## Notes
+
+* Result: `research.md`; `docs/USAGE.md`, "Not supported in German"
+* Verified: second agent opened the source links (licence texts not opened, no model run); docs tests also with `KAKAPO_BACKEND=cuda`
+* Follow-ups proposed in `research.md` (10-13), not created as tasks
