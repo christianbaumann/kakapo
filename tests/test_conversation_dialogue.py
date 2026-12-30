@@ -219,6 +219,19 @@ def test_renderer_language_fallback_has_no_tools_and_rechecks_acoustic_data(desk
     assert not sfx.workflow.plans.jobs and not chapter_strip.shown(_project(sfx))
 
 
+@pytest.mark.parametrize("translation", ["A dog barks in the distance", "Ein Hund bellt nicht weit weg."])
+def test_a_german_description_is_translated_for_an_english_only_model(desk, sfx, local, monkeypatch, translation):
+    monkeypatch.setattr(sfx.workflow.plans, "local_choice", lambda op, needs, ready, project: needs == ["lang:en"])
+    queue, _ = local
+    queue.extend(["plan", "sound", dict(source="generate", role="effects", description="Ein Hund bellt in der Ferne."), translation])
+    result = book(desk, sfx, "Ich möchte hier einen Hund hören.")
+    if translation.startswith("A dog"):
+        assert result["details"][1] == translation
+    else:
+        assert result["action"] == "clarify" and "token" not in result
+    assert not queue
+
+
 def test_real_long_audition_is_a_single_looped_take_and_undo_keeps_dialogue(desk, sfx, local):
     queue, _ = local
     p, store = desk.p, desk.store

@@ -126,11 +126,11 @@ class CloudDirector(Director):
         data = _context(frame, self.project, self.ctx)
         instructions = INSTRUCTIONS
         if "sfx/1" in menu.operations.values() and getattr(self.project, "id", None):
-            from kakapo.ops.bindings import written_in
+            from kakapo.language import resolve
 
             from .dialogue import sound_language
 
-            language = written_in(text)
+            language = resolve(text, default="und")
             renderer = sound_language(self.service.workflow.plans, self.project, language)
             if renderer != language:
                 instructions += f" Write sound effect descriptions in the renderer's supported language ({renderer})."

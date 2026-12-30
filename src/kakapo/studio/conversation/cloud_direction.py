@@ -45,7 +45,7 @@ def _prepare(service, grant, body):
     if body.role == "casting":
         proposal = Casting(skill, body.brief, source)
     else:
-        from kakapo.ops.bindings import written_in
+        from kakapo.language import resolve
         from kakapo.studio import cloud_scene, scene_direction
 
         from .dialogue import sound_language
@@ -54,7 +54,7 @@ def _prepare(service, grant, body):
         timing, limits = production.planning_context(service.workflow.plans, project, ids)
         numbered = [dict(line, id=str(i)) for i, line in enumerate(source, 1)]
         clock = {str(i): timing[key] for i, key in enumerate(ids, 1) if key in timing}
-        language = written_in(" ".join(line["text"] for line in source))
+        language = resolve(" ".join(line["text"] for line in source), default="und")
         renderer = sound_language(service.workflow.plans, project, language)
         proposal = cloud_scene.prepare(skill, body.brief, numbered, timing=clock, max_cue_s=limits,
                                        controls=scene_direction.controls(service.workflow.engine),

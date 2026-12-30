@@ -9,7 +9,7 @@ from copy import copy
 from fastapi import HTTPException
 
 from kakapo import activity, budgets, cancellation
-from kakapo.ops.bindings import written_in
+from kakapo.language import resolve
 from kakapo.studio import sound_request
 
 from . import agent, attachment_tools, drafts, goals, guards, guidance, harness, memory, model_catalog_ops, modes, planning, reference, registry, results, skills, tasks, views, workflows
@@ -679,7 +679,7 @@ class Dialogue:
         description = proposal.description
         if issue := sound_request.problem(description):
             return dict(action="clarify", title=self.t("Check the sound description", "检查声音描述"), detail=self.t(*issue))
-        lang = written_in(description)
+        lang = resolve(description, default="und")
         executor = self.studio.workflow.plans
         generated = proposal.source == "generate" or proposal.role == "effects"
         if not generated or sound_language(executor, self.model.project, lang) == lang:
@@ -694,7 +694,7 @@ class Dialogue:
         frame = dict(language="en", workspace=self.ctx["workspace"], selection={}, workflows=[], history=[],
                      reference={"description": description}, user=task + " Return just the sound description in English.")
         result = agent.write(self.model, frame, evidence={"renderer_prompt_language": "en"})
-        if (result.kind != "reply" or written_in(result.text) != "en"
+        if (result.kind != "reply" or resolve(result.text, default="und") != "en"
                 or not sound_request.nonverbal(result.text)):
             return self.invalid()
         return proposal.model_copy(update={"description": result.text})
