@@ -1,6 +1,6 @@
 ---
 id: 06
-status: blocked
+status: done
 dependencies:
 - 05
 ---
@@ -28,17 +28,15 @@ dependencies:
 
 ## Verification
 
-* [ ] The author has listened and accepted the audio (manual; not done without it)
+* [x] The author has listened and accepted the audio (manual; not done without it)
 * [x] `docs/VERIFIED.md` states the result and that NVIDIA is not checked
-* [ ] Volume of German lines is even
+* [x] Volume of German lines is even
 * [x] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
 
 ## Notes
 
-* Blocked: author's listening acceptance. Branch `task/2026-12-30-german-language-support-06` (pushed, not merged)
-* Audio: `.agents/worktrees/2026-12-30-german-language-support-06/outputs/german_listening/` (`f_01..13`, `m_01..13`); keep the worktree until heard
-* Listen especially to lines 6-10, male line 3, male lines 4 and 12 (quiet)
-* On accept: rebase, merge into the stage branch, set `status: done`
-* Qwen3-ASR word error 5.3% (about 3% with equivalent spellings accepted); level spread like English, single runs up to 9.9 dB apart (volume box left open)
+* Author listened and accepted (2026-12-30), including volume
+* Audio: `../listening/voxcpm2/` (local only, `*.wav` ignored); reference for task 07
+* Qwen3-ASR word error 5.3% (3.0% with equivalent spellings accepted); level spread like English, single runs up to 9.9 dB apart
 * German direction words showed no effect: no `de` degree vocabulary
-* Follow-ups found: `tts/degree.py` treats non-Han phrases as English; speech check still flags `ca.`, `bzw.`, `7:45 Uhr`; `voxcpm_text.pieces` can cut after `19.`; closing `“`/`«` not seen as sentence end
+* Follow-ups: `tts/degree.py` treats non-Han phrases as English; speech check still flags `ca.`, `bzw.`, `7:45 Uhr`; `voxcpm_text.pieces` can cut after `19.`; closing `“`/`«` not seen as sentence end
