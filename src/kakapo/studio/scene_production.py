@@ -298,7 +298,7 @@ def stage(studio, project, lines, scene, direct, expected, cancel, defaults, *, 
             lines[i]["res"] = reuse["results"][i]
         else:
             lines[i]["res"] = workflow.narration.book_line(request, None)
-    lang = workflow.shelf.get(bid).get("lang")
+    lang = workflow.shelf.lang(bid, n)
     cues = scene["plan"]["cues"]
     pauses = {x["line_id"] for x in scene["plan"]["directions"] if x.get("pause_before_s") is not None}
     kept = {i: lines[i]["production_gap_s"] for i in indices if lines[i]["id"] in pauses}
