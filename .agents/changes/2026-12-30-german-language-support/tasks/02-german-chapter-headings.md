@@ -1,5 +1,6 @@
 ---
 id: 02
+status: done
 dependencies: []
 ---
 
@@ -17,12 +18,19 @@ dependencies: []
 
 ## Work
 
-* [ ] Failing tests first
-* [ ] Match `Kapitel 3`, `Teil II`, `Prolog`, `Epilog`, `Vorwort`, `Erstes Kapitel`
+* [x] Failing tests first
+* [x] Match `Kapitel 3`, `Teil II`, `Prolog`, `Epilog`, `Vorwort`, `Erstes Kapitel`
 
 ## Verification
 
-* [ ] A plain-text German book is cut into its chapters
-* [ ] A prose line that starts with `Teil` or `Kapitel` mid-sentence is no heading
-* [ ] Existing heading tests are unchanged
-* [ ] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
+* [x] A plain-text German book is cut into its chapters
+* [x] A prose line that starts with `Teil` or `Kapitel` mid-sentence is no heading
+* [x] Existing heading tests are unchanged
+* [x] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
+
+## Notes
+
+* Verified: `tests/test_ebook.py`; 16 German, 6 English, 3 Chinese Gutenberg books (every added heading real, en/zh unchanged); tests also with `KAKAPO_BACKEND=cuda`
+* Beyond design: a `Teil` line without text prefixes the next title (`VOLUME`)
+* Not matched, follow-up candidates: `1. Kapitel`, `3. Teil`, `Kapitel Drei`, `Nachwort`, `Einleitung`, `Erstes Buch`
+* Possible false positive: short hard-wrapped line such as `Teil 2 Der Rest fehlte.`
