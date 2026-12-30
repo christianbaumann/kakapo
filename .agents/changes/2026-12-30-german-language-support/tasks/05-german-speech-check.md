@@ -1,5 +1,6 @@
 ---
 id: 05
+status: done
 dependencies: []
 ---
 
@@ -17,15 +18,22 @@ dependencies: []
 
 ## Work
 
-* [ ] Failing tests first
-* [ ] German number words without a new dependency: cardinals, ordinals, years, dates, decimal comma, thousands point
-* [ ] Normalise both sides in `comparison` for `de`; ignore ordinal inflection
-* [ ] Test that a `de` check selects a recogniser that declares `de` (stand-in for Qwen3-ASR)
+* [x] Failing tests first
+* [x] German number words without a new dependency: cardinals, ordinals, years, dates, decimal comma, thousands point
+* [x] Normalise both sides in `comparison` for `de`; ignore ordinal inflection
+* [x] Test that a `de` check selects a recogniser that declares `de` (stand-in for Qwen3-ASR)
 
 ## Verification
 
-* [ ] `Am 23. Mai 1989` and the spoken form compare without errors
-* [ ] A wrong number is still an error
-* [ ] A `de` line is checked by the `de` recogniser, not the Chinese one
-* [ ] Comparisons for other languages are unchanged
-* [ ] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
+* [x] `Am 23. Mai 1989` and the spoken form compare without errors
+* [x] A wrong number is still an error
+* [x] A `de` line is checked by the `de` recogniser, not the Chinese one
+* [x] Comparisons for other languages are unchanged
+* [x] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
+
+## Notes
+
+* Verified: `tests/test_german_numbers.py`, caller tests on both backends, three review rounds by a second agent
+* Deviation: `audio_review` (Studio Review) and `arena.error_rate` are normalised too; without them German lines were still flagged, the design names only `comparison`
+* Still give false errors: times, currency, units, `§`, Roman numerals, `minus`, millions with a remainder
+* Open (manual): behaviour on real Qwen3-ASR output, in the listening test
