@@ -21,6 +21,16 @@ Cloud chat and passage direction are optional in v0.6.0 and later. Local inferen
 
 **What leaves your computer?** Cloud chat sends messages, selected skill guidance and relevant text such as script lines or a timed transcript. Speaker and track names may be included. Passage direction also sends the approved brief and can include timing and voice controls. Recordings, voice samples, attachments and earlier chats stay local. The API key stays in memory for the connection. Provider charges and retention policies apply.
 
+### Not available in German
+
+The bundled models for these features do not list German.
+
+| Feature | Languages listed |
+| --- | --- |
+| Editing a line or recording with AI from a note (dots.tts.edit) | English, Chinese |
+| Mood scores for voice clips (MERaLiON-SER) | English, Chinese, Malay, Tamil |
+| Built-in voices (Kokoro 82M) | English, Chinese |
+
 ## Requirements
 
 | Platform | What you need |
