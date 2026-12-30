@@ -39,6 +39,9 @@ from kakapo.studio.book_workflow import BookWorkflow
     ("23.05.1989", "23. Mai 1989"),
     ("Im Jahr 1989", "im Jahr neunzehnhundert neunundachtzig"),
     ("zwei und hundert", "zwo und einhundert"),
+    ("der dritte Mann", "der dritten Mann"),
+    ("am ersten Tag", "am erste Tag"),
+    ("der achte Tag", "der achten Tag"),
 ])
 def test_written_and_spoken_german_numbers_are_the_same(written, spoken):
     for a, b in ((written, spoken), (spoken, written)):
@@ -68,6 +71,7 @@ def test_written_and_spoken_german_numbers_are_the_same(written, spoken):
     ("1914-1918", "neunzehnhundertvierzehn bis neunzehnhundertneunzehn"),
     ("12.000.000", "zwölf Milliarden"),
     ("die 80er", "die neunziger"),
+    ("1.05.", "eine fünfte"),
 ])
 def test_a_wrong_german_number_or_word_is_still_an_error(written, spoken):
     ref, heard, _ = comparison(written, spoken, "de")

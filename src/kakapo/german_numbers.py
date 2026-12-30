@@ -1,7 +1,7 @@
 """German numbers in one spelling, so a line's digits and the words a recogniser writes compare equal.
 
-Number words become digits and ordinals lose their inflection where the other text writes digits.
-Where both texts spell a word, an ordinal stays as spelled ("achte" is not "achten" or "acht").
+Number words become digits and ordinals lose their inflection. Where both texts spell a word, an
+ordinal is not a cardinal ("dritte" is not "drei") and "achte" may be a verb.
 """
 
 import re
@@ -25,6 +25,8 @@ _ARTICLES = {"ein", "eine", "einen", "einem", "einer", "eines"}
 _MONTHS = "januar februar märz april mai juni juli august september oktober november dezember".split()
 _MONTHS = {name: n for n, name in enumerate(_MONTHS, 1)} | {"jänner": 1}
 _SCALES = {"million": 10**6, "millionen": 10**6, "milliarde": 10**9, "milliarden": 10**9}
+_EIGHTH = {"achte", "achten", "achter", "achtes", "achtem"}  # also forms of the verb "achten"
+_DETERMINERS = _ARTICLES | set("der die das den dem des am im zum zur vom beim jeder jede jedes jeden jedem".split())
 _DATE_MONTH = "monat"  # marks the month of a written date, which may be read as a number or a name
 
 _RANGE = re.compile(r"(?<![\d.,-])(\d{1,4})[-–](\d{1,4})(?![\d-])")
@@ -125,6 +127,16 @@ def _is_fraction(token):
     return token.value.isdecimal() and token.kind in ("", "card")
 
 
+def _may_be_verb(tokens, i):
+    """An "achte" with no article before it."""
+    return tokens[i].word in _EIGHTH and (i == 0 or tokens[i - 1].word not in _DETERMINERS)
+
+
+def _is_one(tokens, i):
+    """A written 1 that an article may say; the day of a date is not one."""
+    return tokens[i].word == "1" and (i + 1 == len(tokens) or tokens[i + 1].kind != "date")
+
+
 def units(ref, heard):
     """The words of both texts, with numbers as digits where they say the same as the other text's."""
     pair = [_compounds([_token(u) for u in review_tokens(_written(text))]) for text in (ref, heard)]
@@ -141,10 +153,11 @@ def units(ref, heard):
                 kinds = {a.kind, b.kind}
                 if kinds == {"month", "date"}:
                     out[0][i], out[1][j] = a.value, b.value
-                elif "ord" in kinds and kinds <= {"ord", "card"}:
+                elif kinds == {"ord", "card"} or (kinds == {"ord"} and a.word != b.word
+                                                  and (_may_be_verb(ref_tokens, i) or _may_be_verb(heard_tokens, j))):
                     out[0][i], out[1][j] = a.word, b.word
-            elif a.word == "1" and b.word in _ARTICLES:
+            elif _is_one(ref_tokens, i) and b.word in _ARTICLES:
                 out[1][j] = "1"
-            elif b.word == "1" and a.word in _ARTICLES:
+            elif _is_one(heard_tokens, j) and a.word in _ARTICLES:
                 out[0][i] = "1"
     return out[0], out[1]
