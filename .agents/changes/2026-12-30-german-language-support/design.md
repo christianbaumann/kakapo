@@ -30,7 +30,7 @@ missed    23. Mai,      prompts         zh/en only       Qwen3-ASR has de
 
 ## Scope and stages
 
-One task in `tasks/` per PR. Stage 2 (German UI) has no tasks until it has its own design.
+One PR per stage, as listed in #35; the tasks in `tasks/` are commits on the stage 1 branch. Stage 2 (German UI) has no tasks until it has its own design.
 
 ```text
 01 split rules      (script.py)       independent
@@ -56,8 +56,8 @@ Shelf.lang(bid, n)    user choice, book metadata, detect(chapter text)
 
 ### Parity, delivered in two stages
 
-- **Decision:** German matches English and Chinese, including the UI. Content first, UI in separate PRs.
-- **Reason:** Small reviewable PRs. Upstream can take content without a third UI language.
+- **Decision:** German matches English and Chinese, including the UI. Content first, UI second, one PR each.
+- **Reason:** No unnecessary upstream PRs. Upstream can take content without a third UI language.
 - **Trade-offs:** German users keep an English UI until stage 2. Stage 2 adds a string to every later change.
 
 ### Two speech models, chosen by ear
@@ -122,7 +122,7 @@ New plugins: licence files and facts, `verified = false`.
 
 ### Fork branches ready for upstream
 
-- **Decision:** Branch per PR from upstream `main` (`xiaozealer/kakapo`), pushed to the fork.
+- **Decision:** One branch per stage from upstream `main` (`xiaozealer/kakapo`), pushed to the fork.
 - **Reason:** Upstream contribution stays possible.
 - **Trade-offs:** Upstream process overhead, CLA acceptance by the author.
 
