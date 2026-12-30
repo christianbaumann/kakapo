@@ -20,7 +20,11 @@ def test_the_built_in_rules_are_unchanged_without_options():
                                   "Es war sein 50. Geburtstag.", "Sie kämpften im 2. Jägerbataillon.",
                                   "Er starb im 34. Lebensjahre in Rom.", "Das war unter der 12. Dynastie.",
                                   # two digits: one digit never ends a sentence anyway
-                                  "Er wohnt im 13. Stock.", "Lies das 12. Kapitel.", "Ich rufe zum 10. Mal an."])
+                                  "Er wohnt im 13. Stock.", "Lies das 12. Kapitel.", "Ich rufe zum 10. Mal an.",
+                                  "Im 20. Jh. Berlins wuchs viel.", "Am 12. Jan. 1870 ging er.", "Am 12. Feb. 1870 ging er.",
+                                  "Am 12. Aug. 1870 ging er.", "Am 12. Nov. 1870 ging er.", "Am 12. Septbr. 1870 ging er.",
+                                  "Er wohnt in der Hauptstr. 4 oben.", "Dann kam Hr. Meier herein.", "Dann kam Fr. Meier herein.",
+                                  "Das steht in Bd. 12 der Ausgabe."])
 def test_german_abbreviations_and_ordinals_do_not_end_a_sentence(text):
     assert script.sentences(text, True) == [text]
 
@@ -28,7 +32,11 @@ def test_german_abbreviations_and_ordinals_do_not_end_a_sentence(text):
 @pytest.mark.parametrize("text, cut", [("Es war 1989. Dann ging er.", ["Es war 1989.", "Dann ging er."]),
                                        ("Er zählte bis 12. Dann ging er.", ["Er zählte bis 12.", "Dann ging er."]),
                                        ("Das war 1914. August war heiß.", ["Das war 1914.", "August war heiß."]),
-                                       ("Er ist 12. Maier lacht.", ["Er ist 12.", "Maier lacht."])])
+                                       ("Er ist 12. Maier lacht.", ["Er ist 12.", "Maier lacht."]),
+                                       ("Er zahlte 3,50. August kam.", ["Er zahlte 3,50.", "August kam."]),
+                                       ("Es war 10:15. April begann.", ["Es war 10:15.", "April begann."]),
+                                       ("I met Jan. He left.", ["I met Jan.", "He left."]),
+                                       ("It took one hr. Then we left.", ["It took one hr.", "Then we left."])])
 def test_a_sentence_ending_in_a_number_still_ends(text, cut):
     assert script.sentences(text, True) == cut
 
@@ -42,7 +50,8 @@ def test_a_german_story_told_as_ich_is_first_person():
 
 
 def test_german_pronouns_are_not_characters():
-    assert {"ich", "du", "er", "sie", "es", "wir", "ihr", "mich", "mir", "ihn", "ihm"} <= script.RULES.pronouns
+    assert {"ich", "wir", "ihr", "mich", "ihn", "ihm"} <= script.RULES.pronouns
+    assert not {"du", "er", "es", "sie", "mir"} & script.RULES.pronouns  # also names: a voice called "Du" stays in the cast
 
 
 def test_words_are_added_and_numbers_replace():

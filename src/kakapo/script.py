@@ -18,7 +18,7 @@ NARRATION_NAMES = {"narrator", "the narrator", "narration", "旁白", "叙述者
 UNNAMED = {"other", "unknown", "someone", "speaker", "character", "未知", "其他", "其他角色", "某人", "无名", "不明"}  # no name given
 PRONOUNS = {"我", "俺", "咱", "你", "您", "他", "她", "它", "我们", "咱们", "你们", "他们", "她们",
             "i", "me", "you", "he", "him", "she", "her", "it", "we", "us", "they", "them",
-            "ich", "mich", "mir", "du", "dich", "dir", "er", "ihn", "ihm", "sie", "ihr", "ihnen", "es", "wir", "uns", "euch"}
+            "ich", "mich", "dich", "dir", "ihn", "ihm", "ihr", "ihnen", "wir", "uns", "euch"}  # not du, er, es, sie, mir: names too
 
 
 def spaced(text):
@@ -44,11 +44,12 @@ def _first_person(text):
 
 ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "etc", "no", "mt", "capt", "col", "gen", "lt", "sgt", "e.g", "i.e",
                  "nr", "bzw", "ca", "ggf", "vgl", "str", "evtl", "inkl", "bzgl", "sog", "frl", "mio", "mrd", "z.b", "d.h", "u.a",  # German
-                 "febr", "sept", "okt", "dez", "jahrh"}
+                 "febr", "feb", "aug", "sept", "septbr", "okt", "nov", "dez", "jahrh", "jh", "bd"}
+CAPITALISED_ABBREVIATIONS = {"Hr", "Fr"}  # Herr, Frau; "hr." is an hour and may end a sentence
 # nouns that "23." counts in German ("am 23. Mai"): that full stop does not end a sentence; compounds count by their last part
 ORDINAL_NOUNS = re.compile(
-    r"(?:Januar|Jänner|Februar|Feber|März|Merz|April|Mai|Juni|Junius|Juli|Julius|August|September|Oktober|October|November|Dezember|December"
-    r"|Jan|Febr|Aug|Sept|Okt|Nov|Dez|Jahrh|Jahrhunderts?|Jahrtausends?|Jahrzehnts?|Stock|Stockwerk|Etage|Kapitels?|Teil|Band|Akt|Szene|Auflage|Dynastie|Lebensjahre"
+    r"(?:Januar|Jänner|Februar|Feber|März|Merz|April|Mai|Juni|Junius|Juli|Julius|August|September|Septbr|Oktober|October|November|Dezember|December"
+    r"|Jan|Feb|Febr|Aug|Sept|Okt|Nov|Dez|Jh|Jahrh|Jahrhunderts?|Jahrtausends?|Jahrzehnts?|Stock|Stockwerk|Etage|Kapitels?|Teil|Band|Akt|Szene|Auflage|Dynastie|Lebensjahre"
     r"|Mal|Male|Klasse|Grad|Weltkriegs?|\w*(?:[Jj]ahr(?:es)?|[Tt]ag(?:es)?|[Kk]ompa(?:g)?nie|[Bb]ataillons?|[Rr]egiments?|[Dd]ivision|[Aa]rmee(?:korps)?))\b")
 MAX_LINE = {False: 60, True: 220}  # characters a line may reach when short pieces are joined: Chinese text / text with spaces
 STOPS = ".!?…؟۔।॥։።"  # what ends a sentence in text with spaces
@@ -167,6 +168,18 @@ def pairs(s):
     return out
 
 
+def _ordinal(before):
+    """True when before ends in a one or two digit number that is not the end of "3,50" or "10:15"."""
+    return bool(re.search(r"(?<![\w.])(?<!\d[,:])\d{1,2}$", before))
+
+
+def _german_short(before, word):
+    """German abbreviations that only their form or place tells apart: "Hr.", "Hauptstr.", and "Jan." in "12. Jan."
+    (alone it is a name)."""
+    return (word in CAPITALISED_ABBREVIATIONS or len(word) > 3 and word.lower().endswith("str")
+            or word == "Jan" and _ordinal(before.removesuffix(". Jan")) and before.endswith(". Jan"))
+
+
 def sentences(s, with_spaces, short=ABBREVIATIONS):
     """Cut a stretch of text after its sentence ends; the end marks, and the brackets or quote marks they close, stay with
     their sentence. A sentence end inside brackets or quote marks is not a cut: an aside in （…） stays in one line, so no
@@ -181,9 +194,9 @@ def sentences(s, with_spaces, short=ABBREVIATIONS):
             if not begins(s, m.end()):
                 continue
             word = re.search(r"([\w.]+)\.$", s[start:m.start() + 1])  # "Mr." or "J." before the space is not the end of a sentence
-            if word and (word.group(1).lower() in short or len(word.group(1)) == 1):
+            if word and (word.group(1).lower() in short or len(word.group(1)) == 1 or _german_short(s[start:m.start()], word.group(1))):
                 continue
-            if word and re.fullmatch(r"\d{1,2}", word.group(1)) and ORDINAL_NOUNS.match(s, m.end()):
+            if word and _ordinal(s[:m.start()]) and ORDINAL_NOUNS.match(s, m.end()):
                 continue
             if any(a < m.start() < b and b - a <= long_ for a, b in spans):  # inside a short aside or quote
                 continue
