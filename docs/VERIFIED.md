@@ -99,7 +99,7 @@ Kafka's "Die Verwandlung", with modern punctuation (one comma more than Gutenber
 guidance. It cloned two synthetic voices (female, male) from clips its own voice design made speaking German, three
 seeds each. A voice whose clip is in another language was not checked.
 
-**Listening acceptance by a person is pending. NVIDIA (`cuda`) was not checked in German.**
+**The author listened to the German audio and accepted it. NVIDIA (`cuda`) was not checked in German.**
 
 - **Recognition.** Qwen3-ASR 1.7B (MLX bf16) heard 5.3% of words wrong (52 of 990, numbers compared as
   `spoken_words.comparison` does for `de`): 1.4% for Kafka, 12.7% for numbers and abbreviations, 0% for dialogue.
