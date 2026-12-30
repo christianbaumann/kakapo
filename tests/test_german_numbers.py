@@ -42,6 +42,9 @@ from kakapo.studio.book_workflow import BookWorkflow
     ("der dritte Mann", "der dritten Mann"),
     ("am ersten Tag", "am erste Tag"),
     ("der achte Tag", "der achten Tag"),
+    ("1914 – 1918", "neunzehnhundertvierzehn bis neunzehnhundertachtzehn"),
+    ("1914 - 1918", "neunzehnhundertvierzehn bis neunzehnhundertachtzehn"),
+    ("1.000 – 2.000 Euro", "tausend bis zweitausend Euro"),
 ])
 def test_written_and_spoken_german_numbers_are_the_same(written, spoken):
     for a, b in ((written, spoken), (spoken, written)):
@@ -130,3 +133,17 @@ def test_the_listening_test_scores_german_by_words_read_as_numbers():
     assert arena.error_rate("schön", "schon", "de") == 0.2
     assert arena.error_rate("Am 23. Mai", "am 24. Mai", "de") > 0
     assert arena.error_rate("über", "ber", "en") == 0
+
+
+@pytest.mark.parametrize("text, heard, at", [
+    ("Am 23 Mai kam er", "am dreiundzwanzigsten Mai kam sie", 4),
+    ("Er hat 5 Hunde und eine Katze", "er hat fünf Hunde und eine Maus", 6),
+    ("Im Jahr 1989 kam er", "im Jahr neunzehnhundert neunundachtzig kam sie", 5),
+    ("3,5 Meter lang", "drei Komma fünf Meter breit", 4),
+    ("Am 23. Mai", "am vierundzwanzigsten Mai", 1),
+    ("Er kam 5 Mal", "er kam fünf", 2),
+])
+def test_studio_review_seeks_the_wrong_german_word_not_a_number_that_matches(text, heard, at):
+    words = [(word, i, i + .5) for i, word in enumerate(heard.split())]
+    issue, = audio_review.review(SIGNAL, text, heard=heard, words=words, language="de")["issues"]
+    assert issue["at_s"] == at

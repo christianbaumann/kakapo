@@ -105,6 +105,18 @@ def _english_cardinal(heard):
     return tokens(left) + spelled + tokens(right)
 
 
+def _german_seek(text, words, language):
+    """Start of the first word that differs once numbers are read alike. Positions among the raw tokens would not line up."""
+    def listened(count):
+        return comparison(text, " ".join(word for word, _, _ in words[:count]), language)
+
+    said, heard, _ = listened(len(words))
+    at = next((i for i, (x, y) in enumerate(zip(said, heard)) if x != y), min(len(said), len(heard)))
+    # the longest run of words before the difference: "drei Komma fünf" is one unit, so counts can shrink
+    count = next(n for n in range(len(words), -1, -1) if len(listened(n)[1]) <= at)
+    return words[min(count, len(words) - 1)][1]
+
+
 def _transcript_check(text, heard, words, language, references):
     """Keep spelling differences for inspection. Flag only differences the listener could hear."""
 
@@ -116,7 +128,8 @@ def _transcript_check(text, heard, words, language, references):
     observed = spoken(heard)
     if expected == observed or (language == "en" and expected == _english_cardinal(heard)):
         return None
-    if (language or "").partition("-")[0].lower() == "de":
+    german = (language or "").partition("-")[0].lower() == "de"
+    if german:
         said, listened, _ = comparison(text, heard, language)
         if said == listened:
             return None
@@ -134,7 +147,7 @@ def _transcript_check(text, heard, words, language, references):
     times = [(token, start) for word, start, _ in words for token in spoken(word)]
     at = None
     if times and [t for t, _ in times] == observed:
-        at = times[min(index, len(times) - 1)][1]
+        at = _german_seek(text, words, language) if german and kind == "words" else times[min(index, len(times) - 1)][1]
     return dict(code=kind, action=action, at=at)
 
 

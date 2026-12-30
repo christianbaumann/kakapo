@@ -29,7 +29,8 @@ _EIGHTH = {"achte", "achten", "achter", "achtes", "achtem"}  # also forms of the
 _DETERMINERS = _ARTICLES | set("der die das den dem des am im zum zur vom beim jeder jede jedes jeden jedem".split())
 _DATE_MONTH = "monat"  # marks the month of a written date, which may be read as a number or a name
 
-_RANGE = re.compile(r"(?<![\d.,-])(\d{1,4})[-–](\d{1,4})(?![\d-])")
+# the dash is spaced on both sides or on neither
+_RANGE = re.compile(r"(?<![\d.,-])(\d{1,4})(\s*)[-–]\2(\d{1,4})(?![\d-])")
 _DATE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?(?!\d)")
 _THOUSANDS_POINT = re.compile(r"(?<=\d)\.(?=\d{3}(?!\d))")
 _DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
@@ -96,7 +97,7 @@ def _written(text):
         return f" {day} {month}{_DATE_MONTH if 1 <= month <= 12 else ''} {m[3] or ''} "
 
     text = _DATE.sub(date, text or "")
-    text = _DECIMAL_COMMA.sub(".", _THOUSANDS_POINT.sub("", _RANGE.sub(r"\1 bis \2", text)))
+    text = _RANGE.sub(r"\1 bis \3", _DECIMAL_COMMA.sub(".", _THOUSANDS_POINT.sub("", text)))
     return text.replace("%", " Prozent ")
 
 
