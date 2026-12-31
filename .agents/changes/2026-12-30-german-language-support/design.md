@@ -54,7 +54,7 @@ Prototype built and tested, not yet in this structure.
 
 ## PR series
 
-One task file, one branch, one PR.
+One task file, one branch. Five PRs as announced in issue #35: PR 4 comes from the branch of task 14, which is built on task 13.
 
 | Task / PR | Content | Takes from prototype | Built on |
 |---|---|---|---|
@@ -66,8 +66,8 @@ One task file, one branch, one PR.
 | [15](tasks/15-voice-design.md) | voice design, starter voices (waits for listening) | 08 | 14 |
 
 ```text
-build     10, 12  ->  11, 13, 14  ->  15
-open PRs  10 -> 11 -> 12 -> 13 -> 14 -> 15
+build     10  ->  11, 13  ->  14 (on 13)  ->  15;  12 (on 11)
+open PRs  10 -> 11 -> 12 -> 13+14 -> 15
 ```
 
 The PR order is stricter than the build order: 12 follows 11, its error rates rely on the number comparison; 13 and 14 follow 12, detected German asks for a `de` speech model.
@@ -117,7 +117,7 @@ Behaviour found while building, to keep:
 
 ### Series of small PRs
 
-- **Decision:** Six PRs, one open at a time; the next one is prepared stacked on it.
+- **Decision:** Five PRs, one open at a time; the next one is prepared stacked on it.
 - **Reason:** The maintainer likes small PRs. Feedback on one PR changes one branch.
 - **Trade-offs:** Slower to the full feature. Rejected: one stage 1 PR; all five open at once. The fork rule is one task = one branch = one PR.
 
