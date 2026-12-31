@@ -45,7 +45,10 @@ def voice_profile(gender, age):
 
 
 class StarterReq(BaseModel):
-    lang: str = "en"  # the language of the starter voices' names and sentences: "en" or "zh"
+    lang: str = "en"  # the language of the starter voices' names and sentences: "en", "zh" or "de"
+    text: str = ""  # what is to be spoken, when the page has it: German text gets German voices
+    book: str = ""  # the open book, in place of text: German when the book is (Shelf.voice_lang)
+    chosen: str = ""  # the language chosen for text: it goes before what text reads like
 
 
 class BankReq(BaseModel):
@@ -97,6 +100,9 @@ class DesignReq(BaseModel):
     gender: str = ""  # male / female (or 男 / 女): checked against the voice's pitch, and on its card
     age: str = ""  # child / young / middle / old (or AGES)
     lang: str | None = None  # "en" / "zh": the language of its clips (default: the book's, else the description's)
+    text: str = ""  # a voice of no character: the text it is designed to speak; German text makes it speak German
+    reading: str = ""  # a voice of no character: the open book, in place of text
+    chosen: str = ""  # the language chosen for text: it goes before what text reads like
 
 
 class MoodsReq(BaseModel):
@@ -235,8 +241,15 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             raise HTTPException(400, "no speech model that designs voices is set up here yet: set one up under Models")
         if reason := jobs.bank_busy():
             raise HTTPException(409, reason)
+        from kakapo.language import detect, tag
+
+        if r.book:  # German only: otherwise what the page read off the chapter stays
+            require_book(shelf, r.book)
+            german = shelf.voice_lang(r.book) == "de"
+        else:
+            german = (tag(r.chosen) or detect(r.text)) == "de"
         try:
-            return starter.make(engine, p, engine.speech.design, lang=r.lang, log=lambda m: print(m, flush=True))
+            return starter.make(engine, p, engine.speech.design, lang="de" if german else r.lang, log=lambda m: print(m, flush=True))
         except starter.StarterError as ex:
             raise HTTPException(500, str(ex)) from ex
         except ValueError as ex:  # the model could not start here, or the run failed as a whole
@@ -419,7 +432,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         upload. For a book's character the voice becomes theirs in the book; designing for them again replaces the voice
         designed before (lines made with it are made again)."""
         from kakapo.casting import design
-        from kakapo.language import book_hint, script_hint, tag
+        from kakapo.language import book_hint, detect, resolve, script_hint, tag
 
         if not breeze_ready():
             raise HTTPException(400, "Set up a compatible voice design model in Models.")
@@ -439,8 +452,8 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
                 raise HTTPException(400, "say which character of the book the voice is for")
             own, mentions = design.book_evidence(shelf, r.book, character)
             text = " ".join([x["text"] for x in own] + mentions[:10]) or desc
-            lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([text])
-            spoken = book_hint(text, shelf.lang(r.book)) or tag(r.lang) or script_hint(text, lang)  # no detection: no design model declares German
+            lang = r.lang if r.lang in design.LANGUAGES else design.lang_of([text])
+            spoken = resolve(text, book_hint(text, shelf.voice_lang(r.book)), r.lang, default=lang)
             mains = design.main_voices(b, shelf.character_counts(r.book), character)
             name = (r.name or "").strip() or design.voice_name(engine, cards, character, b["title"], r.book)
             spec = {"character": character, "name": name, "description": desc, "profile": prof, "lines": own, "lang": lang,
@@ -448,8 +461,16 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         else:
             name = (r.name or "").strip()
             character = name
-            lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([desc])
-            spoken = tag(r.lang) or script_hint(desc, lang)
+            lang = r.lang if r.lang in design.LANGUAGES else design.lang_of([desc])
+            if r.reading:
+                require_book(shelf, r.reading)
+            again = str(engine.pick_ref(name).get("text") or "") if name in engine.bank else ""  # designed again
+            # a choice, or the open book's own language, goes before anything read off a text
+            if code := tag(r.chosen) or (shelf.lang(r.reading) if r.reading else None):
+                german = code == "de"
+            else:
+                german = "de" in (detect(r.text), detect(again)) or bool(r.reading) and shelf.voice_lang(r.reading) == "de"
+            spoken = "de" if german else tag(r.lang) or script_hint(desc, lang)
             spec = {"character": name, "name": name, "description": desc, "profile": prof, "lines": [], "lang": lang}
         if r.lang and not tag(r.lang):
             raise HTTPException(400, "Choose a valid language tag for voice design.")

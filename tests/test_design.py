@@ -190,6 +190,14 @@ class DescriptionTest(unittest.TestCase):
         self.assertEqual(design.spread(list(range(10)), 3), [0, 4, 9])
         self.assertEqual((design.lang_of(["Hello there."]), design.lang_of(["你好。"])), ("en", "zh"))
 
+    def test_german_sentences_are_as_long_as_a_clip(self):
+        de, en = design.MOOD_TEXT["de"], design.MOOD_TEXT["en"]
+        self.assertEqual({m: len(x) for m, x in de.items()}, {m: len(x) for m, x in en.items()})
+        texts = [design.ANCHOR_TEXT["de"], *design.FALLBACK["de"]]
+        self.assertEqual((design.sized(texts, "de"), len(texts)), (texts, design.NEUTRAL_CLIPS + 1))
+        for mood, x in de.items():
+            self.assertEqual(design.sized(x, "de", 4.0, 10.0), x, mood)
+
     def test_the_page_words_build_the_designers_sentence(self):  # the studio's form builds it as dsSentence does from these
         w = design.page_words(BREEZE)
         gs, ages = {"male": "男", "female": "女", "": "不明"}, {"child": "儿童", "young": "青年", "middle": "中年", "old": "老年", "": "不明"}
@@ -349,6 +357,25 @@ class VoiceMoodsTest(WorkspaceCase):
         os.makedirs(os.path.join(self.ws, "rec"), exist_ok=True)
         sf.write(os.path.join(self.ws, "rec", name + ".wav"), amp * np.sin(np.arange(6 * 16000) * 0.05), 16000)
         return f"rec/{name}.wav"
+
+    def test_a_german_voice_gets_mood_clips_in_german(self):
+        from kakapo.tts.base import VoiceBank
+
+        refs = [clip("n0", audio=self.wav("n0", 0.02), loud=-37.0, text="Der Morgen war still, und ich ging langsam zum Dorf.")]
+        self.write_json("clone/bank/bank.json", {"W": refs})
+
+        class German(FakeBreeze):
+            def plugin(self):
+                return mock.Mock(id="openbmb.voxcpm2", manifest=mock.Mock(op=lambda name: mock.Mock(languages=("zh", "en", "de"), vocabulary={})))
+
+        class Calm(FakeScorer):  # no mood is heard, so no clip is kept and measured
+            def emotions(self, path):
+                return {m: 0.1 for m in ["neutral", *design.MOODS]}
+
+        b = German()
+        design.voice_moods("W", ["happy"], VoiceBank(), b, Calm())
+        self.assertTrue(b.takes)
+        self.assertLessEqual({t["text"] for t in b.takes}, set(design.MOOD_TEXT["de"]["happy"]))
 
     @unittest.skipUnless(all(importlib.util.find_spec(m) for m in ("torch", "torchaudio", "librosa")), "measures the made clips: needs torch, torchaudio and librosa")
     def test_a_recorded_voice_gets_clips_of_the_moods_it_lacks_and_they_are_used(self):
@@ -530,7 +557,7 @@ class StudioDesignTest(WorkspaceCase):
             self.assertEqual(self.wait(job.json()["job"])["state"], "done")
             self.assertEqual(run.call_args.args[0][0]["avoid"], ["阿明"])
 
-    def test_untagged_german_is_not_a_voice_design_language(self):
+    def test_german_lines_make_a_voice_german_and_a_german_description_does_not(self):
         from types import SimpleNamespace
 
         from kakapo.studio.book_workflow import BookWorkflow
@@ -539,15 +566,15 @@ class StudioDesignTest(WorkspaceCase):
         evidence = ([{"text": german, "mood": "neutral"}], [])
         with mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"voice": "New"}]}) as run, \
                 mock.patch.object(design, "book_evidence", return_value=evidence):
-            for spoken, asked in [("en", {"name": "New"}), ("de", {"name": "New", "lang": "de"}), ("en", {"book": self.bid, "character": "New"})]:
+            for spoken, asked in [("en", {"name": "New"}), ("de", {"name": "New", "lang": "de"}), ("de", {"book": self.bid, "character": "New"})]:
                 job = self.client.post("/api/voices/design", json=dict(asked, description="Eine ruhige und tiefe Stimme, die nicht laut ist."))
                 self.assertEqual(self.wait(job.json()["job"])["state"], "done")
                 self.assertEqual(run.call_args.args[0][0]["spoken"], spoken, asked)
-            book = SimpleNamespace(get=lambda bid: {"title": "T"}, character_counts=lambda bid: {}, lang=lambda bid: None)
+            book = SimpleNamespace(get=lambda bid: {"title": "T"}, character_counts=lambda bid: {}, voice_lang=lambda bid: None)
             workflow = SimpleNamespace(shelf=book, engine=self.engine, _reader=lambda *a: None)
             for kind in ("character", "extra"):
                 specs, _ = BookWorkflow.design_specs(workflow, self.bid, {"New": {"design": kind, "profile": {}}})
-                self.assertEqual(specs[0]["spoken"], "en", kind)
+                self.assertEqual(specs[0]["spoken"], "de", kind)
 
     def test_a_recorded_voice_gets_mood_clips(self):
         r = self.client.post("/api/voices/moods", json={"voice": "阿明"})
@@ -588,6 +615,121 @@ class StudioDesignTest(WorkspaceCase):
                                             "小个子": {"design": "extra", "profile": {"gender": "男", "age": "儿童"}}},
                                  lambda done, msg: None, lambda: False)
         self.assertEqual(got, {"老王": "老王", "小个子": design.extra_name("男", "儿童", "zh")})
+
+    EN = "The morning was quiet, and I walked slowly along the road to the village."
+    DE = "Der Morgen war still, und ich ging langsam die Straße zum Dorf entlang. Ich wusste nicht, was ich sagen sollte."
+    SHORT = ([{"text": "Ja, komm!", "mood": "neutral"}], [])  # too short to be told as German
+
+    def txt_book(self, *chapters):
+        text = "".join(f"Chapter {n}\n\n{t}\n\n" for n, t in enumerate(chapters, 1))
+        bid = self.client.post("/api/books", files={"file": ("b.txt", text.encode(), "text/plain")}).json()["id"]
+        self.assertEqual(len(self.client.get(f"/api/books/{bid}").json()["chapters"]), len(chapters))
+        return bid
+
+    def designed(self, evidence=SHORT, **body):
+        """The spec of the design job that the request starts."""
+        from kakapo.casting import design
+
+        with mock.patch.object(design, "book_evidence", return_value=evidence), \
+                mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"voice": "Anna"}]}) as run:
+            job = self.client.post("/api/voices/design", json={"description": "a young woman", **body})
+            self.assertEqual(job.status_code, 200, job.text)
+            self.assertEqual(self.wait(job.json()["job"])["state"], "done")
+        return run.call_args.args[0][0]
+
+    def test_a_character_of_a_german_book_speaks_german_however_short_the_lines(self):
+        bid = self.txt_book(self.DE)
+        for lang in ({"lang": "en"}, {}):  # the dialog's description language does not override the book's
+            self.assertEqual(self.designed(book=bid, character="Anna", **lang)["spoken"], "de", lang)
+
+    def test_one_german_chapter_does_not_make_an_english_book_german(self):
+        for chapters, spoken in (((self.EN, self.EN, self.DE), "en"), ((self.EN, self.DE, self.DE), "de")):
+            bid = self.txt_book(*chapters)
+            self.assertEqual(self.designed(book=bid, character="Anna", lang="en")["spoken"], spoken)
+
+    def test_a_books_chapters_count_by_their_length(self):
+        short, long_de, long_en = "Ach, Emma.", " ".join([self.DE] * 40), " ".join([self.EN] * 60)
+        for chapters, code in (((short, short, short, long_de, long_de), "de"),  # short chapters do not outweigh long ones
+                               ((long_en, long_de, long_en, long_en, long_en), None),
+                               ((long_en, " ".join([long_de] * 10), long_en), None)):  # however long the German one is
+            self.assertEqual(books.Shelf(self.ws).voice_lang(self.txt_book(*chapters)), code, len(chapters))
+
+    def test_pasted_german_text_or_a_german_book_open_gives_the_voice_german(self):
+        bid = self.txt_book(self.DE)
+        self.assertEqual(self.designed(name="Anna", lang="en", text=self.DE)["spoken"], "de")
+        self.assertEqual(self.designed(name="Berta", lang="en", reading=bid)["spoken"], "de")  # the book's narrator
+        self.assertEqual(self.designed(name="Carla", lang="en", text=self.EN)["spoken"], "en")
+        self.assertEqual(self.designed(name="Dora", lang="zh", text="你好。", reading=self.txt_book(self.EN))["spoken"], "zh")
+
+    def test_a_language_chosen_for_the_pasted_text_goes_before_what_it_reads_like(self):
+        self.assertEqual(self.designed(name="Anna", lang="en", text="Ja, komm!", chosen="de")["spoken"], "de")
+        self.assertEqual(self.designed(name="Berta", lang="en", text=self.DE, chosen="en")["spoken"], "en")
+        self.write_json("clone/bank/bank.json", {"Erna": [clip("n0", text=self.DE)]})
+        self.engine.load_bank()
+        with mock.patch("kakapo.script.read_cards", return_value={"Erna": {"designed": {"lang": "en"}}}):  # designed again
+            self.assertEqual(self.designed(name="Erna", lang="en", chosen="en")["spoken"], "en")
+
+    def test_german_as_the_descriptions_language_is_not_kept_as_one(self):  # the design dialog has Chinese and English
+        spec = self.designed(name="Anna", lang="de")
+        self.assertEqual((spec["lang"], spec["spoken"]), ("en", "de"))
+
+    def test_german_and_english_books_do_not_share_an_extra(self):
+        from types import SimpleNamespace
+
+        from kakapo.casting import design
+        from kakapo.studio.book_workflow import BookWorkflow
+
+        names = {}
+        for code, line in (("de", "Ja, komm!"), (None, "Come on, then!")):
+            shelf = SimpleNamespace(get=lambda bid: {"title": "T"}, character_counts=lambda bid: {}, voice_lang=lambda bid, code=code: code)
+            workflow = SimpleNamespace(shelf=shelf, engine=self.engine, _reader=lambda *a: None)
+            with mock.patch.object(design, "book_evidence", return_value=([{"text": line, "mood": "neutral"}], [])):
+                specs, extras = BookWorkflow.design_specs(workflow, "b", {"New": {"design": "extra", "profile": {"gender": "男", "age": "青年"}}})
+            names[code] = extras["New"]
+            self.assertEqual(specs[0]["name"], extras["New"])
+        self.assertEqual(names, {"de": "Statist · young man", None: "Extra · young man"})
+
+    def test_a_german_voice_designed_again_still_speaks_german(self):
+        self.write_json("clone/bank/bank.json", {"Erna": [clip("n0", text=self.DE)]})
+        self.engine.load_bank()
+        with mock.patch("kakapo.script.read_cards", return_value={"Erna": {"designed": {"lang": "en"}}}):
+            self.assertEqual(self.designed(name="Erna", lang="en")["spoken"], "de")
+
+    def test_the_open_books_language_goes_before_the_german_voice_designed_again(self):
+        bid = self.txt_book(self.DE)
+        self.client.patch(f"/api/books/{bid}", json={"lang": "en"})
+        self.write_json("clone/bank/bank.json", {"Erna": [clip("n0", text=self.DE)]})
+        self.engine.load_bank()
+        with mock.patch("kakapo.script.read_cards", return_value={"Erna": {"designed": {"lang": "en"}}}):
+            self.assertEqual(self.designed(name="Erna", lang="en", reading=bid)["spoken"], "en")
+
+    def test_a_book_job_designs_a_german_voice_from_short_lines(self):
+        from fastapi.testclient import TestClient
+
+        from kakapo.casting import design
+        from kakapo.studio import server
+
+        bid, runner, made = self.txt_book(self.DE), server.books.Runner, {}
+        with mock.patch.object(server.books, "Runner", side_effect=lambda *a, **k: made.update(k) or runner(*a, **k)):
+            client = TestClient(server.create_app(self.engine))
+        with client, mock.patch.object(design, "book_evidence", return_value=self.SHORT), \
+                mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"character": "Anna", "voice": "Anna"}]}) as run:
+            made["design"](bid, {"Anna": {"profile": {}}}, lambda done, msg: None, lambda: False)
+        self.assertEqual(run.call_args.args[0][0]["spoken"], "de")
+
+    def test_the_command_designs_a_german_books_voice_in_german(self):
+        from kakapo import llm
+        from kakapo.casting import design
+
+        bid = self.txt_book(self.DE)
+        from kakapo.casting import cast
+
+        with mock.patch.object(design, "book_evidence", return_value=self.SHORT), mock.patch.object(design.Breeze, "plugin"), \
+                mock.patch.object(cast, "profile_of", return_value={}), \
+                mock.patch.object(llm, "ensure"), mock.patch.object(llm, "unload"), mock.patch.object(design.config, "enter_workspace"), \
+                mock.patch.object(design, "design_all", return_value=[]) as made:
+            design.main(["--book", bid, "--character", "Anna", "--description", "a young woman"])
+        self.assertEqual(made.call_args.args[0][0]["spoken"], "de")
 
     def test_a_books_casting_is_kept_and_checked(self):
         self.assertEqual(self.client.get(f"/api/books/{self.bid}").json()["casting"], "fit")  # Breeze can design here

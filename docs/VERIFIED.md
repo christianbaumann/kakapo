@@ -98,6 +98,29 @@ adapter completed that review. The next request ran on the managed worker again.
 in the Stable worker and Studio blocked a rollback that would have removed its audio capability.
 These checks verify audio processing. They do not measure accuracy on real takes.
 
+## Voice design in German (2026-12-30)
+
+On an M4 Max (128 GB), `mlx-community/VoxCPM2-bf16` designed voices with `design_voice/1`, German sentences, default
+steps and guidance, and German or English descriptions of the same kinds of speaker. Median pitch was held against the
+plugin's calibration bars (man at most 185 Hz, woman at least 140 Hz, child at least 220 Hz).
+
+**The author has not yet listened to these voices. NVIDIA (`cuda`) was not checked. Design a Voice… as a whole, with its
+scoring and mood clips, was not run with VoxCPM2 in German.**
+
+Same speaker kinds (narrator, woman, man, old man, young girl) and the same seeds for both:
+
+| Description | Takes outside the pitch bars |
+| --- | --- |
+| German | 9 of 39, among them 6 of 6 for a young girl |
+| English | 1 of 39, none of 6 for a young girl |
+
+- **Words.** Qwen3-ASR 1.7B (MLX bf16) heard 3 of 1620 words wrong over 90 takes (the English-described ones and 51
+  German-described ones), none of them with a German description. The built-in German sentences: 2 of 465 words, one
+  in spelling (`Igit` for `Igitt`) and one heard as another word (`Echliges` for `Ekliges`). Those 465 words are one
+  woman's voice saying the anchor, calm and mood sentences, and the three starter takes.
+- **Limits.** Gender and a child's age are inferred from median pitch alone. Pitch says nothing about accent, age in an
+  adult voice or likeness to the description. A few seeds per description.
+
 ## Historical Director model checks
 
 Checked on 2026-12-01 on an M3 Max (48 GB), using local Director 0.8B and 2B copies. The test ran 8 held-out requests of each of six steps

@@ -58,6 +58,7 @@ OWN_NAME = 24  # the characters of its first words a chapter of your own not nam
 OPENING = 160  # characters of a chapter's start an import preview shows
 CHECK_FLAG = speech_profiles.STANDARD.error  # default for pre-profile checks
 EXTRA_FLAG = 6  # and so is one with this many syllables in a row that its text does not have (speech_models.extra_heard), however long the line
+LANGUAGE_WEIGHT_CHARS = 2000  # the most one chapter's text weighs in a book's voice language (Shelf.voice_lang)
 LANGUAGE_CHAPTERS = 5  # the chapters of a book read to name its automatic language: it is asked on every view
 REVIEW_TAKES = 4  # extra takes a workflow may spend on a chapter's failed and flagged lines, when it does not say itself
 
@@ -398,6 +399,19 @@ class Shelf:
             return code
         ns = [n] if n is not None else [c["n"] for c in b["chapters"] if c["include"]][:LANGUAGE_CHAPTERS]
         return next((code for m in ns if (code := detect(self.text(bid, m)))), None)
+
+    def voice_lang(self, bid):
+        """What a voice for the whole book speaks: the user's choice or the book's metadata, else "de" only when most of
+        the text of the chapters auto_lang reads is in German ones, so one German chapter leaves an English book's voices
+        English. A chapter weighs its length, up to LANGUAGE_WEIGHT_CHARS: a short one that cannot be told counts
+        for little, and one long German chapter does not outweigh the others."""
+        if code := self.lang(bid):
+            return code
+        ns = [c["n"] for c in self.get(bid)["chapters"] if c["include"]][:LANGUAGE_CHAPTERS]
+        texts = [self.text(bid, n) for n in ns]
+        weight = lambda t: min(len(t), LANGUAGE_WEIGHT_CHARS)  # noqa: E731
+        german = sum(weight(t) for t in texts if detect(t) == "de")
+        return "de" if german * 2 > sum(map(weight, texts)) else None
 
     @staticmethod
     def _choose_lang(item, value):

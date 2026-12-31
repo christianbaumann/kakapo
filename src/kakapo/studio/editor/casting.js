@@ -248,7 +248,11 @@ $("dsform").onsubmit = async e => {
   const body = {description: $("dsdesc").value.trim()};
   if (dsHasPresets()) Object.assign(body, {gender: DS.g, age: DS.a, lang: DS.lang});
   if (dsBook()) Object.assign(body, {book: BOOKCH.book.id, character: DS_FOR});
-  else body.name = $("dsname").value.trim();
+  else {
+    body.name = $("dsname").value.trim();
+    if (MODE === "book" && BOOKCH) body.reading = BOOKCH.book.id;
+    else Object.assign(body, {text: $("src").value, chosen: MODE === "own" && OWNCH ? OWNCH.lang_set || "" : ""});
+  }
   if (!body.name && !dsBook() && DS_REDO) body.name = DS_REDO;
   if (!body.description) { st.textContent = t("Describe the voice, or choose it below."); return $("dsdesc").focus(); }
   if (!dsBook() && !body.name) { st.textContent = t("Give the voice a name."); return $("dsname").focus(); }

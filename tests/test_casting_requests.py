@@ -123,3 +123,17 @@ def test_a_design_model_without_the_language_is_said_so():
     lang, anchor, calm, _, flag = design.spoken_texts({"lang": "en", "spoken": "fr", "lines": OWN}, Designer(["zh", "en"]))
     assert (lang, anchor, flag) == ("en", design.ANCHOR_TEXT["en"], "language") and not {x["text"] for x in OWN} & set(calm)
     assert design.spoken_texts({"lang": "zh", "lines": []}, Designer(["zh", "en"]))[:2] == ("zh", design.ANCHOR_TEXT["zh"])
+
+
+def test_a_german_voice_says_the_german_sentences_when_the_model_speaks_german():
+    lang, anchor, calm, moods, flag = design.spoken_texts({"lang": "en", "spoken": "de", "lines": []}, Designer(["zh", "en", "de"]))
+    assert (lang, anchor, flag) == ("de", design.ANCHOR_TEXT["de"], None)
+    assert calm == design.FALLBACK["de"] and moods["angry"] == design.MOOD_TEXT["de"]["angry"]
+
+
+def test_built_in_sentences_are_not_said_by_a_model_without_their_language():
+    for lang in ("en", "de"):  # the description's language, or one the user asked for
+        got = design.spoken_texts({"lang": lang, "spoken": "de", "lines": []}, Designer(["zh", "en"]))
+        assert (got[0], got[1], got[4]) == ("en", design.ANCHOR_TEXT["en"], "language")
+    got = design.spoken_texts({"lang": "zh", "spoken": "de", "lines": []}, Designer(["zh", "en"]))
+    assert (got[0], got[1], got[4]) == ("zh", design.ANCHOR_TEXT["zh"], "language")

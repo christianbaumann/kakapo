@@ -258,7 +258,7 @@ def _voice(chat, steps):
 def _design(chat, steps):
     step = steps[0]
     return library.design(chat.studio, chat.project, chat.t, name=step["name"], description=step["description"],
-                          lang=step.get("lang"), commercial=step["commercial"])
+                          lang=step.get("lang"), commercial=step["commercial"], ctx=chat.ctx)
 
 
 @action("models", group="studio", available=_library_scope, read_only=True,

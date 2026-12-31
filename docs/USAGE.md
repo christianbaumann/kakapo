@@ -30,6 +30,16 @@ The bundled models for these features do not list German.
 | Editing a line or recording with AI from a note (dots.tts.edit) | English, Chinese |
 | Mood scores for voice clips (MERaLiON-SER) | English, Chinese, Malay, Tamil |
 | Built-in voices (Kokoro 82M) | English, Chinese |
+| Voice design with Breeze TTS 2, the default for Design a Voice… | English, Chinese |
+
+### Voice design in German
+
+VoxCPM2 designs German voices. The author has not yet accepted them by ear.
+
+- **When:** the text is German, or most of the text of a book's first chapters is. The **Language** chosen for a book or your own chapter goes first.
+- **Starter voices:** Erzähler, Anna and Jonas.
+- **Design a Voice…:** name VoxCPM2 for the step with `.venv/bin/kakapo steps --set design=openbmb.voxcpm2`. Without it, Breeze TTS 2 speaks English or Chinese sentences for a German voice and flags it. Design a Voice… with VoxCPM2 in German, with its scoring and mood clips, has not been run end to end.
+- **Description:** write it in English. [German descriptions](VERIFIED.md#voice-design-in-german-2026-12-30) more often give a pitch that does not fit the gender or a child's age. This comes from median pitch alone, not from listening.
 
 ## Requirements
 

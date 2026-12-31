@@ -57,6 +57,7 @@ import time
 from importlib.resources import files
 
 from kakapo import config
+from kakapo.language import book_hint, detect, resolve
 
 SEED = 7  # the first seed of every design, so the same request makes the same voice
 NEUTRAL_CLIPS, MOOD_CLIPS, REVISIONS = 6, 3, 2
@@ -301,21 +302,21 @@ def spoken_texts(spec, breeze):
     flag or None). The character's own language when the design model speaks it: with the sentences its manifest gives for
     it ([op.direction.vocabulary.samples.<language>]: anchor, neutral, and one list per mood) or that were written for it
     (spec's samples: write_samples), else the built-in ones of ANCHOR_TEXT, else the character's own lines. A model that does not declare the language says the built-in sentences
-    instead, and the voice is flagged ("language")."""
+    of one it does instead, and the voice is flagged ("language")."""
     lines, spoken = spec.get("lines") or [], spec.get("spoken") or spec["lang"]
     known = speaks(breeze)
     given = {**(spec.get("samples") or {}), **((vocabulary(breeze).get("samples") or {}).get(spoken) or {})}
     listed = lambda x: [x] if isinstance(x, str) else list(x or [])  # noqa: E731
-    flag = None
+    speaks_it = lambda x: not known or x in known or "*" in known  # noqa: E731
     if spoken not in ANCHOR_TEXT or given:
         own = neutral_texts(lines, spoken, NEUTRAL_CLIPS + 1)
         anchor = (listed(given.get("anchor")) or own or listed(ANCHOR_TEXT.get(spoken)))[:1]
-        if anchor and (not known or spoken in known or "*" in known):
+        if anchor and speaks_it(spoken):
             calm = [t for t in dict.fromkeys([*own, *listed(given.get("neutral"))]) if t != anchor[0]][:NEUTRAL_CLIPS]
             moods = {m: list(dict.fromkeys([*mood_texts(lines, m, spoken), *listed(given.get(m))]))[:MOOD_CLIPS] for m in MOODS}
             return spoken, anchor[0], calm, moods, None
-        flag = None if spoken in ANCHOR_TEXT else "language"
-    lang = spoken if spoken in ANCHOR_TEXT else spec["lang"]
+    lang = next((x for x in (spoken, spec["lang"]) if x in ANCHOR_TEXT and speaks_it(x)), "en")
+    flag = None if lang == spoken else "language"
     lines = lines if lang == spoken else []
     return lang, ANCHOR_TEXT[lang], neutral_texts(lines, lang), {m: mood_texts(lines, m, lang) for m in MOODS}, flag
 
@@ -664,7 +665,7 @@ def make_moods(anchor, anchor_text, a, base, moods, texts, breeze, scorer, lang,
 # ---------------- names, the bank
 def extra_name(gender, age, lang):
     en, zh = EXTRA_NAMES.get((gender, age), ("voice", "路人"))
-    return f"群演·{zh}" if lang == "zh" else f"Extra · {en}"
+    return f"群演·{zh}" if lang == "zh" else f"Statist · {en}" if lang == "de" else f"Extra · {en}"
 
 
 def designed(card):
@@ -768,7 +769,6 @@ def voice_moods(voice, moods=None, bank=None, breeze=None, scorer=None, progress
     stand = bank.pick_ref(voice)
     if not str(stand.get("text") or "").strip():
         raise ValueError(f"{voice}'s standing clip has no words: choose another under its clips")
-    lang = lang_of([stand["text"]])
     own = [r for r in refs if not made_clip(r)]
     have = collections.Counter(r.get("emotion") for r in own)
     wanted = [m for m in (moods or MOODS) if m in MOODS and have[m] < HAVE_MOOD]
@@ -781,9 +781,13 @@ def voice_moods(voice, moods=None, bank=None, breeze=None, scorer=None, progress
     a = _unit(np.mean([_unit(scorer.emb(path(r))) for r in calm], axis=0))
     scores = [r.get("emotion_scores") or scorer.emotions(path(r)) for r in calm]
     base = {m: float(np.mean([x.get(m, 0.0) for x in scores])) for m in MOODS}
-    texts = {m: mood_texts([], m, lang) for m in MOODS}
     own_breeze = breeze is None
     breeze = breeze or Breeze()
+    lang = lang_of([stand["text"]])
+    if spoken := detect(stand["text"]):
+        lang, _, _, texts, _ = spoken_texts({"lang": lang, "spoken": spoken, "lines": []}, breeze)
+    else:
+        texts = {m: mood_texts([], m, lang) for m in MOODS}
     work = tempfile.mkdtemp(prefix="moods_", dir=bank.custom)
     try:
         designed_ = any(str(r.get("src", "")).startswith("designed") for r in own)  # a designed voice's own anchor: its own bar
@@ -964,10 +968,12 @@ def main(argv=None):
         prof = profile_of(args.character, [x["text"] for x in own], mentions)
         desc = args.description or describe(args.character, prof, [x["text"] for x in own], lang)
         llm.unload()
+        text = " ".join([x["text"] for x in own] + mentions[:10])
+        spoken = args.lang or resolve(text, book_hint(text, shelf.voice_lang(args.book)), default=lang)
         print(f"{args.character}: {prof}\ndescription: {desc}", flush=True)
         avoid = main_voices(book, shelf.character_counts(args.book), args.character)
-        specs = [{"character": args.character, "description": desc, "profile": prof, "lines": own, "lang": lang, "moods": moods_of(own) if own else None,
-                  "book": args.book, "title": book["title"], "name": args.name, "avoid": avoid}]
+        specs = [{"character": args.character, "description": desc, "profile": prof, "lines": own, "lang": lang, "spoken": spoken,
+                  "moods": moods_of(own) if own else None, "book": args.book, "title": book["title"], "name": args.name, "avoid": avoid}]
     elif args.name and args.description:
         prof = {"gender": args.gender or "不明", "age": args.age or "不明"}
         specs = [{"character": args.name, "name": args.name, "description": args.description, "profile": prof, "lines": [], "lang": args.lang or lang_of([args.description])}]

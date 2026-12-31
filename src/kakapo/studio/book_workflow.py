@@ -259,7 +259,7 @@ class BookWorkflow:
         not when the bank has it). Returns (specs, {character: extra voice name})."""
         from kakapo.casting import design
         from kakapo.casting.cast import is_main
-        from kakapo.language import book_hint, script_hint
+        from kakapo.language import book_hint, resolve
 
         book, counts = self.shelf.get(bid), self.shelf.character_counts(bid)
         mains = [v for c, v in book.get("characters", {}).items() if is_main(c, counts.get(c, 0), book.get("casting_options"))]
@@ -270,9 +270,9 @@ class BookWorkflow:
             own, mentions = design.book_evidence(self.shelf, bid, c)
             texts = [x["text"] for x in own] + mentions[:10]
             lang = design.lang_of(texts)
-            spoken = book_hint(" ".join(texts), self.shelf.lang(bid)) or script_hint(" ".join(texts), lang)  # no detection: no design model declares German
+            spoken = resolve(" ".join(texts), book_hint(" ".join(texts), self.shelf.voice_lang(bid)), default=lang)
             if r.get("design") == "extra":
-                name = design.extra_name(prof.get("gender"), prof.get("age"), lang)
+                name = design.extra_name(prof.get("gender"), prof.get("age"), "de" if spoken == "de" else lang)
                 extras[c] = name
                 if name not in self.engine.bank and all(sp.get("name") != name for sp in specs):  # (a character's spec has no name)
                     p = {"gender": prof.get("gender", "不明"), "age": prof.get("age", "不明")}

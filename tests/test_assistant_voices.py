@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from kakapo import config
+from kakapo import books, config
 from kakapo.project.model import ProjectError
 from kakapo.studio.conversation import library
 from kakapo.tts import banks
@@ -124,3 +124,21 @@ class TestAssistantVoices(WorkspaceCase):
             assert made["execute"]()["refresh"] == "voices"
         task = self.studio.design_voice.call_args.args[0]
         assert (task.name, task.description, task.lang, task.book) == ("紫桐", "温柔沉静的女声", "zh", None)
+
+    @patch.object(library.voices_api, "breeze_ready", return_value=True)
+    def test_design_says_what_the_new_voice_is_for(self, ready):
+        """The open book, or the own chapter on screen and its chosen language, as the design dialog sends them."""
+        self.studio.workflow.shelf = SimpleNamespace(text=lambda bid, n: f"words of chapter {n}", get=lambda bid: {},
+                                                     chapter=lambda b, n: {"lang_set": "de"})
+        for ctx, said in [({}, ("", "", "")),
+                          ({"book": "abcdefabcdef", "chapter": 2}, ("abcdefabcdef", "", "")),
+                          ({"book": books.OWN, "chapter": 2}, ("", "words of chapter 2", "de")),
+                          ({"book": books.OWN}, ("", "", ""))]:
+            library.design(self.studio, None, lambda en, cn: en, name="Hazel", description="a mature voice", ctx=ctx)["execute"]()
+            task = self.studio.design_voice.call_args.args[0]
+            assert (task.reading, task.text, task.chosen) == said, ctx
+        # A typed language is the one the voice speaks: it goes before the chapter's. One read off the description is not.
+        for ctx, lang, chosen in [({"book": "abcdefabcdef"}, "en", "en"), ({"book": books.OWN, "chapter": 2}, "zh", "zh"),
+                                  ({}, None, "")]:
+            library.design(self.studio, None, lambda en, cn: en, name="Hazel", description="a mature voice", lang=lang, ctx=ctx)["execute"]()
+            assert self.studio.design_voice.call_args.args[0].chosen == chosen, (ctx, lang)

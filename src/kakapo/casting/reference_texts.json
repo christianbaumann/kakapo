@@ -104,5 +104,58 @@
       "surprised": "惊讶。"
     },
     "milder": "情绪轻一点。"
+  },
+  "de": {
+    "anchor": "Der Morgen war still, und ich ging langsam die Straße zum Dorf entlang und überlegte, was ich sagen würde.",
+    "delivery": " Calm, neutral delivery.",
+    "neutral": [
+      "Ich stellte den Kessel auf den Herd und wartete am Fenster, bis der Regen langsam nachließ.",
+      "Wir verließen das Haus vor Sonnenaufgang, und die Straße war bis hinunter zum Fluss ganz leer.",
+      "Sie sagte, der Zug komme wieder zu spät, also müssten wir uns auf dem Weg zum Bahnhof nicht beeilen.",
+      "Auf dem Tisch liegt Brot, und im Topf ist noch Suppe, falls du nach dem langen Weg Hunger hast.",
+      "Er zählte die Münzen zweimal, faltete den Brief zusammen und legte beides zurück in die Schublade.",
+      "Die alte Brücke ist seit dem Frühling gesperrt, du musst also den Umweg über die Mühle nehmen."
+    ],
+    "examples": {
+      "happy": [
+        "Wir haben gewonnen! Ich kann es kaum glauben, nach all den Monaten haben wir wirklich gewonnen!",
+        "Oh, das ist wunderbar, die beste Nachricht im ganzen Jahr, ich muss es sofort allen erzählen!",
+        "Schau dir den Garten an, endlich blüht jeder einzelne Baum, und die Vögel sind alle zurück!"
+      ],
+      "sad": [
+        "Den ganzen Winter habe ich auf ihn gewartet, jeden Abend am Fenster, und er kam nie zurück.",
+        "Vom alten Haus ist nichts mehr übrig, kein Garten, keine Küche, überhaupt nichts mehr.",
+        "Ich vermisse sie noch immer jeden einzelnen Tag, und es wird einfach nicht leichter."
+      ],
+      "angry": [
+        "Wie kannst du es wagen, in mein Haus zu kommen und dir zu nehmen, was mir gehört!",
+        "Ich habe dir hundertmal gesagt, du sollst die Finger davon lassen, und du hörst einfach nicht!",
+        "Geh mir sofort aus den Augen, und komm bloß nie wieder auf die Idee, hier aufzutauchen!"
+      ],
+      "fearful": [
+        "Hast du das gehört? Draußen vor der Tür bewegt sich etwas, und es kommt immer näher.",
+        "Bitte, ich flehe dich an, lass mich nicht allein hier im Dunkeln, ich halte das nicht aus.",
+        "Es ist direkt hinter uns, ich höre es atmen, wir müssen uns irgendwo verstecken, schnell!"
+      ],
+      "disgusted": [
+        "Igitt, was ist das für ein Gestank? Nimm das weg, bevor mir richtig schlecht wird.",
+        "Ich fasse es nicht, dass du so etwas Ekliges in den Mund nimmst und dann noch mehr willst.",
+        "Das ist das Widerlichste, was ich je gesehen habe, du solltest dich wirklich dafür schämen."
+      ],
+      "surprised": [
+        "Was? Du bist hier? Ich dachte, du wärst hunderte Kilometer weit weg, auf der anderen Seite des Meeres!",
+        "Nein, wirklich? So viele Jahre habe ich dich gesucht, und du hast die ganze Zeit nebenan gewohnt?",
+        "Meine Güte, nie im Leben hätte ich gedacht, so viele Leute am frühen Morgen am Tor zu sehen!"
+      ]
+    },
+    "directions": {
+      "happy": "Happy.",
+      "sad": "Sad.",
+      "angry": "Angry.",
+      "fearful": "Afraid.",
+      "disgusted": "Disgusted.",
+      "surprised": "Surprised."
+    },
+    "milder": "Only slightly so. "
   }
 }

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi.responses import JSONResponse
 
-from kakapo import audio_review, book_project
+from kakapo import audio_review, book_project, books
 from kakapo.project.model import ProjectError
 from kakapo.studio import books_api, chapter_strip, projects_api, voice_audition, voices_api
 from kakapo.studio.assistant_book_edit import Bound
@@ -67,7 +67,19 @@ def model_change(studio, info, key, entry, t):
                 confirm=t("Switch model", "切换模型"), execute=apply, links=links, effects=["setting"])
 
 
-def design(studio, project, t, *, name, description, lang=None, commercial=False):
+def _designed_for(studio, ctx):
+    """What the new voice is for, as DesignReq takes it from the design dialog: the open book, or the own chapter on
+    screen with the language chosen for it."""
+    bid, n = ctx.get("book"), ctx.get("chapter")
+    if bid != books.OWN:
+        return {"reading": bid or ""}
+    if not n:
+        return {}
+    shelf = studio.workflow.shelf
+    return {"text": shelf.text(bid, n), "chosen": shelf.chapter(shelf.get(bid), n).get("lang_set") or ""}
+
+
+def design(studio, project, t, *, name, description, lang=None, commercial=False, ctx=None):
     """Design one new library voice from typed fields. The card shows the name and description."""
     engine = studio.workflow.engine
     heading = dict(action="design-voice", title=t("New voice", "新声音"), links=[link(t, "voices")])
@@ -83,6 +95,7 @@ def design(studio, project, t, *, name, description, lang=None, commercial=False
         return dict(**heading, detail=warning, warning=t("Choose a voice with documented rights and a suitable model.",
                                                       "请选择有明确使用授权的声音和适用的模型。"))
     name, desc = name.strip(), " ".join(description.split())
+    typed = lang_code(lang) if lang else None  # the language the voice speaks, when one is asked for
 
     def taken():
         return name.casefold() in {key.casefold() for key in engine.bank}
@@ -90,7 +103,7 @@ def design(studio, project, t, *, name, description, lang=None, commercial=False
     if not 1 <= len(name) <= 40 or name.upper() in {"NARRATOR", "OTHER"} or taken():
         return dict(**heading, detail=t("Choose a new voice name of up to 40 characters. Existing voices are protected.",
                                       "请指定一个不超过40个字符的新名称，已有声音不会更改。"))
-    lang = lang_code(lang) if lang else find_lang(desc)
+    lang = typed if lang else find_lang(desc)
     accepted = design_languages()
     if not 4 <= len(desc) <= 400 or (accepted and lang is not None and lang not in accepted):
         names = [LANGS[code] for code in accepted if code in LANGS]
@@ -107,7 +120,8 @@ def design(studio, project, t, *, name, description, lang=None, commercial=False
             verify(studio.workflow.plans.store, project)
         if engine.bank_name != bank_name or taken() or not voices_api.breeze_ready() or design_plugin() != provider:
             raise ProjectError(t("The voice library or model changed. Check the request again.", "声音库或模型已更改，请重新检查。"))
-        job = studio.design_voice(voices_api.DesignReq(description=desc, name=name, lang=lang))["job"]
+        said = _designed_for(studio, ctx or {}) | ({"chosen": typed} if typed else {})
+        job = studio.design_voice(voices_api.DesignReq(description=desc, name=name, lang=lang, **said))["job"]
         while (status := studio.voice_status(job))["state"] == "running":
             time.sleep(.2)
         if status["state"] != "done":
