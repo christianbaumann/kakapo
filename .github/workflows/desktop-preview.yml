@@ -105,10 +105,19 @@ jobs:
         timeout-minutes: 6
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./desktop/dist/*.deb
+          sudo apt-get install -y libglib2.0-bin desktop-file-utils ./desktop/dist/*.deb
           # As on a new Ubuntu 24.04 desktop. The package has to bring its own permission for the sandbox.
           if [ "${{ matrix.os }}" = ubuntu-24.04 ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1; fi
           KAKAPO_EXPECT_UPDATER=1 xvfb-run -a '/opt/Kakapo Preview/kakapo-desktop' --smoke-test
+      - name: Open project links with the installed Windows app
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        shell: pwsh
+        run: node desktop/test/share-installed.mjs "$env:KAKAPO_TEST_RESOURCES"
+      - name: Open project links with the installed Linux app
+        if: runner.os == 'Linux'
+        timeout-minutes: 6
+        run: xvfb-run -a node desktop/test/share-installed.mjs '/opt/Kakapo Preview/resources'
       # Ubuntu 24.04 does not let an AppImage use the sandbox, and the smoke test rightly fails without it.
       - name: Open the Linux AppImage editor and verify a save
         if: matrix.os == 'ubuntu-22.04'
@@ -123,3 +132,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./desktop/test/upgrade-windows.ps1
+      - name: Uninstall and check that the link handler is gone (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node desktop/test/share-installed.mjs "$env:KAKAPO_TEST_RESOURCES" --uninstall
+      - name: Uninstall and check that the link handler is gone (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: node desktop/test/share-installed.mjs '/opt/Kakapo Preview/resources' --uninstall
