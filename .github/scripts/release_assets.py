@@ -1,4 +1,4 @@
-"""Create a private draft, or refresh only the managed installer assets. `desktop` adds this system's desktop app."""
+"""Attach a verified installer to the prepared draft or refresh a published download."""
 
 import contextlib
 import hashlib
@@ -14,9 +14,9 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], encoding="utf-8")
 
 
-def installers(tag):
-    return [Path("source/dist") / f"Kakapo-{tag}-{suffix}" for suffix in
-            ("macOS-arm64.dmg", "Linux-x86_64-Setup")]
+def installers(tag, target):
+    suffix = {"mac": "macOS-arm64.dmg", "setup": "Linux-x86_64-Setup"}[target]
+    return [Path("source/dist") / f"Kakapo-{tag}-{suffix}"]
 
 
 def desktop(tag, platform):
@@ -27,13 +27,13 @@ def desktop(tag, platform):
     return [built.rename(built.with_name(f"Kakapo-{tag}-{suffix}"))]
 
 
-def refresh(tag, release_id, files):
+def refresh(tag, release_id, files, *, draft):
     base = f"repos/{os.environ['GITHUB_REPOSITORY']}/releases"
 
     def assets():
         release = json.loads(gh("api", f"{base}/{release_id}"))
-        if release["tag_name"] != tag or release["draft"] or release.get("immutable"):
-            raise SystemExit("Published release changed")
+        if release["tag_name"] != tag or release["draft"] != draft or release.get("immutable"):
+            raise SystemExit("Release changed")
         return {a["name"]: a for a in release["assets"]}
 
     def rename(asset, name):
@@ -54,11 +54,6 @@ def refresh(tag, release_id, files):
                 digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
             if uploaded[name]["state"] != "uploaded" or uploaded[name]["digest"] != digest:
                 raise SystemExit(f"Upload verification failed for {name}")
-        # Stop advertising the old signatures before the first file is replaced.
-        if any(path.suffix == ".dmg" for path in files):
-            for name in ("kakapo-update.json", "kakapo-appcast.xml"):
-                if name in current:
-                    gh("api", "-X", "DELETE", f"{base}/assets/{current[name]['id']}")
         for name, path in staged.items():
             old = current.get(path.name)
             if old:
@@ -81,28 +76,19 @@ def refresh(tag, release_id, files):
         raise
 
 
-def attach(tag, release_id, files=None):
-    added = files is not None  # desktop packages join the draft after the Mac and Linux builds
-    files = files or installers(tag)
+def attach(tag, release_id, files):
     if not all(f.stat().st_size for f in files):
         raise SystemExit("Empty installer")
-    if release_id:
-        refresh(tag, release_id, files)
-    elif added:
-        gh("release", "upload", tag, *files, "--clobber")
-    else:
-        preview = ["--prerelease"] if "-" in tag else []
-        gh("release", "create", tag, *files, "--draft", *preview, "--verify-tag",
-           "--title", f"Kakapo {tag}", "--generate-notes")
+    refresh(tag, release_id or os.environ["TARGET_ID"], files, draft=not release_id)
 
 
 if __name__ == "__main__":
-    more = desktop(os.environ["TAG"], sys.platform) if sys.argv[1:] == ["desktop"] else None
     tag = os.environ["TAG"]
-    attach(tag, os.environ["RELEASE_ID"], more)
-    if os.environ.get("GITHUB_OUTPUT"):
-        package = more[0] if more else installers(tag)[0]
-        with package.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            print(f"{sys.platform if more else 'mac'}={digest}", file=output)
+    target, = sys.argv[1:]
+    files = desktop(tag, sys.platform) if target == "desktop" else installers(tag, target)
+    attach(tag, os.environ["RELEASE_ID"], files)
+    package, = files
+    with package.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"{sys.platform if target == 'desktop' else target}={digest}", file=output)

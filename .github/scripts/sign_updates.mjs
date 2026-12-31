@@ -1,6 +1,6 @@
-// Run on protected main after every installer has been promoted. Only this step gets the signing key.
+// Run on protected main after every installer has been verified. Only this step gets the signing key.
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { gh, inventory, receiptHashes, receiptName, releaseById, sealDraft, findRelease } from './release_plan.mjs'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
@@ -9,15 +9,20 @@ const project = 'xiaozealer/kakapo'
 const channel = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-preview(?:\.([1-9]\d*))?)?$/
 const xml = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 
+function signingKey(privatePEM, pinned) {
+  const key = createPrivateKey(privatePEM)
+  assert.equal(key.asymmetricKeyType, 'ed25519')
+  const raw = createPublicKey(key).export({format: 'jwk'}).x
+  assert(Buffer.from(raw, 'base64url').toString('base64') === pinned, 'Update signing key mismatch')
+  return key
+}
+
 export function signedFiles(release, tag, expected, dmg, privatePEM, pinned) {
   const parts = channel.exec(tag)
   assert(parts && tag.length <= 64 && parts[0] === tag && release.tag_name === tag && !release.draft, 'Unexpected version')
   const preview = tag.includes('-')
   assert.equal(preview, release.prerelease, 'Release channel mismatch')
-  const key = createPrivateKey(privatePEM)
-  assert.equal(key.asymmetricKeyType, 'ed25519')
-  const raw = createPublicKey(key).export({format: 'jwk'}).x
-  assert(Buffer.from(raw, 'base64url').toString('base64') === pinned, 'Update signing key mismatch')
+  const key = signingKey(privatePEM, pinned)
   const signature = bytes => sign(null, bytes, key).toString('base64')
   const prefix = 'Kakapo-' + tag + '-'
   const assets = [
@@ -64,14 +69,39 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const {TAG, RELEASE_ID, GITHUB_REPOSITORY, KAKAPO_UPDATE_PUBLIC_KEY, MAC, WINDOWS, LINUX} = process.env
   const pem = process.env.KAKAPO_UPDATE_PRIVATE_KEY
   delete process.env.KAKAPO_UPDATE_PRIVATE_KEY
-  assert(GITHUB_REPOSITORY === project && channel.test(TAG) && /^\d+$/.test(RELEASE_ID))
-  const gh = (...args) => execFileSync('gh', args, {encoding: 'utf8'})
-  const release = JSON.parse(gh('api', 'repos/' + project + '/releases/' + RELEASE_ID))
-  const name = 'Kakapo-' + TAG + '-macOS-arm64.dmg'
-  gh('release', 'download', TAG, '--pattern', name, '-R', project)
-  const {manifest, appcast} = signedFiles(release, TAG, {mac: MAC, win32: WINDOWS, linux: LINUX},
-    readFileSync(name), pem, KAKAPO_UPDATE_PUBLIC_KEY)
-  writeFileSync('kakapo-update.json', manifest)
-  writeFileSync('kakapo-appcast.xml', appcast)
-  gh('release', 'upload', TAG, 'kakapo-appcast.xml', 'kakapo-update.json', '--clobber', '-R', project)
+  const {BUILD_SHA: sha, TARGET_ID: id, REUSE, SETUP} = process.env
+  assert(GITHUB_REPOSITORY === project && channel.test(TAG) && /^[1-9]\d*$/.test(id))
+  assert(RELEASE_ID === '' || id === RELEASE_ID)
+  assert.equal(findRelease(project, TAG, RELEASE_ID), id)
+  const context = {repository: project, id, tag: TAG, sha}
+  const release = releaseById(id)
+  let expected = {mac: MAC, win32: WINDOWS, linux: LINUX, setup: SETUP}
+  let files
+  if (!RELEASE_ID) {
+    const key = signingKey(pem, KAKAPO_UPDATE_PUBLIC_KEY)
+    writeFileSync(receiptName, sealDraft(release, context, expected, key))
+    files = [receiptName]
+  } else {
+    if (REUSE === 'true') {
+      expected = receiptHashes(release, context, KAKAPO_UPDATE_PUBLIC_KEY)
+      assert(expected, 'Draft changed after verification')
+    }
+    assert.deepEqual(inventory(release, context).hashes, expected, 'Unexpected published downloads')
+    const name = 'Kakapo-' + TAG + '-macOS-arm64.dmg'
+    gh('release', 'download', TAG, '--pattern', name, '-R', project)
+    const {manifest, appcast} = signedFiles(release, TAG, expected, readFileSync(name), pem, KAKAPO_UPDATE_PUBLIC_KEY)
+    writeFileSync('kakapo-update.json', manifest)
+    writeFileSync('kakapo-appcast.xml', appcast)
+    files = ['kakapo-appcast.xml', 'kakapo-update.json']
+  }
+  gh('release', 'upload', TAG, ...files, '--clobber', '-R', project)
+  const updated = releaseById(id)
+  assert.equal(updated.draft, !RELEASE_ID)
+  assert.deepEqual(inventory(updated, context).hashes, expected, 'Downloads changed while signing')
+  for (const name of files) {
+    const digest = 'sha256:' + createHash('sha256').update(readFileSync(name)).digest('hex')
+    const uploaded = updated.assets.filter(asset => asset.name === name)
+    assert(uploaded.length === 1 && uploaded[0].state === 'uploaded' && uploaded[0].digest === digest,
+      'Could not verify upload of ' + name + ' to release ' + id)
+  }
 }

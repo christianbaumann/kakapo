@@ -126,3 +126,31 @@ def test_stable_rebuild_requires_a_stable_release():
     data["releases/77"]["prerelease"] = True
     with pytest.raises(SystemExit, match="prerelease flag"):
         check(SHA, stable, data.__getitem__, release_id="77")
+
+
+@pytest.mark.parametrize("capacity", [False, True])
+def test_release_waits_only_for_a_capacity_retry(monkeypatch, capacity):
+    data = replies()
+    run = data[RUNS]["workflow_runs"][0]
+    run.update(conclusion="failure")
+    mac = data[JOBS]["jobs"][2]
+    mac.update(id=123, status="completed", conclusion="cancelled", steps=[], runner_id=0, runner_name="", labels=["macos-15"])
+    data["check-runs/123/annotations?per_page=100"] = [
+        {"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+        {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."},
+    ] if capacity else []
+
+    def retry(_):
+        assert capacity
+        run.update(run_attempt=3, conclusion="success")
+        mac.update(conclusion="success")
+        data[JOBS.replace("/2/", "/3/")] = data[JOBS]
+
+    monkeypatch.setattr("time.sleep", retry)
+    with pytest.raises(SystemExit):
+        check(SHA, TAG, data.__getitem__)  # upload checks never wait
+    if capacity:
+        assert check(SHA, TAG, data.__getitem__, wait=True) == SHA
+    else:
+        with pytest.raises(SystemExit):
+            check(SHA, TAG, data.__getitem__, wait=True)

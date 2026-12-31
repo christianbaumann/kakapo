@@ -8,8 +8,12 @@ on:
         required: true
         type: string
       release_id:
-        description: Set by GitHub on publication. Leave blank for a private draft.
+        description: Published release ID for a full rebuild. Leave blank for a private draft.
         type: string
+      reuse_draft:
+        description: Reuse a verified draft on publication
+        type: boolean
+        default: false
 
 permissions: {}
 concurrency:
@@ -25,9 +29,10 @@ jobs:
   verify:
     if: github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 95
     permissions:
       actions: read
+      checks: read
       contents: read
     outputs:
       sha: ${{ steps.guard.outputs.sha }}
@@ -41,11 +46,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I .github/scripts/release_guard.py --wait
 
-  release:
+  prepare:
     needs: verify
+    if: github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.plan.outputs.id }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+    steps:
+      - &trusted
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Prepare the draft or check the published build receipt
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_SHA: ${{ needs.verify.outputs.sha }}
+          REUSE_DRAFT: ${{ inputs.reuse_draft }}
+        run: node .github/scripts/release_plan.mjs
+
+  mac:
+    needs: [verify, prepare]
+    if: github.ref == 'refs/heads/main' && github.ref_protected && needs.prepare.outputs.reuse == 'false'
     outputs:
       mac: ${{ steps.upload.outputs.mac }}
-    if: github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: macos-15
     timeout-minutes: 45
     environment: release
@@ -56,16 +90,15 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       BUILD_SHA: ${{ needs.verify.outputs.sha }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *trusted
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.BUILD_SHA }}
           path: source
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: source/.python-version
       - name: Build and validate the Apple silicon disk image
@@ -77,32 +110,58 @@ jobs:
           bash scripts/make_dmg.sh "$TAG"
           (cd dist && shasum -a 256 -c "Kakapo-$TAG-macOS-arm64.dmg.sha256")
         shell: bash
-      - name: Install the pinned Go compiler for cross-compilation
+      - name: Recheck the tag and CI before attaching the installer
+        id: upload
+        env: &upload
+          GH_TOKEN: ${{ github.token }}
+          TARGET_ID: ${{ needs.prepare.outputs.id }}
+        run: |
+          python3 -I .github/scripts/release_guard.py
+          python3 -I .github/scripts/release_assets.py mac
+
+  setup:
+    needs: [verify, prepare]
+    if: github.ref == 'refs/heads/main' && github.ref_protected && needs.prepare.outputs.reuse == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      setup: ${{ steps.upload.outputs.setup }}
+    env:
+      BUILD_SHA: ${{ needs.verify.outputs.sha }}
+    steps:
+      - *trusted
+      - *source
+      - *python
+      - name: Install the pinned Go compiler
         working-directory: ${{ runner.temp }}
         shell: bash
         run: |
-          curl -fsSL --retry 3 https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz -o go.tar.gz
-          echo "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  go.tar.gz" | shasum -a 256 -c -
+          curl -fsSL --retry 3 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o go.tar.gz
+          echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz" | shasum -a 256 -c -
           tar -xzf go.tar.gz
           echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
       - name: Build the Linux setup program from the same revision
         working-directory: source
-        run: bash scripts/make_installers.sh "$TAG"
-      - name: Recheck the tag and CI before attaching the Mac and Linux installers
+        run: |
+          test "$(git rev-parse HEAD)" = "$BUILD_SHA"
+          bash scripts/make_installers.sh "$TAG"
+      - name: Recheck the tag and CI before attaching the installer
         id: upload
-        env:
-          GH_TOKEN: ${{ github.token }}
+        env: *upload
         run: |
           python3 -I .github/scripts/release_guard.py
-          python3 -I .github/scripts/release_assets.py
+          python3 -I .github/scripts/release_assets.py setup
 
-  # Attach the native desktop packages once the Mac and Linux uploads succeed.
   desktop:
-    needs: [verify, release]
+    needs: [verify, prepare]
+    if: github.ref == 'refs/heads/main' && github.ref_protected && needs.prepare.outputs.reuse == 'false'
     outputs:
       win32: ${{ steps.upload.outputs.win32 }}
       linux: ${{ steps.upload.outputs.linux }}
-    if: github.ref == 'refs/heads/main' && github.ref_protected
     strategy:
       fail-fast: false
       matrix:
@@ -120,21 +179,10 @@ jobs:
       BUILD_SHA: ${{ needs.verify.outputs.sha }}
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.BUILD_SHA }}
-          path: source
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: source/.python-version
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
+      - *trusted
+      - *source
+      - *python
+      - *node
       - name: Build the desktop app with its own Python
         working-directory: source/desktop
         run: |
@@ -147,16 +195,19 @@ jobs:
         run: python scripts/windows/native_editor.py smoke --python desktop/dist/${{ runner.os == 'Windows' && 'win-unpacked/resources/runtime/python.exe' || 'linux-unpacked/resources/runtime/bin/python3.13' }}
       - name: Recheck the tag and CI before attaching the installer
         id: upload
-        env:
-          GH_TOKEN: ${{ github.token }}
+        env: *upload
         run: |
           python -I .github/scripts/release_guard.py
           python -I .github/scripts/release_assets.py desktop
 
-  # The published rebuild replaces the draft files. Sign only the final bytes.
+  # With a verified receipt the three build jobs are intentionally skipped.
   updates:
-    needs: [verify, release, desktop]
-    if: github.ref == 'refs/heads/main' && github.ref_protected && inputs.release_id != '' && vars.KAKAPO_UPDATE_PUBLIC_KEY != ''
+    needs: [verify, prepare, mac, setup, desktop]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.KAKAPO_UPDATE_PUBLIC_KEY != '' && needs.verify.result == 'success' && needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.reuse == 'true' ||
+       (needs.mac.result == 'success' && needs.setup.result == 'success' && needs.desktop.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release
@@ -164,23 +215,22 @@ jobs:
       actions: read
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
+      - *trusted
+      - *node
       - name: Verify tag and main checks
         env:
           BUILD_SHA: ${{ needs.verify.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -I .github/scripts/release_guard.py
-      - name: Sign verified desktop updates and publish the feeds
+      - name: Sign the private build receipt or publish verified updates
         env:
           GH_TOKEN: ${{ github.token }}
           KAKAPO_UPDATE_PRIVATE_KEY: ${{ secrets.KAKAPO_UPDATE_PRIVATE_KEY }}
-          MAC: ${{ needs.release.outputs.mac }}
+          TARGET_ID: ${{ needs.prepare.outputs.id }}
+          REUSE: ${{ needs.prepare.outputs.reuse }}
+          BUILD_SHA: ${{ needs.verify.outputs.sha }}
+          MAC: ${{ needs.mac.outputs.mac }}
+          SETUP: ${{ needs.setup.outputs.setup }}
           WINDOWS: ${{ needs.desktop.outputs.win32 }}
           LINUX: ${{ needs.desktop.outputs.linux }}
         run: node .github/scripts/sign_updates.mjs

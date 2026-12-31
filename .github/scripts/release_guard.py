@@ -3,9 +3,11 @@
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
 def api(path):
@@ -16,6 +18,19 @@ def api(path):
 def require(condition, message):
     if not condition:
         raise SystemExit(message)
+
+
+def retry_window(run, get):
+    """Allow time for Retry Mac jobs to start the next attempt. Never treat a retry as a pass."""
+    retry = runpy.run_path(str(Path(__file__).with_name("retry_mac.py")))
+    pause = retry["PAUSES"].get(run["run_attempt"])
+    if not pause:
+        return 0
+    try:
+        retry["lost_job"](get, run, "mac-install")
+    except retry["Stop"]:
+        return 0
+    return pause + 180  # include time for GitHub to deliver the event and schedule the Linux job
 
 
 def check(sha, tag, get=api, *, release_id="", wait=False):
@@ -48,11 +63,22 @@ def check(sha, tag, get=api, *, release_id="", wait=False):
     sha = ref["sha"]
 
     path = f"actions/workflows/ci.yml/runs?event=push&branch=main&head_sha={sha}&per_page=1"
-    deadline = time.monotonic() + (3600 if wait else 0)
+    deadline = time.monotonic() + (90 * 60 if wait else 0)
+    pending = {}
     while True:
         runs = get(path)["workflow_runs"]
-        if (runs and runs[0]["status"] == "completed") or time.monotonic() >= deadline:
+        now = time.monotonic()
+        if now >= deadline:
             break
+        if runs and runs[0]["status"] == "completed":
+            run = runs[0]
+            if run["conclusion"] != "failure":
+                break
+            attempt = (run["id"], run["run_attempt"])
+            if attempt not in pending:
+                pending[attempt] = now + retry_window(run, get)
+            if now >= pending[attempt]:
+                break
         print(f"Waiting for push CI on {sha}", flush=True)
         time.sleep(30)
     require(len(runs) == 1, "No CI push run for this main commit")

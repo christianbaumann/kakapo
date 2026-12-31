@@ -32,32 +32,37 @@ def build(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setenv("GITHUB_RUN_ID", "42")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    files = module["installers"](TAG)
+    monkeypatch.setenv("TARGET_ID", "77")
+    files = module["installers"](TAG, "mac") + module["installers"](TAG, "setup")
     files[0].parent.mkdir(parents=True)
     for path in files:
         path.write_bytes(path.name.encode())
     return module["attach"], files
 
 
-def test_draft_never_publishes(build, monkeypatch):
+def test_draft_only_uploads_to_prepared_release(build, monkeypatch):
     attach, files = build
     assert [file.name for file in files] == [f"Kakapo-{TAG}-macOS-arm64.dmg", f"Kakapo-{TAG}-Linux-x86_64-Setup"]
     calls = []
-    monkeypatch.setitem(attach.__globals__, "gh", lambda *args: calls.append(args))
-    attach(TAG, "")
-    assert calls == [("release", "create", TAG, *files, "--draft", "--prerelease", "--verify-tag",
-                      "--title", f"Kakapo {TAG}", "--generate-notes")]
+
+    def gh(*args):
+        calls.append(args)
+        return json.dumps({"tag_name": TAG, "draft": False})
+
+    monkeypatch.setitem(attach.__globals__, "gh", gh)
+    with pytest.raises(SystemExit):
+        attach(TAG, "", files)
+    assert calls == [("api", "repos/owner/repo/releases/77")]
 
 
+@pytest.mark.parametrize("release_id", ["", "77"])
 @pytest.mark.parametrize("scenario", ["empty", "replace", "upload error", "bad digest", "rename error"])
-def test_published_release(build, monkeypatch, scenario):
+def test_staged_upload(build, monkeypatch, release_id, scenario):
     attach, files = build
     base = "repos/owner/repo/releases"
     assets = {1: "manual.pdf"}
     if scenario != "empty":
         assets.update({i: file.name for i, file in enumerate(files, 2)})
-    if scenario in ("replace", "bad digest", "upload error"):
-        assets.update({6: "kakapo-appcast.xml", 7: "kakapo-update.json"})
     original = assets.copy()
     digests = {}
 
@@ -71,7 +76,7 @@ def test_published_release(build, monkeypatch, scenario):
             if scenario == "bad digest":
                 digests[10] = "wrong"
         elif args == ("api", base + "/77"):
-            return json.dumps({"tag_name": TAG, "draft": False, "assets": [
+            return json.dumps({"tag_name": TAG, "draft": not release_id, "assets": [
                 dict(name=name, id=i, state="uploaded", digest=digests.get(i)) for i, name in assets.items()]})
         else:
             assert args[:2] == ("api", "-X")
@@ -88,11 +93,11 @@ def test_published_release(build, monkeypatch, scenario):
 
     monkeypatch.setitem(attach.__globals__, "gh", gh)
     if scenario in ("empty", "replace"):
-        attach(TAG, "77")
+        attach(TAG, release_id, files)
         assert assets == {1: "manual.pdf", **{i: file.name for i, file in enumerate(files, 10)}}
     else:
         with pytest.raises((SystemExit, subprocess.CalledProcessError)):
-            attach(TAG, "77")
+            attach(TAG, release_id, files)
         assert assets == original
 
 
@@ -109,9 +114,9 @@ def test_the_desktop_app_joins_the_draft_and_never_publishes(build, monkeypatch,
     files = attach.__globals__["desktop"](TAG, platform)
     assert [f.name for f in files] == [name] and files[0].read_bytes() == b"app"
     calls = []
-    monkeypatch.setitem(attach.__globals__, "gh", lambda *args: calls.append(args))
+    monkeypatch.setitem(attach.__globals__, "refresh", lambda *args, **kwargs: calls.append((args, kwargs)))
     attach(TAG, "", files)
-    assert calls == [("release", "upload", TAG, *files, "--clobber")]
+    assert calls == [((TAG, "77", files), {"draft": True})]
 
 
 def test_every_app_has_the_release_version():

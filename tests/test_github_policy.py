@@ -111,7 +111,7 @@ def test_workflow_permissions_runners_and_pins():
     allowed = {"actions/checkout", "actions/setup-python", "actions/setup-node"}
     assert set(settings["patterns_allowed"]) == {f"{action}@*" for action in allowed}
     files = [p for p in (ROOT / "workflows").iterdir() if p.suffix in (".yml", ".yaml")]
-    assert {p.name for p in files} == {"ci.yml", "cla.yml", "desktop-preview.yml", "release.yml", "release-published.yml", "owner-review.yml", "review-signal.yml"}
+    assert {p.name for p in files} == {"ci.yml", "cla.yml", "desktop-preview.yml", "release.yml", "release-published.yml", "owner-review.yml", "review-signal.yml", "retry-mac.yml"}
     for file in files:
         doc = workflow(file.stem)
         for key, job in doc["jobs"].items():
@@ -131,7 +131,8 @@ def test_workflow_permissions_runners_and_pins():
             assert isinstance(rights, dict)
             writes = {k for k, v in rights.items() if v == "write"}
             expected = {"ci": set(), "desktop-preview": set(), "cla": {"statuses"}, "owner-review": {"statuses"}, "review-signal": set(),
-                        "release-published": {"actions"}, "release": {"contents"} if key in ("release", "desktop", "updates") else set()}
+                        "retry-mac": {"actions"}, "release-published": {"actions"},
+                        "release": {"contents"} if key in ("prepare", "mac", "setup", "desktop", "updates") else set()}
             assert writes == expected[file.stem]
             if "contents" in writes:
                 assert job["environment"] == "release"
@@ -150,7 +151,7 @@ def test_every_installer_is_built_from_the_tag_of_the_release():
     release = workflow("release")
     assert release["env"]["TAG"] == release["env"]["KAKAPO_UPDATE_TAG"] == "${{ inputs.tag }}"
     runs = {name: "\n".join(step.get("run", "") for step in job["steps"]) for name, job in release["jobs"].items()}
-    assert 'bash scripts/make_dmg.sh "$TAG"' in runs["release"] and 'bash scripts/make_installers.sh "$TAG"' in runs["release"]
+    assert 'bash scripts/make_dmg.sh "$TAG"' in runs["mac"] and 'bash scripts/make_installers.sh "$TAG"' in runs["setup"]
     # The desktop app reads KAKAPO_UPDATE_TAG (desktop/builder.cjs), so no step may set another one.
     assert "npm run package" in runs["desktop"]
     for job in release["jobs"].values():
@@ -166,30 +167,38 @@ def test_release_publication_only_dispatches_a_protected_build():
     assert "github.ref_protected" in job["if"] and "refs/tags/v" in job["if"]
     assert job["permissions"] == {"actions": "write"}
     step, = job["steps"]
-    assert step["run"] == 'gh workflow run release.yml --ref main -f tag="$TAG" -f release_id="$RELEASE_ID"'
+    assert step["run"] == 'gh workflow run release.yml --ref main -f tag="$TAG" -f release_id="$RELEASE_ID" -f reuse_draft=true'
     assert step["env"]["RELEASE_ID"] == "${{ github.event.release.id }}"
     assert step["env"]["TAG"] == "${{ github.event.release.tag_name }}"
-    jobs = workflow("release")["jobs"]
-    assert jobs["release"]["needs"] == "verify"
-    assert jobs["release"]["env"]["BUILD_SHA"] == "${{ needs.verify.outputs.sha }}"
-    assert jobs["release"]["steps"][1]["with"]["ref"] == "${{ env.BUILD_SHA }}"
+    release = workflow("release")
+    assert release["on"]["workflow_dispatch"]["inputs"]["reuse_draft"]["default"] == "false"
+    prepare = release["jobs"]["prepare"]
+    assert prepare["needs"] == "verify"
+    assert prepare["steps"][-1]["run"] == "node .github/scripts/release_plan.mjs"
+    assert prepare["steps"][-1]["env"]["BUILD_SHA"] == "${{ needs.verify.outputs.sha }}"
+    assert prepare["steps"][0]["with"]["sparse-checkout"] == ".github/scripts"
 
 
-def test_the_desktop_app_is_added_after_the_installers_and_its_build_has_no_token():
-    job = workflow("release")["jobs"]["desktop"]
-    assert job["needs"] == ["verify", "release"]
+@pytest.mark.parametrize("name", ["mac", "setup", "desktop"])
+def test_installers_build_independently_from_the_tag_without_a_token(name):
+    job = workflow("release")["jobs"][name]
+    assert job["needs"] == ["verify", "prepare"]
+    assert "needs.prepare.outputs.reuse == 'false'" in job["if"]
     assert job["env"]["BUILD_SHA"] == "${{ needs.verify.outputs.sha }}"
     assert job["steps"][1]["with"]["ref"] == "${{ env.BUILD_SHA }}"
     *build, attach = job["steps"]
-    assert "GH_TOKEN" in attach["env"] and "release_guard.py" in attach["run"] and "release_assets.py desktop" in attach["run"]
+    assert attach["env"]["TARGET_ID"] == "${{ needs.prepare.outputs.id }}"
+    assert "GH_TOKEN" in attach["env"] and "release_guard.py" in attach["run"] and f"release_assets.py {name}" in attach["run"]
     assert "github.token" not in json.dumps([*build, job["env"]])
 
 
-def test_update_signing_only_receives_the_secret_after_all_published_installers_are_verified():
+def test_only_the_isolated_job_can_sign_build_receipts_and_updates():
     release = workflow("release")
     job = release["jobs"]["updates"]
-    assert job["needs"] == ["verify", "release", "desktop"]
-    assert "inputs.release_id != ''" in job["if"] and "vars.KAKAPO_UPDATE_PUBLIC_KEY != ''" in job["if"]
+    assert job["needs"] == ["verify", "prepare", "mac", "setup", "desktop"]
+    for name in job["needs"]:
+        assert f"needs.{name}.result == 'success'" in job["if"]
+    assert "needs.prepare.outputs.reuse == 'true'" in job["if"] and "vars.KAKAPO_UPDATE_PUBLIC_KEY != ''" in job["if"]
     assert job["permissions"] == {"actions": "read", "contents": "write"}
     checkout, node, guard, sign = job["steps"]
     assert checkout["uses"].startswith("actions/checkout@") and "ref" not in checkout["with"]
@@ -198,19 +207,19 @@ def test_update_signing_only_receives_the_secret_after_all_published_installers_
     assert guard["run"] == "python3 -I .github/scripts/release_guard.py"
     assert guard["env"]["BUILD_SHA"] == "${{ needs.verify.outputs.sha }}"
     assert sign["run"] == "node .github/scripts/sign_updates.mjs"
-    for name, output in {"MAC": "release.outputs.mac", "WINDOWS": "desktop.outputs.win32", "LINUX": "desktop.outputs.linux"}.items():
+    for name, output in {"MAC": "mac.outputs.mac", "SETUP": "setup.outputs.setup", "REUSE": "prepare.outputs.reuse", "WINDOWS": "desktop.outputs.win32", "LINUX": "desktop.outputs.linux"}.items():
         assert sign["env"][name] == "${{ needs." + output + " }}"
     assert sign["env"].pop("KAKAPO_UPDATE_PRIVATE_KEY") == "${{ secrets.KAKAPO_UPDATE_PRIVATE_KEY }}"
     assert "KAKAPO_UPDATE_PRIVATE_KEY" not in json.dumps(release)
 
 
-def test_mac_release_provisions_the_compiler_required_by_the_installers():
-    steps = workflow("release")["jobs"]["release"]["steps"]
+def test_linux_setup_provisions_the_compiler_required_by_the_installers():
+    steps = workflow("release")["jobs"]["setup"]["steps"]
     version = re.search(r"export GOTOOLCHAIN=(go[0-9.]+)", (ROOT.parent / "scripts/make_installers.sh").read_text())[1]
     build = next(i for i, step in enumerate(steps) if "bash scripts/make_installers.sh" in step.get("run", ""))
     prepare = steps[build - 1]
     assert prepare["working-directory"] == "${{ runner.temp }}"
     run = prepare["run"]
-    assert f"https://go.dev/dl/{version}.darwin-arm64.tar.gz" in run
+    assert f"https://go.dev/dl/{version}.linux-amd64.tar.gz" in run
     assert re.search(r'[a-f0-9]{64}  go.tar.gz" \| shasum -a 256 -c -', run)
     assert run.index("shasum") < run.index("tar -xzf") < run.index("$GITHUB_PATH")
