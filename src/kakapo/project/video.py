@@ -61,6 +61,8 @@ class Picture:
     codec: str
     whole: bool  # every stored frame is shown, so the stream can be copied as it is
 
+    cadence: int = 0  # ticks per frame, only when presentation times were missing
+
     @property
     def start(self) -> Fraction:
         """Seconds on the file's clock at which the first frame is shown."""
@@ -172,10 +174,19 @@ def _read_picture(known) -> Picture | None:
             keys = sorted(p for p, _, f in packets if f & 1 and p in shown)
             whole = len(shown) == len(packets) and bool(packets[0][2] & 1)
             return _made(base, shown, keys, codec, whole)
+    # With no presentation timestamps, some decoders invent shorter intervals
+    # while draining reordered frames. Only recover a clock from an entirely
+    # regular decode stream with one visible decoded frame per packet.
+    if tb and len(packets) >= 2 and Fraction(int(tb[1]), int(tb[2])) == base and all(
+            p == _NONE and not f & 4 for p, _, f in packets):
+        dts = [int(d) for d, *_ in _PACKET.findall(listed)]
+        step = dts[1] - dts[0]
+        if dts[0] != _NONE and step > 0 and all(b - a == step for a, b in zip(dts, dts[1:])):
+            return _decoded(path, codec, cancel, cadence=(base, step, len(dts)))
     return _decoded(path, codec, cancel)
 
 
-def _decoded(path, codec="", cancel=None) -> Picture | None:
+def _decoded(path, codec="", cancel=None, *, cadence=None) -> Picture | None:
     """The same by decoding all of it, for a file whose packets do not say when they are shown."""
     try:
         _, text = _ffmpeg([*_input(path), "-map", "0:V:0", "-vf", "showinfo=checksum=0", "-f", "null", "-"],
@@ -183,10 +194,13 @@ def _decoded(path, codec="", cancel=None) -> Picture | None:
     except _Failed:
         return None
     base, frames = _shown(text)
+    if cadence and base == cadence[0] and len(frames) == cadence[2]:
+        step = cadence[1]
+        return _made(base, {frames[0][0] + i * step: step for i in range(len(frames))}, (), codec, False, step)
     return _made(base, dict(frames), (), codec, False) if base and frames else None
 
 
-def _made(base, shown, keys, codec, whole) -> Picture | None:
+def _made(base, shown, keys, codec, whole, cadence=0) -> Picture | None:
     pts = tuple(sorted(shown))
     gaps = [b - a for a, b in zip(pts, pts[1:])]
     last = shown[pts[-1]]
@@ -195,7 +209,7 @@ def _made(base, shown, keys, codec, whole) -> Picture | None:
     last = max(1, last or round(Fraction(1, 25) / base))
     if (pts[-1] + last - pts[0]) * base > MAX_S:
         return None
-    return Picture(base, pts, tuple(keys), last, codec, whole)
+    return Picture(base, pts, tuple(keys), last, codec, whole, cadence)
 
 
 def reference(store, key, name="", kind="video", *, cancel=None) -> dict:
@@ -266,19 +280,20 @@ def _frames(path, found, wanted, cancel) -> dict[int, bytes] | None:
         groups.setdefault(found.keys[i] if i > 0 else None, []).append(pts)
     with ThreadPoolExecutor(4) as pool:
         got = {}
-        for part in pool.map(lambda g: _grab(path, found.base, g[1], g[0], cancel), groups.items()):
+        for part in pool.map(lambda g: _grab(path, found, g[1], g[0], cancel), groups.items()):
             got.update(part)
     missing = [pts for pts in wanted if pts not in got]
     if missing and any(start is not None for start in groups):  # an inexact seek: read from the start
-        got.update(_grab(path, found.base, missing, None, cancel))
+        got.update(_grab(path, found, missing, None, cancel))
     return got if all(pts in got for pts in wanted) else None
 
 
-def _grab(path, base, wanted, start, cancel) -> dict[int, bytes]:
+def _grab(path, found, wanted, start, cancel) -> dict[int, bytes]:
     # Square pixels within MOST_SIDE. ffmpeg has already turned the frame upright.
     fit = f"min(1,{MOST_SIDE}/max(iw*sar,ih))"
-    seek = [] if start is None else ["-seek_timestamp", "1", "-noaccurate_seek", "-ss", f"{float(start * base):.6f}"]
+    seek = [] if start is None else ["-seek_timestamp", "1", "-noaccurate_seek", "-ss", f"{float(start * found.base):.6f}"]
     chain = ",".join([
+        *([f"setpts=STARTPTS+N*{found.cadence}"] if found.cadence else []),
         "select='" + "+".join(f"eq(pts,{pts})" for pts in wanted) + "'", "showinfo=checksum=0",
         f"scale=w='max(2,trunc(iw*sar*{fit}/2)*2)':h='max(2,trunc(ih*{fit}/2)*2)':out_range=pc", "setsar=1",
         "format=yuvj420p",
@@ -393,10 +408,14 @@ def _write(source, found, wav, out, tags, bitrate, cancel) -> str:
     available, _ = _ffmpeg(["-loglevel", "error", "-encoders"], cancel=cancel, timeout=60)
     encoder = next((e for e in ENCODERS if re.search(rf"\s{e}\s", available)), "mpeg4")
     quality = {"libx264": ["-crf", "18", "-preset", "veryfast"], "mpeg4": ["-q:v", "3"]}.get(encoder, ["-b:v", "12M"])
+    filters = "scale=ceil(iw/2)*2:ceil(ih/2)*2"
+    if found.cadence:
+        filters += f",setpts=N*{found.cadence},fps={1 / (found.base * found.cadence)}"
     for times in OWN_TIMES:
         try:
             # The shift is exact and frames hidden by the source stay out. Encoders want even sides.
-            attempt(["-vf", "scale=ceil(iw/2)*2:ceil(ih/2)*2", *times, "-c:v", encoder, *quality, "-pix_fmt", "yuv420p"])
+            # Preserve variable frame durations when older muxers infer them from DTS.
+            attempt(["-vf", filters, *times, "-c:v", encoder, "-bf", "0", *quality, "-pix_fmt", "yuv420p"])
             return "encoded"
         except _Failed as ex:
             if not _NO_OPTION.search(str(ex)):
