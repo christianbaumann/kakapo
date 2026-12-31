@@ -142,15 +142,15 @@ CosyVoice3 runs on Apple silicon only.
 
 | Words heard wrong | VoxCPM2 | CosyVoice3 |
 | --- | --- | --- |
-| all 13 lines | 5.3% (52 of 990) | 7.9% (78 of 990) |
-| Kafka / numbers and abbreviations / dialogue | 1.4% / 12.7% / 0% | 0.8% / 20.3% / 1.7% |
-| with the four readings above accepted | 3.0% (30 of 996) | 5.0% (50 of 996) |
-| also accepting `z. B.`, `usw.` and `19,90 Euro` read out in full | 3.0% (30 of 997) | 1.1% (11 of 1012) |
+| all 13 lines | 5.3% (52 of 990) | 6.7% (66 of 990) |
+| Kafka / numbers and abbreviations / dialogue | 1.4% / 12.7% / 0% | 0.8% / 17.0% / 1.7% |
+| with the four readings above accepted | 3.0% (30 of 996) | 3.8% (38 of 996) |
+| also accepting `z. B.` and `usw.` read out in full | 3.0% (30 of 996) | 1.1% (11 of 1006) |
 
-- **Recognition.** CosyVoice3 read `19,90 Euro` as "neunzehn Euro neunzig", `z. B.` as "zum Beispiel" and `usw.` as
-  "und so weiter", which the comparison does not match; the last row accepts these for both models. Repeated differences
-  left: `Goethestr.` garbled. Single cases: `3. Stock` heard as "achter Stock", "sieben Mars" for `7:45`, "so weiter"
-  missing at the end of one take, an extra word in two dialogue takes.
+- **Recognition.** CosyVoice3 read `z. B.` as "zum Beispiel" and `usw.` as "und so weiter", which the comparison does
+  not match; the last row accepts these for both models. Repeated differences left: `Goethestr.` garbled. Single cases:
+  `3. Stock` heard as "achter Stock", "sieben Mars" for `7:45`, "so weiter" missing at the end of one take, an extra
+  word in two dialogue takes.
 - **Length.** The 13 German lines took 83 s (female) and 88 s (male); VoxCPM2 took 69 s and 72 s.
 - **Volume.** RMS level over the 39 lines of a voice, standard deviation: female 1.9 dB, male 1.8 dB (VoxCPM2 1.7 and
   2.4). The English translation: 1.2 dB and 1.3 dB. Within one run of the German lines, loudest and quietest were
