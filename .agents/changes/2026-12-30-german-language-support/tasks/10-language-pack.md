@@ -42,3 +42,4 @@ dependencies: []
 * Limits: German with only weak words is not detected; `Kapitel 3 Seite 4` is a heading, `Hundertstes Kapitel` is not; `casting/design.py` splits without the pack
 * Not checked: heading rules against real German books
 * `test_a_stream_that_starts_late` hangs in ffmpeg on this Mac, also on `upstream/main`
+* PR 1: https://github.com/xiaozealer/kakapo/pull/44 (2026-12-31); `mac-install` run on a second Mac instead of GitHub, see `../mac-install-report.md`
