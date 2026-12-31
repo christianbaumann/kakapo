@@ -1,4 +1,4 @@
-name: Rebuild published installers
+name: Publish verified installers
 on:
   release:
     types: [published]
@@ -19,4 +19,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
           RELEASE_ID: ${{ github.event.release.id }}
-        run: gh workflow run release.yml --ref main -f tag="$TAG" -f release_id="$RELEASE_ID"
+        run: gh workflow run release.yml --ref main -f tag="$TAG" -f release_id="$RELEASE_ID" -f reuse_draft=true

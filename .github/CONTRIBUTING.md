@@ -109,14 +109,27 @@ GitHub applies the version during packaging. Leave the version fields in the sou
 tree alone. A source checkout still uses its development version.
 
 - **Private review** — Run **Actions → Build release installers** on `main` with
-  the existing tag and a blank release ID. Check all four downloads in the draft.
-- **Public release** — Publish the draft or create a release in GitHub using the
-  desired tag. Mark preview tags as prereleases. Publication automatically rebuilds
-  the installers from the tagged revision, even if `main` advances. The release
-  is visible during the build. The [update feeds](../docs/design/DESKTOP_UPDATES.md)
-  are signed after the final downloads are verified.
+  the existing tag and a blank release ID. The workflow creates a draft and starts
+  the four packages in parallel. Wait for the whole run to pass before publishing.
+  Check all four downloads. Leave `kakapo-build.sig` in the draft while editing the notes.
+- **Publish the draft** — Mark preview tags as prereleases. GitHub checks the
+  signed record against the release ID, repository, tag, commit and all four downloads.
+  When they match, it keeps the exact files you tested, signs the [update feeds](../docs/design/DESKTOP_UPDATES.md)
+  using the final release notes and keeps the signature for future checks.
+- **Create a release directly on GitHub** — The workflow builds all four packages
+  from the tagged revision. It also does this if a draft has missing or changed
+  files or lacks a valid signature. The release is visible during the build.
+- **Force a rebuild** — Run **Build release installers** on `main` with the tag
+  and the published release’s numeric ID. Leave **Reuse a verified draft** unchecked.
+  Existing update feeds are withdrawn before rebuilding. Use a new tag to reach
+  users who already have the current version.
 
-The build checks the exact tagged commit’s CI results before uploading the Mac disk image
-and Linux setup program. The Windows and Linux desktop packages are
-then built and tested on their respective systems. To retry a failed build, use
-**Re-run failed jobs** on that workflow run.
+If GitHub reports a Mac runner shortage before the first step, **Retry Mac jobs**
+can retry that job and its dependents up to three times. This covers pushes to
+`main`, same-repository pull requests and protected release builds. A failed
+test or manual cancellation requires attention. Use **Re-run failed jobs** on
+the original run to keep the successful packages and the existing draft.
+**Re-run all jobs** rebuilds an existing draft. The workflow stops if a tag
+matches multiple releases. Resolve duplicate drafts before trying again.
+If a rebuild dispatched by GitHub receives no automatic retry, run **Retry Mac jobs**
+on `main` with the failed run ID. The same checks and retry limit apply.
