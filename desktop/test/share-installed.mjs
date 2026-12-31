@@ -122,7 +122,10 @@ async function launch(value) {
   assert(openLink(value), 'The system could not open the link')
   const entry = await until('launch by the system', () => starts()[before], 90)
   assert(same(entry.program, program), entry.program)
-  assert(entry.start.includes(value), 'The link changed on the way: ' + entry.start.join(' '))
+  // Windows can insert the empty path slash. Both forms are part of the link contract.
+  // Compare the encoded query byte for byte, even for deliberately invalid project URLs.
+  const alternate = value.replace('kakapo://open?', 'kakapo://open/?')
+  assert(entry.start.includes(value) || entry.start.includes(alternate), 'The link changed on the way: ' + entry.start.join(' '))
   return entry
 }
 async function warm(value) {

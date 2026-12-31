@@ -105,7 +105,7 @@ jobs:
         timeout-minutes: 6
         run: |
           sudo apt-get update
-          sudo apt-get install -y libglib2.0-bin desktop-file-utils ./desktop/dist/*.deb
+          sudo apt-get install -y libglib2.0-bin ./desktop/dist/*.deb
           # As on a new Ubuntu 24.04 desktop. The package has to bring its own permission for the sandbox.
           if [ "${{ matrix.os }}" = ubuntu-24.04 ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1; fi
           KAKAPO_EXPECT_UPDATER=1 xvfb-run -a '/opt/Kakapo Preview/kakapo-desktop' --smoke-test

@@ -48,6 +48,7 @@
     },
     "deb": {
       "fpm": [
+        "--depends=desktop-file-utils",
         "--depends=libgomp1",
         "--depends=libvulkan1"
       ]
