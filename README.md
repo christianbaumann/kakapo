@@ -33,6 +33,10 @@ https://github.com/user-attachments/assets/57fd45c9-b19a-45d9-952a-fe3d5f088064
 
 **Three Knocks** · Chapter 2 · Full stereo mix · 0:56
 
+**[Three Knocks · Open in Kakapo ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** &nbsp; · &nbsp; [Download the project (22 MiB)](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
+
+Solo **Door** at 0:32 to hear the three layers behind each knock. The project includes all 46 clips across 10 tracks. No models needed for playback. Noncommercial use only.
+
 https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
 
 At **0:16**, Mother speaks through the radio. At **0:32**, the music cuts out. Three knocks. At **0:50**, listen to where her voice comes from.

@@ -33,6 +33,10 @@ https://github.com/user-attachments/assets/57fd45c9-b19a-45d9-952a-fe3d5f088064
 
 **三声敲门声** · 第二章 · 完整立体声混音 · 0:56
 
+**[三声敲门声 · 在 Kakapo 中打开 ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** &nbsp; · &nbsp; [下载项目（22 MiB）](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
+
+在 0:32 独奏 **Door** 音轨，听听每次敲门声是怎么由三层声音叠成的。项目包含 10 条音轨上的全部 46 个片段，无需下载模型即可播放。仅限非商业用途。
+
 https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
 
 **0:16**，收音机里传来母亲的声音。**0:32**，音乐停了，响起三声敲门声。到 **0:50**，听听她的声音从哪里传来。
