@@ -181,6 +181,12 @@ Behaviour found while building, to keep:
 - Claims go in `docs/VERIFIED.md`, settings in `docs/USAGE.md`
 - PR opened only when the author asks; CLA acceptance posted by the author
 
+## Decisions during implementation
+
+- PR 1 opens only on a fully green run; retry while `mac-install` gets no runner
+- PR 2 also reads `3mal`, `3-jährig` and currency amounts before it ships
+- PR 3 keeps the model ranking, states it and asks the maintainer whether German should prefer VoxCPM2
+
 ## Open points
 
 - Listening: designed voices (blocks PR 15); CosyVoice3 comparison (optional)

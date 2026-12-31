@@ -1,6 +1,6 @@
 ---
 id: 11
-status: done
+status: in-progress
 dependencies:
 - 10
 ---
@@ -22,6 +22,8 @@ dependencies:
 * [x] Move the number normaliser into the pack and reach it by `lang` from `comparison`
 * [x] Use it in Studio Review (also the seek position) and in the listening test's error rate
 * [x] Carry over the tests
+
+* [-] `3mal`, `20-mal`, `3-jährig` and currency amounts compare equal to the spoken words
 
 ## Verification
 
