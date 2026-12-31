@@ -86,7 +86,8 @@ def make_router(workspace, store: ProjectStore | None = None) -> APIRouter:
             except UploadRefused as ex:
                 raise HTTPException(ex.status, str(ex)) from None
             cancellation.checkpoint()
-            pid = project_call(archive.read, str(src), store, artifacts, max_entry=LINK_LIMIT, max_total=2 * LINK_LIMIT)
+            pid = project_call(archive.read, str(src), store, artifacts, max_entry=LINK_LIMIT,
+                               max_total=2 * LINK_LIMIT, max_metadata=archive.MAX_JSON)
         return store.view(store.load(pid))
 
     @router.post("/api/projects/open-shared")

@@ -215,6 +215,36 @@ class RefusalTest(ArchiveCase):
         self.assertEqual(os.listdir(tmp) if os.path.isdir(tmp) else [], [])
         return msg
 
+    def test_only_media_artifacts_can_be_imported(self):
+        for ext in ("html", "svg"):
+            entries, _ = self.minimal()
+            self.refused(self.hostile([(n.replace(".wav", "." + ext), data) for n, data in entries]), "unsupported media")
+
+    def test_metadata_limit_is_cumulative(self):
+        entries, _ = self.minimal()
+        total = sum(len(json.dumps(body)) for name, body in entries if name.endswith(".json"))
+        self.refused(self.hostile(entries), "metadata", max_metadata=total - 1)
+
+    def test_cancelling_before_commit_rolls_back_artifacts(self):
+        from threading import Event
+        from unittest.mock import patch
+
+        from kakapo import cancellation
+
+        entries, k = self.minimal()
+        cancelled = Event()
+        put = self.art.put
+
+        def cancel_after_put(*args, **kwargs):
+            result = put(*args, **kwargs)
+            cancelled.set()
+            return result
+
+        with self.assertRaises(cancellation.Stopped), cancellation.using(cancelled), patch.object(self.art, "put", cancel_after_put):
+            archive.read(self.hostile(entries), self.store, self.art)
+        self.assertFalse(self.art.exists(k))
+        self.assertFalse(self.store.list())
+
     def test_a_good_minimal_archive_opens(self):
         entries, k = self.minimal()
         pid = archive.read(self.hostile(entries), self.store, self.art)
@@ -342,6 +372,13 @@ class ArchiveApiTest(ArchiveCase):
         d = r.json()["detail"]
         self.assertIsInstance(d, str)
         self.assertTrue(d.endswith("."), d)
+
+    def test_legacy_artifacts_have_passive_response_headers(self):
+        key = self.art.put_bytes(b"legacy", "html")
+        response = self.client.get(f"/api/artifacts/{key}/audio")
+        self.assertEqual(response.headers["content-type"], "application/octet-stream")
+        self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+        self.assertIn("sandbox", response.headers["content-security-policy"])
 
     def test_routes(self):
         pid = self.build()

@@ -363,7 +363,7 @@ def create_app(engine, sample_ep="", builder=None, splitter=None, bank_builder=N
     @app.get("/next/", response_class=HTMLResponse)
     def index():
         try:
-            return studio_html()
+            return HTMLResponse(studio_html(), headers={"Content-Security-Policy": "frame-ancestors 'self'"})
         except MissingBundle as ex:
             return HTMLResponse(str(ex), status_code=503)
 

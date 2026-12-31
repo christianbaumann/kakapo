@@ -12,10 +12,10 @@ https://raw.githubusercontent.com/xiaozealer/kakapo/main/docs/media/last-train.v
 
 ## Share your own work
 
-1. Save a project file. Choose only the takes you want to share. Check the recording permissions, model licences and any private material in the file.
+1. Save a project file. Even **Only the takes in use** can include full source recordings behind trimmed clips, prompts and notes. Check the recording permissions, model licences and any private material in the file.
 2. Host the resulting `.vsproj` file somewhere you trust. Use a direct public HTTPS download on port 443, up to 512 MiB. Kakapo does not upload files for you.
 3. Paste the address in **Open Project Link…** and choose **Copy Kakapo link**. Anyone with the link can see the original address, including its query string. Keep private credentials out of the URL.
-4. On a web page, use the Kakapo link behind an **Open in Kakapo** button. Include the original HTTPS file link for anyone without an app handler. A raw AppImage may have no registered handler.
+4. On a web page, use the Kakapo link behind an **Open in Kakapo** button. Include the original HTTPS file link for anyone without an app handler. A raw AppImage may have no registered handler. If the system drops a long link, paste it into Studio. For networks requiring a proxy, download the file in your browser and choose **Open Project File**.
 
 An example button and fallback for a share page follow.
 

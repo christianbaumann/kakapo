@@ -18,6 +18,8 @@ test('a link is a review, not an automatic download or replacement', async ({ pa
   await expect(sheet).toContainText('example.org')
   await expect(sheet).toContainText('scene.vsproj')
   await expect(sheet).not.toContainText('private')
+  await expect(page.locator('#pjlink-path')).toHaveText('/path/scene.vsproj')
+  await expect(page.locator('#pjlink-query')).toBeVisible()
   await expect(page.locator('#pjlink-cancel')).toBeFocused()
   expect(new URL(page.url()).hash).toBe('')
   await page.evaluate((hash) => {

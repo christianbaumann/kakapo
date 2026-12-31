@@ -290,7 +290,7 @@ pjOnResize($("pjtl"), () => { if (pjShown() && PJ.p) pjTimeline(); });
       if (!found) return null;
       const host = new URL(url).host;
       if (host !== found[1].toLowerCase().replace(/:443$/, "")) return null;
-      return {url, host, file: found[2].split("/").pop()};
+      return {url, host, path: "/" + found[2], file: found[2].split("/").pop()};
     } catch { return null; }
   }
   function show(value) {
@@ -301,6 +301,8 @@ pjOnResize($("pjtl"), () => { if (pjShown() && PJ.p) pjTimeline(); });
     go.disabled = false;
     $("pjlink-host").textContent = value?.host || "";
     $("pjlink-file").textContent = value?.file || "";
+    $("pjlink-path").textContent = value?.path || "";
+    $("pjlink-query").hidden = !value?.url.includes("?");
     openSheet("pjlink");
     (value ? cancel : input).focus();
   }
@@ -308,7 +310,7 @@ pjOnResize($("pjtl"), () => { if (pjShown() && PJ.p) pjTimeline(); });
     const hash = location.hash;
     if (!hash.startsWith("#open=")) return;
     history.replaceState(history.state, "", location.pathname + location.search);
-    if (sheet.open || pending) return;
+    if (sheet.open || pending) { toast(t("Finish reviewing the current project before opening another link.")); return; }
     const value = parse("kakapo://open?url=" + hash.slice(6));
     if (value) show(value);
     else toast(invalid());

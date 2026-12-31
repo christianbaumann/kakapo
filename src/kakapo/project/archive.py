@@ -30,9 +30,10 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from kakapo import portable
+from kakapo import cancellation, portable
 from kakapo.project import video
-from kakapo.project.artifacts import EXT_RE, ArtifactStore, now_iso
+from kakapo.project.artifacts import ArtifactStore, now_iso
+from kakapo.project.media_types import MEDIA_TYPES
 from kakapo.project.model import MAX_S, Project, ProjectError, duration, resolve
 from kakapo.project.store import ProjectStore, migrate
 from kakapo.storage import write_json
@@ -274,7 +275,7 @@ def _received(rec: dict) -> dict:
 
 
 def read(path, store: ProjectStore, artifacts: ArtifactStore, name: str | None = None,
-         max_entry: int = MAX_ENTRY, max_total: int = MAX_TOTAL) -> str:
+         max_entry: int = MAX_ENTRY, max_total: int = MAX_TOTAL, max_metadata: int = MAX_TOTAL) -> str:
     """Open the archive at `path` as a new project and return its id. Every artifact's bytes are checked against its
     key before it goes in; an artifact already stored keeps the store's record."""
     try:
@@ -285,8 +286,13 @@ def read(path, store: ProjectStore, artifacts: ArtifactStore, name: str | None =
         infos = z.infolist()
         if len(infos) > MAX_ENTRIES:
             raise ArchiveError(f"The archive has more than {MAX_ENTRIES} entries, more than the limit.")
-        seen, total = {}, 0
+        seen, total, metadata = {}, 0, 0
         for info in infos:
+            cancellation.checkpoint()
+            if info.filename.endswith(".json"):
+                metadata += info.file_size
+                if metadata > max_metadata:
+                    raise ArchiveError("The archive contains too much project metadata.")
             if not _safe_name(info.filename):
                 raise ArchiveError(f"The archive has an entry whose path leaves it: {info.filename}.")
             if info.filename in seen:
@@ -348,9 +354,12 @@ def read(path, store: ProjectStore, artifacts: ArtifactStore, name: str | None =
         for k, (a, r) in files.items():
             if a is None or r is None:
                 continue  # half an artifact, nothing refers to it (checked above): left out
+            cancellation.checkpoint()
             rec = _read_json(z, r)
             ext = a.filename.rsplit(".", 1)[1]
-            if not isinstance(rec, dict) or not EXT_RE.match(ext):
+            if ext not in MEDIA_TYPES:
+                raise ArchiveError("The archive contains an unsupported media type.")
+            if not isinstance(rec, dict):
                 raise ArchiveError(f"The record of artifact {k} in this archive cannot be read.")
             records[k] = _received({**rec, "key": k, "ext": ext})
 
@@ -369,6 +378,7 @@ def read(path, store: ProjectStore, artifacts: ArtifactStore, name: str | None =
                 try:
                     with z.open(a) as src, open(dest, "wb") as out:
                         for block in iter(lambda: src.read(1 << 20), b""):
+                            cancellation.checkpoint()
                             n += len(block)
                             if n > max_entry:
                                 raise ArchiveError(f"The archive entry {a.filename} is larger than the {max_entry}-byte limit.")
@@ -381,6 +391,7 @@ def read(path, store: ProjectStore, artifacts: ArtifactStore, name: str | None =
                 staged[k] = dest
             try:
                 for k, src in staged.items():
+                    cancellation.checkpoint()
                     if artifacts.exists(k):
                         continue  # the store's record stands
                     rec = records[k]
@@ -392,6 +403,7 @@ def read(path, store: ProjectStore, artifacts: ArtifactStore, name: str | None =
                     # Its length as this computer reads it: an older archive has none, and another's is only a claim.
                     found = video.reference(store, ref["artifact"]).get("duration_s")
                     doc["reference"] = {k: v for k, v in ref.items() if k != "duration_s"} | ({"duration_s": found} if found else {})
+                cancellation.checkpoint()
                 return _new_project(store, doc, name or proj.name)
             except BaseException:
                 _take_out(artifacts, added)

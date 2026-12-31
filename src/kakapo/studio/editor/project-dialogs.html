@@ -24,6 +24,8 @@
     <div id="pjlink-review" hidden>
       <strong id="pjlink-host" style="display:block;overflow-wrap:anywhere"></strong>
       <bdi id="pjlink-file" style="display:block;overflow-wrap:anywhere"></bdi>
+      <bdi id="pjlink-path" class="hint" style="display:block;overflow-wrap:anywhere"></bdi>
+      <span id="pjlink-query" class="hint" data-i18n>This link includes hidden query parameters.</span>
       <p data-i18n>Only open files you trust. The host and any redirect destinations will see your IP address. Kakapo imports a separate copy up to 512 MB.</p>
     </div>
     <p role="status" id="pjlink-status"></p>
@@ -89,7 +91,9 @@
   <div class="sh-body"><div class="group" id="savetakes">
     <div class="gr"><label class="glabel" for="save-all" data-i18n>Every take<span class="hint" data-i18n>Each clip keeps the takes it has, so you can still choose among them.</span></label><input type="radio" name="savetakes" id="save-all" value="all" checked></div>
     <div class="gr"><label class="glabel" for="save-chosen" data-i18n>Only the takes in use<span class="hint" data-i18n>A smaller file: each clip keeps only the take it plays.</span></label><input type="radio" name="savetakes" id="save-chosen" value="chosen"></div>
-  </div></div>
+  </div>
+    <p class="hint" data-i18n>Both options may include full source recordings, prompts and notes. Check them before sharing.</p>
+  </div>
   <div class="sh-foot"><button class="btn" id="savecancel" data-i18n>Cancel</button><button class="btn primary" id="savego" data-i18n>Save</button></div>
 </dialog>
 <dialog id="clipedit" aria-labelledby="edtitle" style="width:min(680px, calc(100vw - 32px))"></dialog>  <!-- the line editor, on a project's clip -->
