@@ -47,7 +47,8 @@ import time
 import traceback
 
 from kakapo import book_memory, book_project, ebook, portable
-from kakapo.language import book_hint
+from kakapo.language import DETECTABLE, book_hint, detect, tag
+from kakapo.project.store import LOCKED
 from kakapo.reviewer import speech_profiles
 from kakapo.storage import write_json
 
@@ -57,6 +58,7 @@ OWN_NAME = 24  # the characters of its first words a chapter of your own not nam
 OPENING = 160  # characters of a chapter's start an import preview shows
 CHECK_FLAG = speech_profiles.STANDARD.error  # default for pre-profile checks
 EXTRA_FLAG = 6  # and so is one with this many syllables in a row that its text does not have (speech_models.extra_heard), however long the line
+LANGUAGE_CHAPTERS = 5  # the chapters of a book read to name its automatic language: it is asked on every view
 REVIEW_TAKES = 4  # extra takes a workflow may spend on a chapter's failed and flagged lines, when it does not say itself
 
 
@@ -377,14 +379,99 @@ class Shelf:
 
     CASTINGS = ("recorded", "fit", "design")
 
+    def lang(self, bid, n=None, text=None):
+        """The language chapter n (its text, or `text`) is read in: the user's choice (lang_set; on a chapter of your own
+        or on a book), else the book's metadata, else what the text is (language.detect); None: unknown. Without n: the
+        book's choice or metadata."""
+        b = self.get(bid)
+        chapter = {} if n is None else self.chapter(b, n)
+        known = tag(chapter.get("lang_set")) or tag(b.get("lang_set")) or tag(b.get("lang"))
+        if known or n is None:
+            return known
+        return detect(self.text(bid, n) if text is None else text)
+
+    def auto_lang(self, bid, n=None):
+        """What lang() gives with no choice made: for chapter n, or for a book, from the first of its first
+        LANGUAGE_CHAPTERS read chapters that tells."""
+        b = self.get(bid)
+        if code := tag(b.get("lang")):
+            return code
+        ns = [n] if n is not None else [c["n"] for c in b["chapters"] if c["include"]][:LANGUAGE_CHAPTERS]
+        return next((code for m in ns if (code := detect(self.text(bid, m)))), None)
+
+    @staticmethod
+    def _choose_lang(item, value):
+        if not value:
+            item.pop("lang_set", None)
+        elif code := tag(value):
+            item["lang_set"] = code
+        else:
+            raise ValueError("Choose a valid language.")
+
+    def _unhint(self, bid, n, former):
+        """Give lines without audio the new language of the chapter in place of the one they were given before. A line with
+        audio keeps its request: the new language is noted beside it (`relang`, "" for none), for the page to take when
+        the line drops its audio. The text of a chapter of your own changes, so any language detection can answer may have
+        been given to its lines, not only the former one."""
+        given = {former, *(DETECTABLE if self.get(bid).get("own") else ())}
+        lang = self.lang(bid, n)
+        st, changed = self.state(bid, n), False
+        for x in st["lines"]:
+            text, req = x.get("text", ""), x.get("req")
+            now = (req or {}).get("lang") or x.get("lang")
+            if "relang" not in x and now and now not in {book_hint(text, code) for code in given}:
+                continue  # a language of the line's own
+            new, was = book_hint(text, lang), json.dumps(x, sort_keys=True)
+            if x.get("key") in st["results"]:
+                if new == now:
+                    x.pop("relang", None)
+                else:
+                    x["relang"] = new or ""
+            else:
+                x.pop("relang", None)
+                if new != now:
+                    for holder in (x, req):
+                        if holder is None:
+                            continue
+                        if new:
+                            holder["lang"] = new
+                        else:
+                            holder.pop("lang", None)
+                    if req:
+                        x["key"] = line_key(req)
+                    else:
+                        x.pop("key", None)
+            changed = changed or json.dumps(x, sort_keys=True) != was
+        if changed:
+            self.put_state(bid, n, st)
+
+    def _frozen(self, bid, n):
+        """True when the book or chapter is locked or approved: its saved lines are not to be changed."""
+        b = self.get(bid)
+        if any(item.get("locked") or item.get("approved") for item in (b, self.chapter(b, n))):
+            return True
+        p = self.chapters.find(bid, n)
+        if not p:
+            return False
+        track = book_project.narration_track(p)
+        return bool(p.extra.get("locked") or p.extra.get("approved") or track and (
+            track.extra.get("approved") or track.extra.get(LOCKED) not in (None, book_project.OWN_LOCKED, book_project.NARRATION_LOCKED)))
+
     def update(self, bid, title=None, author=None, simplify=None, chapters=None, characters=None, casting=None, casting_options=None,
-               narrator=None, script_mode=None, stage_directions=None, script_options=None):
+               narrator=None, script_mode=None, stage_directions=None, script_options=None, lang=None):
         """Edit a book: its title, author, Simplified reading, chapter titles and which chapters are read, characters,
         casting (CASTINGS; module text), casting_options (casting.cast.options), the voice that narrates it (narrator;
         "": the bank's) and how its text is read into lines (script_mode, stage_directions, script_options: script.Rules.of;
-        an option set to None is the built-in one again)."""
+        an option set to None is the built-in one again). lang, and `lang` of a chapter of your own: the language it is
+        read in ("": automatic; lang())."""
         with self.lock:
             b = self.get(bid)
+            relang = {c["n"] for c in b["chapters"]} if lang is not None else {int(x["n"]) for x in chapters or [] if x.get("lang") is not None}
+            former = {n: self.lang(bid, n) for n in relang if os.path.exists(self.path(bid, "state", f"{n}.json"))}
+            if lang is not None:
+                if b.get("own"):
+                    raise ValueError("Choose the language of one chapter.")
+                self._choose_lang(b, lang)
             if title is not None and title.strip():
                 b["title"] = title.strip()[:200]
             if author is not None:
@@ -399,6 +486,10 @@ class Shelf:
                     c["title"] = str(x["title"]).strip()[:120]
                 if x.get("include") is not None:
                     c["include"] = bool(x["include"])
+                if x.get("lang") is not None:
+                    if not b.get("own"):
+                        raise ValueError("Choose the language of the whole book.")
+                    self._choose_lang(c, x["lang"])
             if characters:
                 b["characters"].update({str(k): str(v) for k, v in characters.items() if k and v})
             if casting is not None:
@@ -429,6 +520,9 @@ class Shelf:
                         raise ValueError(f"Choose a valid {name}.")
                     b[name] = value
             self.save(b)
+            for n, code in former.items():
+                if self.lang(bid, n) != code and not self._frozen(bid, n):
+                    self._unhint(bid, n, code)
             return b
 
     def divide(self, bid, n, paragraph, title=""):
@@ -533,6 +627,7 @@ class Shelf:
             return " · ".join(x for x in (b["title"], c["title"] if c else str(n)) if x)[:200]  # Your own chapter's book has no title
 
         try:
+            # not lang(): it can change after the audio was made, and labels what names no language itself
             lang = self.get(bid).get("lang") or None
         except (KeyError, ValueError, OSError):
             lang = None
@@ -701,6 +796,21 @@ def directed(line):
     return bool(line.get("sheet") or line.get("delivery_id") or line.get("words"))
 
 
+def take_language(line):
+    """For a line that drops its audio: give it and its request the language its chapter has now (`relang`,
+    Shelf._unhint), as the page does (editor/generation.js takeLanguage)."""
+    if "relang" not in line:
+        return
+    code = line.pop("relang")
+    for holder in (line, line.get("req")):
+        if not isinstance(holder, dict):
+            continue
+        if code:
+            holder["lang"] = code
+        else:
+            holder.pop("lang", None)
+
+
 def direct_line(line, x):
     """A line takes the director's decision x (an /api/direct sheet), as the page's applyDirection does; False when x has
     none. Its request (if the page saved one) says so too, and its key goes: the line is generated with its direction."""
@@ -724,6 +834,7 @@ def direct_line(line, x):
         change = {"delivery_id": x["delivery_id"], "words": None, "sound": "none"}
     if isinstance(line.get("req"), dict):
         line["req"].update({"mood2": None, "mood_mix": 0., "mood_strength": None, **change})
+    take_language(line)
     line.pop("key", None)
     return True
 
@@ -1141,6 +1252,7 @@ class Runner:
                         for key in ("ref_id", "support_ref_id", "delivery_id"):
                             x.pop(key, None)
                     x["voice"] = give[x["label"]]
+                    take_language(x)
                     x.pop("req", None)
                     x.pop("key", None)
                     changed = True
@@ -1179,7 +1291,7 @@ class Runner:
         if start >= len(L):
             return
         texts = [x["text"] for x in L]
-        lang = sh.get(bid).get("lang")
+        lang = sh.lang(bid, n)
         talk = [{"label": x.get("label") or x.get("voice"), "voice": x.get("voice"), "text": x["text"], "words": x.get("words") or "",
                  "lang": (x.get("req") or {}).get("lang") or x.get("lang") or book_hint(x["text"], lang),
                  **{k: x[k] for k in ("stage_direction", "stage_direction_after") if x.get(k)}} for x in L]
@@ -1223,7 +1335,7 @@ class Runner:
         with sh.lock:
             st = sh.state(job["book"], n)
             changed = False
-            lang = sh.get(job["book"]).get("lang")
+            lang = sh.lang(job["book"], n)
             for x in st["lines"]:
                 # Keep existing audio keyed to the request that generated it.
                 hint = book_hint(x["text"], lang) if lang and not x.get("lang") and x.get("key") not in st["results"] else None

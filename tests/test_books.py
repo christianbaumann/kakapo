@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -1000,6 +1001,255 @@ class BookApiTest(BookApiCase):
         self.assertGreater(est["total_s"], 0)
         self.assertTrue(self.client.delete(f"/api/books/{b['id']}").json()["ok"])
         self.assertEqual(self.client.get("/api/books").json()["books"], [])
+
+
+GERMAN = "Kapitel 1\n\nIch habe die ganze Nacht nicht geschlafen, und jetzt bin ich sehr müde.\n\n„Nein.“\n"
+
+
+def german_txt(folder):
+    path = os.path.join(folder, "german.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(GERMAN)
+    return path
+
+
+class BookLanguageTest(WorkspaceCase):
+    def test_a_choice_beats_the_metadata_and_the_metadata_beats_detection(self):
+        shelf = books.Shelf(self.ws)
+        bid = shelf.add(german_txt(self.ws), "german.txt")["id"]
+        self.assertEqual(shelf.lang(bid, 1), "de")  # detected
+        self.assertIsNone(shelf.lang(bid))  # no detection for the book as a whole: voice design asks this
+        shelf.save({**shelf.get(bid), "lang": "en-GB"})
+        self.assertEqual((shelf.lang(bid, 1), shelf.auto_lang(bid)), ("en", "en"))
+        shelf.update(bid, lang="fr")
+        self.assertEqual((shelf.lang(bid, 1), shelf.lang(bid), shelf.auto_lang(bid)), ("fr", "fr", "en"))
+        shelf.update(bid, lang="")
+        self.assertEqual(shelf.lang(bid, 1), "en")
+        self.assertNotIn("lang_set", shelf.get(bid))
+        with self.assertRaises(ValueError):
+            shelf.update(bid, lang="not a language")
+        with self.assertRaises(ValueError):
+            shelf.update(bid, chapters=[{"n": 1, "lang": "de"}])  # a book has one language
+
+    def test_each_chapter_of_your_own_has_its_own_language(self):
+        shelf = books.Shelf(self.ws)
+        n = shelf.own()["chapters"][0]["n"]
+        self.assertIsNone(shelf.lang(books.OWN, n))
+        shelf.own_text(n, GERMAN)
+        other = shelf.own_add()
+        shelf.own_text(other, "It was a cold day.")
+        self.assertEqual((shelf.lang(books.OWN, n), shelf.lang(books.OWN, other)), ("de", None))
+        shelf.update(books.OWN, chapters=[{"n": n, "lang": "en"}])
+        self.assertEqual((shelf.lang(books.OWN, n), shelf.lang(books.OWN, other)), ("en", None))
+        shelf.update(books.OWN, chapters=[{"n": n, "lang": ""}])
+        self.assertEqual(shelf.lang(books.OWN, n), "de")
+        with self.assertRaises(ValueError):
+            shelf.update(books.OWN, lang="de")  # each chapter has its own
+
+    def test_a_choice_replaces_the_language_detected_in_text_that_has_changed_since(self):
+        shelf = books.Shelf(self.ws)
+        n = shelf.own()["chapters"][0]["n"]
+        shelf.own_text(n, GERMAN)
+        req = {"text": "„Nein.“", "voice": "NARRATOR", "lang": "de"}
+        shelf.save_lines(books.OWN, n, [{"text": "„Nein.“", "voice": "NARRATOR", "lang": "de", "req": req, "key": "k"}])
+        shelf.own_text(n, "")
+        shelf.update(books.OWN, chapters=[{"n": n, "lang": "en"}])
+        line = shelf.view(books.OWN, n)[0][0]
+        self.assertEqual((line["lang"], line["req"]["lang"], line["key"]), ("en", "en", books.line_key(line["req"])))
+
+    def test_the_language_of_a_long_book_is_told_from_its_first_chapters(self):
+        shelf = books.Shelf(self.ws)
+        bid = shelf.add(german_txt(self.ws), "german.txt")["id"]
+        chapters = [{"n": n, "include": True} for n in range(1, 40)]
+        shelf.save({**shelf.get(bid), "chapters": chapters})
+        with mock.patch.object(shelf, "text", return_value="It was a cold day.") as text:
+            self.assertIsNone(shelf.auto_lang(bid))
+        self.assertEqual(text.call_count, books.LANGUAGE_CHAPTERS)
+
+
+class BookLanguageApiTest(BookApiCase):
+    def lines(self, *texts):
+        return [{"label": "NARRATOR", "voice": "NARRATOR", "text": x, "mood": "auto", "req": {"text": x, "voice": "NARRATOR"}} for x in texts]
+
+    def generate(self, bid):
+        self.client.post("/api/books/run", json={"book": bid, "chapters": [1], "steps": ["generate"]})
+        self.assertEqual(self.wait()["state"], "done")
+        return self.client.get(f"/api/books/{bid}/chapters/1").json()
+
+    def test_a_german_text_book_is_read_in_german_and_a_choice_moves_only_lines_without_audio(self):
+        bid = self.upload(german_txt(self.ws)).json()["id"]
+        url = f"/api/books/{bid}"
+        self.assertEqual(self.client.get(url).json()["lang_auto"], "de")
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("„Nein.“")})
+        made = self.generate(bid)["lines"]
+        self.assertEqual(made[0]["req"]["lang"], "de")
+        self.client.put(url + "/chapters/1/lines", json={"lines": made + self.lines("„Doch.“")})
+        # the page saves the hint it was given with the line
+        shown = self.client.get(url + "/chapters/1").json()["lines"]
+        self.assertEqual(shown[1]["lang"], "de")
+        shown[1]["req"]["lang"] = "de"
+        self.client.put(url + "/chapters/1/lines", json={"lines": shown})
+        self.assertEqual(self.client.patch(url, json={"lang": "en"}).json()["lang_set"], "en")
+        chosen = self.client.get(url + "/chapters/1").json()["lines"]
+        self.assertEqual((chosen[0]["req"], chosen[0]["key"], chosen[0]["res"]["path"]), (made[0]["req"], made[0]["key"], made[0]["res"]["path"]))
+        self.assertEqual(chosen[1]["lang"], "en")
+        self.client.patch(url, json={"lang": ""})
+        lines = self.generate(bid)["lines"]
+        self.assertEqual([x["req"]["lang"] for x in lines], ["de", "de"])
+
+    def test_a_made_line_keeps_its_audio_when_the_book_runs_in_another_language(self):
+        bid = self.upload(german_txt(self.ws)).json()["id"]
+        url = f"/api/books/{bid}"
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("„Nein.“")})
+        made = self.generate(bid)["lines"][0]
+        self.client.patch(url, json={"lang": "en"})
+        again = self.generate(bid)["lines"][0]
+        self.assertEqual((again["req"], again["key"], again["res"]["path"]), (made["req"], made["key"], made["res"]["path"]))
+
+    def test_a_project_copy_keeps_the_language_its_audio_was_made_in(self):
+        from kakapo.studio import book_bridge
+
+        bid = self.upload(german_txt(self.ws)).json()["id"]
+        url = f"/api/books/{bid}"
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("„Nein.“")})
+        self.generate(bid)
+        self.client.patch(url, json={"lang": "en"})
+        shelf = books.Shelf(self.ws)
+        opened = book_bridge.chapter_project(self.ws, bid, 1, shelf.chapters.store, shelf.chapters.arts)
+        clips = shelf.chapters.store.load(opened.project).clips.values()
+        self.assertEqual([c.payload["lang"] for c in clips], ["de"])
+
+    def german_book(self):
+        bid = self.upload(german_txt(self.ws)).json()["id"]
+        return bid, f"/api/books/{bid}"
+
+    def shown(self, url):
+        return self.client.get(url + "/chapters/1").json()["lines"]
+
+    def test_a_line_with_audio_is_told_the_language_it_takes_once_the_audio_is_dropped(self):
+        _, url = self.german_book()
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("„Nein.“")})
+        made = self.generate(url.rsplit("/", 1)[1])["lines"][0]
+        for chosen, relang in (("en", "en"), ("fr", "fr"), ("de", None), ("zh", "")):
+            self.client.patch(url, json={"lang": chosen})
+            line = self.shown(url)[0]
+            self.assertEqual((line["req"], line["key"], line.get("relang")), (made["req"], made["key"], relang), chosen)
+
+    def test_an_explicit_line_language_is_left_alone(self):
+        bid, url = self.german_book()
+        self.client.put(url + "/chapters/1/lines", json={"lines": [dict(self.lines("„Nein.“")[0], lang="fr")]})
+        self.generate(bid)
+        self.client.patch(url, json={"lang": "en"})
+        line = self.shown(url)[0]
+        self.assertEqual((line["lang"], line.get("relang")), ("fr", None))
+
+    def test_a_line_without_audio_keeps_a_key_for_its_new_request(self):
+        _, url = self.german_book()
+        line = self.lines("„Nein.“")[0]
+        line = dict(line, lang="de", req=dict(line["req"], lang="de"))  # as the page saves a German line
+        self.client.put(url + "/chapters/1/lines", json={"lines": [line]})
+        ctx = {"workspace": "script", "book": url.rsplit("/", 1)[1], "chapter": 1, "line": 1}
+        for chosen in ("en", "zh", ""):
+            self.client.patch(url, json={"lang": chosen})
+            line = self.shown(url)[0]
+            self.assertEqual(line["key"], books.line_key(line["req"]), chosen)
+            preview = self.client.post("/api/actions/preview", json={"context": ctx, "steps": [{"op": "edit_script", "voice": "阿明"}], "message": ""})
+            self.assertEqual(preview.status_code, 200, preview.text)
+
+    def test_locked_and_approved_chapters_are_not_given_a_new_language(self):
+        bid, url = self.german_book()
+        shelf = books.Shelf(self.ws)
+        for flag in ("locked", "approved"):
+            self.client.patch(url, json={"lang": ""})
+            self.client.put(url + "/chapters/1/lines", json={"lines": [dict(self.lines("„Nein.“")[0], lang="de")]})
+            book = shelf.get(bid)
+            book["chapters"][0].pop("locked", None)
+            book["chapters"][0][flag] = True
+            shelf.save(book)
+            before = shelf.state(bid, 1)["lines"]
+            self.assertEqual(self.client.patch(url, json={"lang": "en"}).status_code, 200)
+            self.assertEqual(shelf.state(bid, 1)["lines"], before, flag)
+
+    def test_a_project_copy_does_not_relabel_audio_that_names_no_language(self):
+        from kakapo.studio import book_bridge
+
+        path = os.path.join(self.ws, "en.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Chapter 1\n\nIt was a cold day.\n")
+        bid = self.upload(path).json()["id"]
+        url = f"/api/books/{bid}"
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("It was a cold day.")})
+        self.assertNotIn("lang", self.generate(bid)["lines"][0]["req"])
+        self.client.patch(url, json={"lang": "de"})
+        shelf = books.Shelf(self.ws)
+        opened = book_bridge.chapter_project(self.ws, bid, 1, shelf.chapters.store, shelf.chapters.arts)
+        self.assertEqual([c.payload["lang"] for c in shelf.chapters.store.load(opened.project).clips.values()], ["en"])
+
+    def test_an_assistant_edit_of_a_recorded_line_uses_the_new_language(self):
+        bid, url = self.german_book()
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("„Nein.“")})
+        self.generate(bid)
+        self.client.patch(url, json={"lang": "en"})
+        ctx = {"workspace": "script", "book": bid, "chapter": 1, "line": 1}
+        card = self.client.post("/api/actions/preview", json={"context": ctx, "steps": [{"op": "edit_script", "voice": "阿明"}], "message": ""})
+        self.assertEqual(card.status_code, 200, card.text)
+        answer = self.client.post("/api/assistant/confirm", json={"token": card.json()["token"]})
+        while answer.is_success and answer.json().get("job"):
+            time.sleep(0.05)
+            answer = self.client.get("/api/assistant/jobs/" + answer.json()["job"])
+        line = self.shown(url)[0]
+        self.assertEqual((line["req"]["lang"], line.get("relang"), line["res"]), ("en", None, None))
+        self.assertEqual(self.generate(bid)["lines"][0]["req"]["lang"], "en")
+
+    def test_a_direction_or_a_new_voice_that_drops_the_audio_takes_the_new_language(self):
+        line = {"text": "Nein.", "voice": "NARRATOR", "lang": "de", "relang": "en", "req": {"lang": "de"}, "key": "k"}
+        self.assertTrue(books.direct_line(line, {"words": "softly"}))
+        self.assertEqual((line["lang"], line["req"]["lang"], line.get("relang")), ("en", "en", None))
+
+        shelf = books.Shelf(self.ws)
+        bid = self.german_book()[0]
+        shelf.save_lines(bid, 1, [{"label": "Ann", "voice": "NARRATOR", "text": "Nein.", "lang": "de", "relang": ""}])
+        runner = SimpleNamespace(shelf=shelf, voices=lambda: ["NARRATOR", "阿明"], narrator=lambda: "NARRATOR")
+        books.Runner._give(runner, bid, 1, {"Ann": "阿明"})
+        given = shelf.state(bid, 1)["lines"][0]
+        self.assertEqual((given["voice"], given.get("lang"), given.get("relang")), ("阿明", None, None))
+
+    def test_a_chosen_language_does_not_relabel_the_audio_in_the_chapter_project(self):
+        path = os.path.join(self.ws, "en.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Chapter 1\n\nIt was a cold day.\n")
+        bid = self.upload(path).json()["id"]
+        url = f"/api/books/{bid}"
+        self.client.put(url + "/chapters/1/lines", json={"lines": self.lines("It was a cold day.")})
+        self.generate(bid)
+        self.client.patch(url, json={"lang": "de"})
+        shelf = books.Shelf(self.ws)
+        shelf.put_state(bid, 1, shelf.state(bid, 1))
+        self.assertEqual([c.payload["lang"] for c in shelf.chapters.find(bid, 1).clips.values()], ["en"])
+
+    def test_the_one_voice_preview_asks_for_the_chapter_language(self):
+        bid = self.upload(german_txt(self.ws)).json()["id"]
+        url = f"/api/books/{bid}"
+        passage = lambda: {x.get("lang") for x in self.client.get(url + "/chapters/1/one-voice").json()["passage"]}  # noqa: E731
+        self.assertEqual(passage(), {"de"})
+        self.client.patch(url, json={"lang": "en"})
+        self.assertEqual(passage(), {"en"})
+
+    def test_pasted_german_text_is_split_into_german_lines(self):
+        url = f"/api/books/{books.OWN}"
+        n = self.client.get(url).json()["chapters"][0]["n"]
+        split = self.client.post("/api/parse", json={"text": GERMAN, "chapter": n}).json()
+        self.assertEqual(({x["lang"] for x in split["lines"]}, split["lang_auto"]), ({"de"}, "de"))
+        self.assertNotIn("lang", self.client.post("/api/parse", json={"text": "It was a cold day.", "chapter": n}).json()["lines"][0])
+        self.assertEqual(self.client.post("/api/parse", json={"text": GERMAN, "chapter": 99}).status_code, 404)
+        self.client.put(f"{url}/chapters/{n}/lines", json={"text": GERMAN, "lines": self.lines("„Nein.“")})
+        ch = self.client.get(f"{url}/chapters/{n}").json()
+        self.assertEqual((ch["lines"][0]["lang"], ch["chapter"]["lang_auto"]), ("de", "de"))
+        self.assertEqual(self.client.patch(url, json={"chapters": [{"n": n, "lang": "en"}]}).status_code, 200)
+        ch = self.client.get(f"{url}/chapters/{n}").json()
+        self.assertEqual((ch["lines"][0]["lang"], ch["chapter"]["lang_set"]), ("en", "en"))
+        self.assertEqual(self.client.patch(url, json={"title": "No"}).status_code, 400)
+        self.assertEqual(self.client.patch(url, json={"chapters": [{"n": n, "include": False}]}).status_code, 400)
 
 
 if __name__ == "__main__":

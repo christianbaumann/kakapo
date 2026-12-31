@@ -4,9 +4,9 @@
 const localLineFields = new Set(["busy", "pending", "job", "failed", "check", "key", "req", "directing", "editing", "was"]);
 function chapterBody(mode) {
   const lines = LINES[mode].map(line => {
-    const saved = {};
+    const saved = {}, req = ttsBody(line);  // first: it may give the line a new language
     for (const [key, value] of Object.entries(line)) if (!localLineFields.has(key)) saved[key] = value;
-    saved.req = ttsBody(line);
+    saved.req = req;
     return saved;
   });
   return JSON.stringify(mode === "own" ? {lines, text: $("src").value} : {lines});

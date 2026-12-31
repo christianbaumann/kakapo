@@ -176,6 +176,7 @@ def request_edits(b, targets, edit, title, *, extra_snapshot=None):
         if not patch:
             continue
         new = {**old, **inspector, "req": dict(request, **patch), "res": None}
+        books.take_language(new)  # its audio is dropped
         new["req"] = line_request(new)
         key = new["key"] = books.line_key(new["req"])
         history = ch.clips[i].extra.get(book_project.MADE, {})

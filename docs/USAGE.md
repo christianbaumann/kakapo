@@ -21,6 +21,16 @@ Cloud chat and passage direction are optional in v0.6.0 and later. Local inferen
 
 **What leaves your computer?** Cloud chat sends messages, selected skill guidance and relevant text such as script lines or a timed transcript. Speaker and track names may be included. Passage direction also sends the approved brief and can include timing and voice controls. Recordings, voice samples, attachments and earlier chats stay local. The API key stays in memory for the connection. Provider charges and retention policies apply.
 
+### Not supported in German
+
+The bundled models for these features do not list German.
+
+| Feature | Languages listed |
+| --- | --- |
+| Editing a line or recording with AI from a note (dots.tts.edit) | English, Chinese |
+| Mood scores for voice clips (MERaLiON-SER) | English, Chinese, Malay, Tamil |
+| Built-in voices (Kokoro 82M) | English, Chinese |
+
 ## Requirements
 
 | Platform | What you need |
@@ -182,6 +192,8 @@ Separate the vocal from the backing. Select the isolated vocal and choose **Chan
 5. [Score the chapter](#enhance-with-ai), review the mix and export. A book job can queue several chapters, keep character voices consistent and export one MP3 per chapter. The [iPhone companion](IPHONE.md) can queue chapters on a Mac.
 
 For a more detailed production, open [Scene plan](ASSISTANT.md#produce-scenes-from-a-book) in a saved chapter. Plan the performances and sounds in stages, adjust the pauses and compare previews. After applying the scene, **Continue with chapters** lets you review and approve a batch of prepared chapters.
+
+**Language.** A book is read in the language its file names. Without one, German text is detected; other text is read as before. To correct it, choose **Language** in the book's chapter list, or under your own chapter's text. AI Kakapo can set it too. **Automatic** undoes the choice. Lines that already have audio keep their language until you change or regenerate them.
 
 ### Design a voice
 

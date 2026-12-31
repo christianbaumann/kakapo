@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import Field
 
 from kakapo import book_project, books
+from kakapo.language import TAG, tag
 from kakapo.project.model import ProjectError
 from kakapo.project.store import LOCKED
 from kakapo.studio import book_workflow, edit_subjects
@@ -19,19 +20,24 @@ from .context_pages import PageCount, detail_page
 from .planning import Args, Operation, Patch
 from .quantities import Seconds
 
+Language = Field(default=None, pattern=rf"^(auto|{TAG})$",
+                 description="Language the text is read in, as a tag such as de, en or zh; auto detects it")
+
 
 class BookSettings(Patch):
     title: str = Field(default=None, min_length=1, max_length=200, description="New book title for review")
     author: str = Field(default=None, max_length=200, description="New author credit exactly as requested")
     casting: Literal[books.Shelf.CASTINGS] = Field(default=None, description="Casting policy for future casting jobs")
+    lang: str = Language
 
 
 class TraditionalSettings(BookSettings):
     simplify: bool = Field(default=None, description="Read Traditional text in Simplified Chinese before splitting")
 
 
-class PersonalTitle(Args):
-    title: str = Field(min_length=1, max_length=120, description="New personal chapter title for review")
+class PersonalSettings(Patch):
+    title: str = Field(default=None, min_length=1, max_length=120, description="New personal chapter title for review")
+    lang: str = Language
 
 
 class Duration(Args):
@@ -145,7 +151,7 @@ def _changes(chat, current, step, personal):
         return {"target_s": new}, [f"{duration(old)} → {duration(new)}"]
     changes, rows = {}, []
     labels = {"title": t("Title", "标题"), "author": t("Author", "作者"), "casting": t("Future casting", "后续选角"),
-              "include": t("Include in book", "纳入书籍制作"), "simplify": t("Read in Simplified Chinese", "使用简体朗读")}
+              "include": t("Include in book", "纳入书籍制作"), "lang": t("Language", "语言"), "simplify": t("Read in Simplified Chinese", "使用简体朗读")}
 
     def shown(value):
         if isinstance(value, bool):
@@ -162,10 +168,16 @@ def _changes(chat, current, step, personal):
             if personal:
                 value = " ".join(value.split())
         old = current.get(key)
-        if value != old or (personal and not current.get("named")):
+        if key == "lang":
+            code = "" if value == "auto" else tag(value)
+            if code is None:
+                raise ProjectError.refused(t("Choose a valid language.", "请选择有效的语言。"))
+            old, value = current.get("lang_set", ""), code
+        if value != old or (personal and key == "title" and not current.get("named")):
             changes[key] = value
-            original = t("Automatic", "自动") if key == "casting" and not old else shown(old)
-            rows.append(f"{labels[key]} · {original} → {shown(value)}")
+            automatic = key in ("casting", "lang")
+            original, new = (t("Automatic", "自动") if automatic and not x else shown(x) for x in (old, value))
+            rows.append(f"{labels[key]} · {original} → {new}")
     if not changes:
         raise ProjectError.refused(t("Choose a different setting.", "请选择不同的设置。"))
     return changes, rows
@@ -197,7 +209,10 @@ def _prepare(chat, steps):
             if "target_s" in changes:
                 shelf.own_target(n, changes["target_s"])
             elif personal:
-                shelf.own_rename(n, changes["title"])
+                if "title" in changes:
+                    shelf.own_rename(n, changes["title"])
+                if "lang" in changes:
+                    shelf.update(bid, chapters=[dict(n=n, lang=changes["lang"])])
             elif n:
                 shelf.update(bid, chapters=[dict(n=n, **changes)])
             else:
@@ -209,6 +224,10 @@ def _prepare(chat, steps):
                 verify(after, False)
                 # Exactly the same metadata is still on disk. Restore even an absent
                 # casting policy or an automatically named personal chapter.
+                # A language is changed back first, for the lines given it since.
+                if "lang" in changes:
+                    former = (current if personal else before).get("lang_set", "")
+                    shelf.update(bid, **(dict(chapters=[dict(n=n, lang=former)]) if personal else dict(lang=former)))
                 shelf.save(before)
             return dict(action=step["op"], title=t("Settings restored", "已恢复设置"), detail=detail, refresh="book")
 
@@ -218,6 +237,8 @@ def _prepare(chat, steps):
     item = edit_subjects.subject("chapter" if n else "book", n or bid, current.get("title"), chapter=n)
     card = dict(action=step["op"], title=title, detail=detail, details=rows, subjects=[item],
                 confirm=t("Apply", "应用"), execute=execute)
+    if "lang" in changes:  # saved lines of these chapters take the new language
+        card["chapters"] = [n] if n else [c["n"] for c in before["chapters"]]
     if "target_s" in changes:
         card["warning"] = t("Updates the target only. Narration speed, existing takes and music stay unchanged.",
                             "仅更新目标时长。旁白语速、现有录音和音乐均保持不变。")
@@ -252,7 +273,7 @@ def catalog(chat):
             tools["set_chapter_duration"] = Operation(
                 "Save or clear a duration goal for this personal chapter. Fitting the narration to it is a separate step.",
                 Duration, _prepare, label="Set chapter duration target", label_zh="设置章节目标时长")
-        tools["chapter_settings"] = Operation("Rename this chapter or set production inclusion where available.",
-                                              PersonalTitle if personal else ChapterSettings, _prepare,
+        tools["chapter_settings"] = Operation("Rename this chapter, or set its language or production inclusion where available.",
+                                              PersonalSettings if personal else ChapterSettings, _prepare,
                                               label="Chapter settings", label_zh="章节设置")
     return tools

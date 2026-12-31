@@ -172,3 +172,49 @@ def test_cannot_undo_script_choice_after_a_split(desk, studio, tmp_path):
     act(desk, applied, undo=True, status=409)
     assert shelf.get(book["id"])["simplify"] is False
     assert shelf.state(book["id"], 1)["lines"][0]["text"] == "保留本段"
+
+
+def test_book_language_is_chosen_and_undone(desk, studio):
+    ctx = context(studio)
+    shelf = studio.workflow.shelf
+    before = shelf.get(ctx["book"])
+    applied = act(desk, preview(desk, ctx, "book_settings", lang="de"))
+    assert shelf.get(ctx["book"])["lang_set"] == "de"
+    act(desk, applied, undo=True)
+    assert shelf.get(ctx["book"]) == before
+    preview(desk, ctx, "book_settings", lang="auto", status=409)
+    preview(desk, ctx, "book_settings", lang="German please", status=422)
+    preview(desk, ctx, "book_settings", lang="und", status=409)
+    applied = act(desk, preview(desk, ctx, "book_settings", lang="de-DE"))
+    assert shelf.get(ctx["book"])["lang_set"] == "de"
+    preview(desk, ctx, "book_settings", lang="de-AT", status=409)
+
+
+def test_personal_chapter_language_is_chosen_without_renaming(desk, studio):
+    shelf = studio.workflow.shelf
+    n = shelf.own()["chapters"][0]["n"]
+    shelf.own_text(n, "An untitled first line.")
+    ctx = context(studio, book=books.OWN, chapter=n)
+    before = shelf.get(books.OWN)
+    applied = act(desk, preview(desk, ctx, "chapter_settings", lang="de"))
+    assert shelf.chapter(shelf.get(books.OWN), n) == {**shelf.chapter(before, n), "lang_set": "de"}
+    act(desk, applied, undo=True)
+    assert shelf.get(books.OWN) == before
+
+
+def test_a_language_change_that_reaches_saved_lines_is_within_its_approval(desk, studio):
+    shelf = studio.workflow.shelf
+    bid = studio.context["book"]
+    own = shelf.own()["chapters"][0]["n"]
+    shelf.own_text(own, "Good evening.")
+    line = {"text": "Good evening.", "voice": "NARRATOR", "lang": "en", "req": {"text": "Good evening.", "voice": "NARRATOR", "lang": "en"}}
+    for book, n, op in ((bid, 1, "book_settings"), (books.OWN, own, "chapter_settings")):
+        if book == books.OWN:
+            shelf.update(book, chapters=[{"n": n, "lang": "en"}])
+        else:
+            shelf.update(book, lang="en")
+        shelf.save_lines(book, n, [dict(line)])
+        applied = act(desk, preview(desk, context(studio, book=book, chapter=n), op, lang="de"))
+        assert shelf.state(book, n)["lines"][0]["req"]["lang"] == "de", op
+        act(desk, applied, undo=True)
+        assert shelf.state(book, n)["lines"][0]["req"]["lang"] == "en", op

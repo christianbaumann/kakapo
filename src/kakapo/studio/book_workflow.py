@@ -137,12 +137,13 @@ class BookWorkflow:
         shelf, runner = self.shelf, self.runner
         with shelf.lock:
             book, voice, text = shelf.get(bid), runner.narrator_of(bid, narrator), shelf.text(bid, n)
+            lang = shelf.lang(bid, n)
         lines, _ = self.one_voice(text, voice, **runner.script_options(book))
         passage, chars = [], 0
         for line in lines[:PREVIEW_LINES]:
             if passage and chars + len(line["text"]) > PREVIEW_CHARS:
                 break
-            hint = book_hint(line["text"], book["lang"]) if book.get("lang") else None
+            hint = book_hint(line["text"], lang) if lang else None
             passage.append(line_request(dict(line, lang=hint) if hint else line))
             chars += len(line["text"])
         return {"narrator": voice, "lines": len(lines), "passage": passage}
@@ -269,7 +270,7 @@ class BookWorkflow:
             own, mentions = design.book_evidence(self.shelf, bid, c)
             texts = [x["text"] for x in own] + mentions[:10]
             lang = design.lang_of(texts)
-            spoken = book_hint(" ".join(texts), book.get("lang")) or script_hint(" ".join(texts), lang)  # no detection: no design model declares German
+            spoken = book_hint(" ".join(texts), self.shelf.lang(bid)) or script_hint(" ".join(texts), lang)  # no detection: no design model declares German
             if r.get("design") == "extra":
                 name = design.extra_name(prof.get("gender"), prof.get("age"), lang)
                 extras[c] = name
@@ -325,7 +326,7 @@ class BookWorkflow:
 
         req = line.get("req") or line
         text = req["text"]
-        lang = resolve(text, req.get("lang"), line.get("lang"), book_hint(text, self.shelf.get(bid).get("lang")))
+        lang = resolve(text, req.get("lang"), line.get("lang"), book_hint(text, self.shelf.lang(bid, n)))
         audio = os.path.join(self.engine.root, path)
         details = {}
         with self.checker_lock:

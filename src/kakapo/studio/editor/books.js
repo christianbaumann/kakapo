@@ -166,6 +166,7 @@ function renderBookSheet() {
   $("bk-cover").innerHTML = coverHtml(b, "huge"); $("bk-title").value = b.title;
   $("bk-meta").textContent = [b.author, b.format, tn(b.chapters.length, "1 chapter", "{n} chapters"), t("{n} characters read", {n: tt.chars.toLocaleString()}), t("about {h} of audio", {h: hours(tt.est_s)})].filter(Boolean).join(" · ");
   $("bk-simp").hidden = !b.traditional; $("bk-simpsw").checked = !!b.simplify;
+  langOptions($("bk-lang"), b.lang_set, b.lang_auto);
   const narrator = $("bk-narrator");
   narrator.replaceChildren(new Option(t("Follow voice bank"), ""), ...INFO.voices.map(v => new Option(voiceName(v.name), v.name)));
   if (b.narrator && !INFO.voices.some(v => v.name === b.narrator)) narrator.add(new Option(t("Unavailable · {id}", {id: b.narrator}), b.narrator));
@@ -196,6 +197,14 @@ function renderBookSheet() {
       <span class="small">${esc(t("{n} characters", {n: c.chars.toLocaleString()}))} · ~${hours(c.minutes * 60)}</span>${chStatus(c)}
       ${k + 1 < b.chapters.length ? `<button class="ib sm" title="${t("Join with the next chapter (both start over)")}" aria-label="${esc(t("Join {title} with the next chapter", {title: c.title}))}" onclick="bookMerge(${c.n})">${ic("plus")}</button>` : "<span></span>"}</div>`).join(""));
 }
+// the languages offered to read a book or a chapter in; "" follows what the text is found to be (`auto`, if it is)
+const SPOKEN_LANGUAGES = ["en", "zh", "de", "es", "fr", "it", "ja", "ko", "pt", "ru"];
+function langOptions(select, chosen, auto) {
+  select.replaceChildren(new Option(auto ? t("Automatic ({language})", {language: langName(auto)}) : t("Automatic"), ""),
+    ...[...new Set([...SPOKEN_LANGUAGES, chosen].filter(Boolean))].map(code => new Option(langName(code), code)));
+  select.value = chosen || "";
+}
+$("bk-lang").onchange = e => bookPatch({lang: e.target.value});
 $("bk-narrator").onchange = e => bookPatch({narrator: e.target.value});
 $("bk-casting").onchange = () => bookPatch({casting: $("bk-casting").value});
 $("bk-format").onchange = e => bookPatch({script_mode: e.target.value});
@@ -206,13 +215,15 @@ $("bk-main-lines").onchange = e => {
 $("bk-policy").onchange = e => bookPatch({casting_options: {policy: e.target.value}});
 $("bk-share").onchange = e => bookPatch({casting_options: {share_minor: e.target.checked}});
 async function bookPatch(change) {
+  // a new language is given to lines without audio: edits are saved first, and the chapter is read again after
+  if (change.lang !== undefined && BOOKCH?.book.id === BOOK.id && !(await flushChapter(BOOKCH))) return renderBookSheet();
   try {
     const r = await fetch("/api/books/" + BOOK.id, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(change)});
     if (!r.ok) throw srvError((await r.json().catch(() => ({}))).detail, r.statusText);
     BOOK = await r.json();
   } catch (e) { return toast(t("Could not change the book: {err}", {err: e.message}), 4000); }
   renderBookSheet(); loadBooks();
-  if (BOOKCH && BOOKCH.book.id === BOOK.id && change.simplify !== undefined) openChapter(BOOK.id, BOOKCH.chapter.n);
+  if (BOOKCH && BOOKCH.book.id === BOOK.id && (change.simplify !== undefined || change.lang !== undefined)) openChapter(BOOK.id, BOOKCH.chapter.n);
 }
 function enableDivision() {
   const c = BOOK?.chapters.find(row => row.n === BSEL);

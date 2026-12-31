@@ -107,6 +107,7 @@ async function gen(i, force) {
   return l.pending = genNow(l, i, force).finally(() => { l.pending = null; });
 }
 function ttsBody(l) {  // what generates a line: the same request whether the page or a book job (server) makes it
+  takeLanguage(l);
   // Older saved requests can use null for Auto. Rewriting that value changes the recording's key.
   const mood = l.mood || (l.req?.mood === null ? null : "auto");
   const lang = l.req?.lang || l.lang;
@@ -118,13 +119,25 @@ function ttsBody(l) {  // what generates a line: the same request whether the pa
           pitch: l.pitch ?? null, volume: l.volume ?? null, hold: l.hold ?? 1, words: vox() ? l.words || null : null, take: fact("takes") ? l.take || 0 : 0,
           sound: INFO && (INFO.sounds || []).length ? l.sound || "none" : "none"};
 }
+// The chapter's language changed while the line had audio (books.py `relang`): it keeps that audio's request until the
+// audio is dropped. `was` without `res`: dropped here, not merely missing when the chapter was loaded.
+function takeLanguage(l) {
+  if (l.relang === undefined || l.res || !l.was) return;
+  for (const holder of [l, l.req]) {
+    if (!holder) continue;
+    if (l.relang) holder.lang = l.relang; else delete holder.lang;
+  }
+  delete l.relang;
+}
 async function genNow(l, i, force) {
   if (MODE === "book" && bookJobHere()) { toast(t("This chapter is being generated in the background: pause it first to make a line yourself"), 4000); return l.res; }
   l.busy = true; l.job = `${Date.now()}_${i}`; render(); watchProgress();
   try {
     // Autosave can run during synthesis. Keep the current take number with its audio.
+    const again = force && fact("takes") && l.res;
+    if (force && l.relang !== undefined) l.res = null;  // made anew after the chapter's language changed: in that language
     const receive = takeReceiver(l);
-    const request = force && fact("takes") && l.res ? {...l, take: (l.take || 0) + 1} : l;
+    const request = again ? {...l, take: (l.take || 0) + 1} : l;
     const result = await requestTake(request);
     if (receive(result, request.take) && force && result.cached) toast(t("Same text and reference: identical result (pick another clip to vary it)"));
   } catch (e) {

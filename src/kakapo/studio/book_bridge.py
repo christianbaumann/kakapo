@@ -100,7 +100,7 @@ def lines_to_project(workspace, lines, store: ProjectStore, artifacts: ArtifactS
         text = line.get("text") or _request(line).get("text") or ""
         key = artifacts.put(path, name=f"{i:04d} {os.path.basename(path)}", origin="legacy", plugin=plugin, args=args,
                             secs=res.get("secs"))
-        payload = {"text": text, "lang": _lang(text, line.get("lang") or lang),
+        payload = {"text": text, "lang": _lang(text, _request(line).get("lang") or line.get("lang") or lang),
                    "speaker": line.get("label") or line.get("voice") or "", "voice": {"name": line.get("voice") or "", "refs": []},
                    "direction": _direction(line), "source": {**source, "line": i, "key": line.get("key")}}
         clips.append(NarrationClip(name=f"{i}. {text[:40]}", take=key, payload=payload,

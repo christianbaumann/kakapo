@@ -161,12 +161,20 @@ function bindWords(field, i) {
     if (!field.isConnected || lines()[i] !== line || composingWords.has(line)) return;
     const words = field.value.trim().replace(/\s*[\r\n]+\s*/g, " ").replace(/^[(\uFF08]|[)\uFF09]$/g, "");
     if (words === (line.words || "")) return;
-    original ??= {words: line.words, sheet: line.sheet, res: line.res, request: request()};
+    original ??= {words: line.words, sheet: line.sheet, res: line.res, request: request(),
+      lang: line.lang, reqLang: line.req?.lang, relang: line.relang};
     line.words = words;
-    if (!line.res && words === (original.words || "") && request() === original.request) {
+    const undone = !line.res && words === (original.words || "");
+    if (undone) {  // with the recording, the language it was made in (generation.js takeLanguage)
+      line.res = original.res;
+      for (const [holder, key, value] of [[line, "lang", original.lang], [line.req, "lang", original.reqLang], [line, "relang", original.relang]]) {
+        if (!holder) continue;
+        if (value === undefined) delete holder[key]; else holder[key] = value;
+      }
+    }
+    if (undone && request() === original.request) {
       // Undo back to the unchanged recording, including its original sheet.
       line.sheet = original.sheet;
-      line.res = original.res;
     } else {
       stale(i);
       if (isW(line.sheet)) line.sheet = {...line.sheet, words};

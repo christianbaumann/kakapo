@@ -66,6 +66,8 @@ direct tool.chapter_settings | Rename chapter | bookPatch.title
 direct tool.chapter_settings | Include chapter | bookPatch.include
 direct tool.merge_chapters | Merge chapters | bookMerge
 direct tool.book_settings | Simplify untouched traditional Chinese | #bk-simpsw
+direct tool.book_settings | Choose the language a book is read in | #bk-lang
+direct tool.chapter_settings | Choose a personal chapter's language | #ownlang
 manual | Choose a book-specific narrator or follow the voice bank | #bk-narrator
 direct tool.book_settings | Change casting policy | #bk-casting
 manual | Book script format and handling of stage directions | #bk-format #bk-directions

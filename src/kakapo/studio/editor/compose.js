@@ -3,7 +3,7 @@ function showTitle() {
   const named = MODE === "own" && !!OWNCH, c = named ? ownChap() : null;  // a chapter of your own: its name, in place
   $("crumb").hidden = named; $("ownname").hidden = !named;
   if (named && document.activeElement !== $("ownname")) { $("ownname").value = c && c.named ? c.title : ""; $("ownname").placeholder = ownTitle(c); }
-  renderSide();
+  renderSide(); renderOwnLang();
   if (MODE === "book" && BOOKCH) { $("crumb").textContent = BOOKCH.chapter.title; $("subtitle").textContent = `${BOOKCH.book.title} · ${tn(LINES.book.length, "1 line", "{n} lines")}`;
     $("cnt-sample").textContent = LINES.sample.length || ""; $("cnt-own").textContent = LINES.own.length || ""; return; }
   $("crumb").textContent = MODE === "own" ? t("Your own chapter") : t("Sample chapter");
@@ -47,11 +47,12 @@ async function split() {  // true when the text was split
     if (!INFO.voices.length && !(await starterVoices())) return false;
     if (!here() || draft !== chapterBody("own")) return false;
     info.innerHTML = `<span class="spin"></span> ` + esc(INFO.llm ? t("Finding speakers and moods…") : t("Loading the LLM (first time ~1 min)…"));
-    const r = await api("/api/parse", {text});  // splitting does not cast: voices are given by hand, or by Cast Automatically under Speakers
+    const r = await api("/api/parse", {text, ...(ch ? {chapter: ch.chapter.n} : {})});  // splitting does not cast: voices are given by hand, or by Cast Automatically under Speakers
     if (!here()) return false;
     if (draft !== chapterBody("own")) { toast(t("The project changed.")); return false; }
     const parsed = r.lines.map(l => ({...l, ref_id: null, res: null}));
     LINES.own = parsed; SEL.own = 0;
+    if (ch) ch.lang_auto = r.lang_auto;
     if (r.method !== "script") INFO.llm = r.method === "llm";
     showTitle(); render();
     const hosts = ownProfiles() ? (r.unknown || []).filter(c => c in OWNCH.cast) : [];

@@ -543,7 +543,7 @@ class StudioDesignTest(WorkspaceCase):
                 job = self.client.post("/api/voices/design", json=dict(asked, description="Eine ruhige und tiefe Stimme, die nicht laut ist."))
                 self.assertEqual(self.wait(job.json()["job"])["state"], "done")
                 self.assertEqual(run.call_args.args[0][0]["spoken"], spoken, asked)
-            book = SimpleNamespace(get=lambda bid: {"title": "T"}, character_counts=lambda bid: {})
+            book = SimpleNamespace(get=lambda bid: {"title": "T"}, character_counts=lambda bid: {}, lang=lambda bid: None)
             workflow = SimpleNamespace(shelf=book, engine=self.engine, _reader=lambda *a: None)
             for kind in ("character", "extra"):
                 specs, _ = BookWorkflow.design_specs(workflow, self.bid, {"New": {"design": kind, "profile": {}}})
