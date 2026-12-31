@@ -1,143 +1,181 @@
 ---
-datetime: 2026-12-30T19:31:50+01:00
+datetime: 2026-12-31T09:35:27+01:00
 author: Christian Baumann
 tags: [german, i18n, tts, audiobook]
 ---
 
 # German language support
 
-Goal: German works like English and Chinese. First user-visible result: German ebook to German audiobook.
+Goal: German works like English and Chinese. First result: German ebook to German audiobook.
 
 Related:
-- [Upstream issue #35](https://github.com/xiaozealer/kakapo/issues/35) (posted, open)
-- [CONTRIBUTING](../../../.github/CONTRIBUTING.md), [ARCHITECTURE](../../../docs/ARCHITECTURE.md), [PLUGINS](../../../docs/PLUGINS.md), [VERIFIED](../../../docs/VERIFIED.md)
-- Model cards: [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2), [CosyVoice3](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512), [dots.tts.edit](https://huggingface.co/dots-studio/dots.tts.edit), [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2)
+- [Upstream issue #35](https://github.com/xiaozealer/kakapo/issues/35), [maintainer reply](https://github.com/xiaozealer/kakapo/issues/35#issuecomment-8237891964), [our answer](issue-35-reply.md) (local file)
+- [Delivery rule](../../../.claude/rules/delivery-workflow.md) (fork only)
+- [CONTRIBUTING](../../../.github/CONTRIBUTING.md), [ARCHITECTURE](../../../docs/ARCHITECTURE.md), [VERIFIED](../../../docs/VERIFIED.md)
+- Model cards: [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2), [CosyVoice3](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512)
+- [Gap research](research.md), task files [tasks/](tasks/) (01-09: history of the prototype)
+
+## Never in an upstream PR
+
+```text
+.agents/   .claude/   CLAUDE.md   its .gitignore line
+```
+
+No file under these paths, in any commit of a PR branch. PR branches start at `upstream/main`; the fork's `main` is never merged into them. Before each PR:
+
+```bash
+git log --format= --name-only upstream/main..<branch> | grep -E '^(\.agents|\.claude|CLAUDE\.md|\.gitignore)'   # must print nothing
+```
+
+## Maintainer's answer
+
+| Point | Effect |
+|---|---|
+| Stage 1 accepted, smaller PRs liked | series instead of one PR per stage |
+| German UI welcome, English fallback | later PRs need no German strings |
+| Detect from metadata or content, with override | built |
+| Easy to add languages, build on `script.py` rules | one place per language |
+| Untested models stay "unverified" | matches |
 
 ## Current state
 
-From code and manifests. Run: splitter, heading pattern, language fallback. No German audio yet.
+Prototype built and tested, not yet in this structure.
+
+| Where | Content |
+|---|---|
+| Branch `2026-12-30-german-language-support` | tasks 01-06, 09 |
+| `task/...-07` | CosyVoice3 figures; no listening comparison |
+| `task/...-08` | German voice design; no listening acceptance |
+| `listening/` in this folder (local) | audio: `voxcpm2/`, `cosyvoice3/`, `voice_design/` |
+
+- VoxCPM2 German: accepted by ear; word error 5.3 % (Qwen3-ASR, M4 Max)
+- German data is spread over `script.py`, `ebook.py`, `language.py`, `german_numbers.py`
+- `upstream/main` has moved since the branch started; trial merge was clean
+
+## PR series
 
 ```text
-ebook ──> split ──────> cast/direct ──> speak ─────────> check ──────────> export
-ebook.py  script.py     director.py     plugin.toml      book_workflow.py  ok
-headings  Nr./bzw./     English         VoxCPM2 says     zh recogniser;
-missed    23. Mai,      prompts         zh/en only       Qwen3-ASR has de
-          "ich"         (unmeasured)
+PR1 language pack, splitting, headings, detect()     01 02 03
+ └ PR2 speech check: numbers, dates                  05
+    └ PR3 VoxCPM2 speaks de + measurements           06 07
+       └ PR4 detection live + selector + usage docs  03 04 09
+          └ PR5 voice design + starter voices        08     (waits for listening)
 ```
 
-- `„…“` and `»…«` already work
-- EPUB carries `de` through to speech; text without a tag resolves to `en` (`language.py`)
+Right column: prototype tasks whose code the PR takes.
 
-## Scope and stages
+PR3 comes before PR4: detected German asks for a `de` speech model.
 
-One PR per stage, as listed in #35; the tasks in `tasks/` are commits on the stage 1 branch. Stage 2 (German UI) has no tasks until it has its own design.
+## Language pack
 
 ```text
-01 split rules      (script.py)       independent
-02 headings         (ebook.py)        independent
-03 detection        (language.py)     independent ──> 04 book language
-05 speech check     (spoken_words.py) independent ──> 06 VoxCPM2 German ──┬─> 07 CosyVoice3
-09 gap research     (docs)            independent                         └─> 08 voice design
+src/kakapo/languages/
+  __init__.py   registry: code -> pack
+  de.py         abbreviations, ordinal nouns, pronouns, first person,
+                headings, detection words, number normaliser
+
+pack ──> script.Rules (built-ins + pack) <── book script_options
 ```
 
-## Interfaces
+| Consumer | Uses the pack when |
+|---|---|
+| `script.py` splitting and casting | the text's language is that code (given, else `detect()`) |
+| `ebook.py` headings | always: the language is unknown while the book is read |
+| `language.detect` | scores each pack's words; guards against English, Dutch, Scandinavian stay in `language.py` |
+| `spoken_words.comparison`, `audio_review`, `arena` | `lang` is that code |
+
+Tables already keyed by language stay where they are (`tts/engine.USUAL_TEXTS`, `casting/reference_texts.json`, starter voices).
+
+## Interfaces and behaviour
 
 ```text
-language.detect(text) -> "de" | None          conservative; None keeps today's behaviour
-language.resolve()    explicit hints, detect(), script default
-Shelf.lang(bid, n)    user choice, book metadata, detect(chapter text)
+language.detect(text)  -> "de" | None        conservative
+language.resolve()        explicit hints, detect(), script default
+language.script_hint()    writing system only: sfx prompts, music descriptions, lyrics
+Shelf.lang(bid, n)        user choice, book metadata, detect(chapter)
+Shelf.auto_lang(bid)      shown as "Automatic (x)"
+Shelf.voice_lang(bid)     voice design: "de" only if most of the first chapters are German
+PATCH /api/books/{id}     lang, or chapters: [{n, lang}]; stored as lang_set; empty = automatic
 ```
 
-- User choice is stored as `lang_set` on the book, or on the chapter for own chapters; absent or empty means automatic
-- Set through `PATCH /api/books/{id}`: `lang`, or `chapters: [{n, lang}]`
-- Detection is not stored, so books already imported benefit
+Behaviour found while building, to keep:
+- Names, umlauts, `ß` and words shared with other languages alone are no evidence for German
+- German pronouns `du/er/es/sie/mir` only in German text (`Du` is also a name)
+- Number normalisation also in Studio Review and the listening test's error rate
+- A book's automatic language is read from its first 5 chapters
+- Lines with audio keep their request when the language changes
+- Added strings in English and Chinese
 
 ## Key Decisions
 
-### Parity, delivered in two stages
+### Series of small PRs
 
-- **Decision:** German matches English and Chinese, including the UI. Content first, UI second, one PR each.
-- **Reason:** No unnecessary upstream PRs. Upstream can take content without a third UI language.
-- **Trade-offs:** German users keep an English UI until stage 2. Stage 2 adds a string to every later change.
+- **Decision:** Five PRs, one open at a time; the next one is prepared stacked on it.
+- **Reason:** The maintainer likes small PRs. Feedback on one PR changes one branch.
+- **Trade-offs:** Slower to the full feature. Rejected: one stage 1 PR; all five open at once. The fork rule "one stage = one PR" becomes "one PR per slice".
 
-### Two speech models, chosen by ear
+### Rebuild the branches, do not replay commits
 
-- **Decision:** Measure VoxCPM2 and CosyVoice3 in German and compare by listening.
-- **Reason:** VoxCPM2 is the default, Apache-2.0, German listed. CosyVoice3 already declares `de`.
-- **Trade-offs:** More test work. CosyVoice3 is Mac only, its set-up never run, licence unverified. Drama 3 rejected: German not named, conditional licence, 27 GB.
+- **Decision:** New branches from `upstream/main`; copy the tested code into them. The stage branch stays as source until PR5 is merged.
+- **Reason:** The 25 commits hold fixes to code that the pack refactor moves.
+- **Trade-offs:** Prototype history is lost upstream. Each PR needs its own tests and checks. Rejected: cherry-pick.
 
-Changes: add `"de"` to the VoxCPM2 `speak/1` op (affects `mlx` and `cuda`; `cuda` stays unmeasured), update its `[about]` text, `tests/test_capabilities.py`, `docs/MODELS.md`. Add German sentences to `USUAL_TEXTS` in `tts/engine.py`; check levels in the listening test.
+### One Python module per language
 
-### Check with Qwen3-ASR plus number normalisation
+- **Decision:** A pack in `src/kakapo/languages/` feeds `script.Rules` and the other consumers. German is the first. English and Chinese stay where they are.
+- **Reason:** Maintainer asks for easy extension, built on the existing rules. A new language is mostly one file.
+- **Trade-offs:** Two styles until en/zh move. Rejected: data files (TOML), number rules need code; moving en/zh, large change to shared code.
 
-- **Decision:** Reuse Qwen3-ASR; normalise German numbers and dates in the comparison with a small own module.
-- **Reason:** It declares `de`, `untimed`, `own_text`, so `judge` selection should pick it when installed. Digits against spoken words would raise false errors.
-- **Trade-offs:** German number code to maintain. `num2words` rejected: it depends on `docopt`, published as source only, and the Windows setup installs with `--only-binary :all:`.
+### German split rules only for German text
 
-Apply to both sides in `spoken_words.comparison` for `de`. A test proves the recogniser fallback.
+- **Decision:** Pack rules apply to text in that language. `detect()` ships in PR1 for this, but `resolve()` uses it only from PR4.
+- **Reason:** Global rules joined sentences in other languages (`in room 12. April was there.`); every new language would add such effects.
+- **Trade-offs:** Short unclear German text gets no German rules. Rejected: global built-ins, as in the prototype.
 
-### Built-in split rules and headings
+### Automatic detection, selector to correct it
 
-- **Decision:** Extend the built-ins in `script.py` and `ebook.py`.
-- **Reason:** Works with no setup. `script_options` cannot fix date ordinals.
-- **Trade-offs:** Global rules also apply to other languages. No per-language profiles (too much for one language).
+- **Decision:** Untagged German text is detected. Metadata and the user's choice come first. Selector in the book sheet and under own chapter text; AI Kakapo can set it.
+- **Reason:** English and Chinese need no setting. Maintainer asks for exactly this.
+- **Trade-offs:** Detection can be wrong on short or mixed text. No detection library.
 
-| Rule | Where | Examples |
-|---|---|---|
-| Abbreviations | `ABBREVIATIONS` | `nr`, `bzw`, `ca`, `ggf`, `vgl`, `str` |
-| Ordinals before known nouns | `sentences()` | `23. Mai`, `12. Jahrhundert`, `3. Stock`, `2. Kapitel`, `5. Mal` |
-| First person, pronouns | `_first_person`, `PRONOUNS` | `ich`, `mich`, `mir` |
-| Headings | `HEADING` | `Kapitel 3`, `Teil`, `Prolog`, `Epilog`, `Vorwort`, `Erstes Kapitel` |
+### Check with Qwen3-ASR and number normalisation
 
-Ordinal fix covers a list of nouns, tested against real book text; unlisted nouns after `12.` still split.
+- **Decision:** Reuse Qwen3-ASR; compare German numbers and dates with own code.
+- **Reason:** It declares `de`. Digits against spoken words raised false errors.
+- **Trade-offs:** Code to maintain; times, currency, units, `§` still differ. Rejected: `num2words`, its dependency `docopt` has no wheel for the Windows setup.
 
-### Automatic German detection, selector to correct it
+### VoxCPM2 is the German speech model
 
-- **Decision:** Untagged German text is detected as `de`. The user can override the language.
-- **Reason:** Parity: English and Chinese need no setting. TXT and pasted text carry no tag.
-- **Trade-offs:** Detection can be wrong on short or mixed text; one more control. Rejected: detection only, selector only.
+- **Decision:** VoxCPM2 stays default and declares `de`. PR3 gives the CosyVoice3 figures, marked "no preference, unverified" unless the author compares by ear.
+- **Reason:** VoxCPM2 is Apache-2.0, runs on both backends and passed listening.
+- **Trade-offs:** The planned comparison by ear is now optional. CosyVoice3: Mac only, licence question open. NVIDIA not checked.
 
-Precedence: line tag, user choice, book metadata, detection, today's default.
+### Voice design waits for listening
 
-- Detection: umlauts, `ß`, common German words; judged over the whole chapter text for books. Words shared with English (`die`, `war`, `man`) are no evidence. Dutch must not count; a detection library only if tests show it must
-- Selector beside the Simplified switch (`editor/books.js`) and in the own-chapter view; shows the detected language
-- Assistant action so AI Kakapo can set it; passes `scripts/audit_editor_actions.py --check`
-- Strings in English and Chinese
+- **Decision:** PR5 opens only after the author accepts the designed voices.
+- **Reason:** German descriptions measured worse than English: 9 of 39 takes outside the pitch limits, English 1 of 39.
+- **Trade-offs:** PR5 can lag. Rejected: ship as "unverified".
 
-### Models without German
+### Features without German
 
-- **Decision:** Research replacements; add those that pass a German listening test; document the rest as not available.
-- **Reason:** Parity where possible, no untested claims.
-- **Trade-offs:** Some features may stay without German. Research not done yet.
+- **Decision:** Document line editing, mood scoring and built-in voices as not supported. Follow-ups only after a listening test.
+- **Reason:** No untested claims. See [research.md](research.md).
+- **Trade-offs:** German lacks features English has.
 
-| Feature | Today | First lead |
-|---|---|---|
-| Line editing | dots.tts.edit: English, Mandarin | none |
-| Voice design, starter voices | Breeze: English, Chinese | VoxCPM2 `design_voice/1`, German design undocumented |
-| Mood scoring | MERaLiON declares no `de` | none |
-| Built-in voices | Kokoro: no German | none |
-| Strength words | `degree` vocabulary `zh`/`en` | add `de` if the model follows German words |
+### German UI later
 
-New plugins: licence files and facts, `verified = false`.
-
-### Fork branches ready for upstream
-
-- **Decision:** One branch per stage from upstream `main` (`xiaozealer/kakapo`), pushed to the fork.
-- **Reason:** Upstream contribution stays possible.
-- **Trade-offs:** Upstream process overhead, CLA acceptance by the author.
-
-The fork's `main` carries the design and task files. They, `CLAUDE.md` and its `.gitignore` line stay out of every PR.
+- **Decision:** Stage 2 gets its own design. Missing German strings fall back to English.
+- **Reason:** Stage 1 is not merged. Fallback keeps the burden off other contributors.
+- **Trade-offs:** German users keep an English UI until then.
 
 ## Verification
 
-- TDD; stand-in workers; no model or network in tests
-- `ruff check src tests sdk`, `scripts/test.py`, also with `KAKAPO_BACKEND=cuda`
-- Listening test on M4 Max (128 GB): Kafka, "Die Verwandlung" (public domain) plus written sentences with numbers, dates, abbreviations and dialogue; both models, Qwen3-ASR error rate plus the author's judgement
-- `docs/VERIFIED.md`: model, hardware, method, limitations. `de` is declared only after this
-- `docs/USAGE.md` for the new setting
+- Per PR: TDD, stand-in workers; `ruff check src tests sdk`; `scripts/test.py`, also with `KAKAPO_BACKEND=cuda`; second-agent review; green full CI run
+- Claims go in `docs/VERIFIED.md`, settings in `docs/USAGE.md`
+- PR opened only when the author asks; CLA acceptance posted by the author
 
 ## Open points
 
-- Issue #35 does not mention automatic detection yet: comment to post
-- Upstream answer to #35
-- Stage 2 design: `LANG === "zh"` branches in `editor/locale.js`, `{en, zh}` pairs in manifests and server messages, manifest rules (and SDK copy). Needs its own design
+- Listening: designed voices (blocks PR5); CosyVoice3 comparison (optional)
+- Manual: language selector under own chapter; a real German ebook to audio; "Design a Voice" with VoxCPM2 in German
+- Follow-ups: `1. Kapitel` headings; `ca.`, `bzw.`, `7:45 Uhr` still flagged by the check; `tts/degree.py` reads German direction words as English; Kokoro's German fallback includes Chinese voices; one stray `«` turns later dialogue into narration (older bug)
