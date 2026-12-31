@@ -754,9 +754,11 @@ body.projmode #projview { display: grid; }
   min-width: 60px; width: 100%; text-overflow: ellipsis; }
 .pj-name:hover { background: var(--hover); } .pj-name:focus { background: var(--win); box-shadow: var(--ring); }
 #pjtime { margin: 0 4px; min-width: 96px; text-align: center; }
-.pj-ref { display: flex; justify-content: center; align-items: flex-end; gap: 10px; padding: 10px 16px 8px; border-bottom: .5px solid var(--sep); background: var(--fill); }
+.pj-ref { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 10px 16px 8px; border-bottom: .5px solid var(--sep); background: var(--fill); }
 .pj-ref[hidden] { display: none; }
-.pj-ref video { height: 150px; max-width: 60%; border-radius: 8px; background: #000; box-shadow: 0 0 0 .5px var(--sep); }
+.pj-picture-info { display: grid; gap: 8px; min-width: 0; max-width: 45%; }
+#pjrefname { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-ref video { height: clamp(86px, 20vh, 210px); max-width: 51%; min-width: 0; border-radius: 8px; background: #000; box-shadow: 0 0 0 .5px var(--sep); }
 .pj-tl { overflow: auto; position: relative; min-height: 0; }
 #projview.drop .pj-tl { box-shadow: inset 0 0 0 2px var(--accent); }
 #projview.drop .ev-empty { background: var(--sel); border-color: var(--accent); }

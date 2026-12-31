@@ -46,10 +46,17 @@ def _context(frame, project, ctx):
     data = dict(language=ctx.get("lang", "en"), workspace=ctx.get("workspace"),
                 selection=_fields(ctx, "line startLine endLine rangeStart rangeEnd"))
     if project and ctx.get("project"):
+        # A text grant cannot release frame-derived observations, source
+        # transcripts, filenames or cue descriptions. Check the project
+        # every turn, including after the reference has been detached.
+        if ((project.reference or {}).get("kind") == "video"
+                or any("video_sheet" in tr.extra or (tr.kind == "reference" and ctx.get("clip") in tr.clips) for tr in project.tracks)
+                or any("video_cue" in clip.extra for clip in project.clips.values())):
+            return dict(language=data["language"], workspace=data["workspace"], timeline_withheld=True)
         data["timeline"] = _fields(facts, "track_count clip_count timeline_duration_s coverage")
         data["clips"] = [_fields(row, "role selected locked start_s duration_s level_db pan text")
                          for row in facts.get("clips", []) if row.get("selected")]
-        data["tracks"] = [_fields(row, "name kind mute solo locked gain_db") for row in facts.get("tracks", [])]
+        data["tracks"] = [_fields(row, "name kind mute solo locked gain_db") for row in facts.get("tracks", []) if row.get("kind") != "reference"]
         operations = frame.get("tools", {}).get("plan", {}).get("operations", {})
         if "cut_transcript_segments" in operations and ctx.get("clip"):
             clip = project.clip(ctx["clip"])
@@ -121,10 +128,15 @@ class CloudDirector(Director):
             raise Paused("Cloud chat needs a personal project.")
         if self.turns:
             raise Paused("Studio could not use this response. Revise the request to try again.")
-        menu = _menu(frame)
         text = frame["user"]
         data = _context(frame, self.project, self.ctx)
         instructions = INSTRUCTIONS
+        if data.get("timeline_withheld"):
+            instructions += (" Only the user's typed message and this cloud chat's own history are available. "
+                             "Use Local in Kakapo to inspect video or edit its soundtrack.")
+            menu = _menu({})
+        else:
+            menu = _menu(frame)
         if "sfx/1" in menu.operations.values() and getattr(self.project, "id", None):
             from kakapo.ops.bindings import written_in
 

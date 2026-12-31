@@ -83,7 +83,7 @@ async function pjPlay(from = PJ.t) {
   const at = await pjSchedule(from, gen);
   if (at == null) return;
   if (preview && !PJ.nodes.length) { pjPause(); toast(t("Playback failed.")); return; }
-  PJ.t0 = from; PJ.at = at; pjVideo(true);
+  PJ.t0 = from; PJ.at = at; pjVideo(false);
   const tick = () => {
     if (gen !== PJ.gen) return;
     PJ.t = PJ.t0 + Math.max(0, ctx.currentTime - PJ.at);
@@ -113,19 +113,33 @@ async function pjSchedule(from, gen, clock) {  // every audible clip from `from`
     const s = pjStart(c), into = Math.max(0, from - s), trim = pjTrim(c), len = Math.min(pjDur(c) - into, b.duration - trim - into);
     if (len <= 0) return;
     const src = ctx.createBufferSource(), g = ctx.createGain(), v = level * dbGain((+c.gain_db || 0) + (+pjTrackOf(c).gain_db || 0));
-    const t0 = at + Math.max(0, s - from), t1 = t0 + len, fade = Math.min(+(c.trim && c.trim.fade_out_s) || 0, pjDur(c));
+    const t0 = at + Math.max(0, s - from);
     src.buffer = b; g.gain.value = v;
-    if (fade > 0) {  // its last seconds fade to silence (trim.fade_out_s), as the mixdown does (linear here, near enough)
-      const f0 = t1 - fade; g.gain.setValueAtTime(f0 > t0 ? v : v * (t1 - t0) / fade, Math.max(t0, f0)); g.gain.linearRampToValueAtTime(0, t1);
-    }
+    // Separate envelopes multiply where they overlap, as in the exported mix.
+    const entrance = Math.min(+c.trim?.fade_in_s || 0, pjDur(c));
+    const exit = Math.min(+c.trim?.fade_out_s || 0, pjDur(c));
+    let output = g;
+    if (entrance > into) output = pjFade(ctx, output, t0, entrance, into, true);
+    if (exit > 0) output = pjFade(ctx, output, t0 + Math.max(0, len - exit), exit, Math.max(0, exit - len), false);
     // Keep the live drag adjustment independent of scheduled fade automation.
     src.clipId = c.id; src.adjust = ctx.createGain();
     src.connect(src.adjust); src.adjust.connect(g);
-    pjOutput(ctx, g, b.numberOfChannels, PJ.p?.channels === 2 ? c.pan : 0);
+    pjOutput(ctx, output, b.numberOfChannels, PJ.p?.channels === 2 ? c.pan : 0);
     src.start(t0, trim + into, len);
     PJ.nodes.push(src);
   });
   return at;
+}
+// Start partway along the same raised cosine after seeking into a fade.
+function pjFade(ctx, input, at, length, elapsed, rising) {
+  const node = ctx.createGain();
+  const curve = Float32Array.from({length: 64}, (_, i) => {
+    const phase = (elapsed + i / 63 * (length - elapsed)) / length;
+    return .5 * (1 + (rising ? -1 : 1) * Math.cos(phase * Math.PI));
+  });
+  node.gain.setValueCurveAtTime(curve, at, length - elapsed);
+  input.connect(node);
+  return node;
 }
 function pjPause(keepPreview = false) {
   pjHalt(); PJ.playing = false; pjVideo(false); pjShowPlay();

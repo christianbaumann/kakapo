@@ -30,14 +30,19 @@ def _interval(value, size):
 class Track:
     """The caller supplies a frozen, already audible project for this handle."""
 
-    def __init__(self, project, artifacts, *, selected=None):
+    def __init__(self, project, artifacts, *, selected=None, interval=None):
         try:
-            self._timeline = timeline = Timeline(project, artifacts, selected)
+            self._timeline = timeline = Timeline(project, artifacts, selected, pad_to_s=interval[1] if interval else None)
         except (KeyError, OSError, RuntimeError) as exc:
             raise ProjectError("This mix contains missing or unreadable audio.") from exc
-        self.duration = timeline.frames / timeline.rate
+        # A selection keeps its original clock and can include silent picture before or after the audio.
+        first, last = (0, timeline.frames) if interval is None else (round(v * timeline.rate) for v in interval)
+        if not 0 <= first < last <= timeline.frames:
+            raise ProjectError("Choose a valid preview range.")
+        self._offset = first
+        self.duration = (last - first) / timeline.rate
         self._width = 2 * timeline.channels
-        length = self._width * timeline.frames
+        length = self._width * (last - first)
         if 36 + length >= 2**32:
             raise ProjectError("This mix is too large for a single WAV. Choose a shorter section.")
         # PCM16 has a fixed header. Both lengths are known before any audio is read.
@@ -71,7 +76,7 @@ class Track:
         first = start // self._width
         last = (stop + self._width - 1) // self._width
         position = first * self._width
-        for block in self._timeline.limited_blocks(start=first, stop=last):
+        for block in self._timeline.limited_blocks(start=self._offset + first, stop=self._offset + last):
             # Match libsndfile's float-to-PCM16 conversion after the peak limiter.
             data = np.floor(block * 32768).clip(-32768, 32767).astype("<i2").tobytes()
             yield data[max(0, start - position):stop - position]

@@ -31,6 +31,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from kakapo import portable
+from kakapo.project import video
 from kakapo.project.artifacts import EXT_RE, ArtifactStore, now_iso
 from kakapo.project.model import MAX_S, Project, ProjectError, duration, resolve
 from kakapo.project.store import ProjectStore, migrate
@@ -386,6 +387,11 @@ def read(path, store: ProjectStore, artifacts: ArtifactStore, name: str | None =
                     artifacts.put(src, ext=rec["ext"], name=rec.get("name"), move=True, origin=rec["origin"])
                     added.append(k)
                     write_json(artifacts.record_path(k), {**rec, "bytes": artifacts.path(k).stat().st_size})
+                ref = doc.get("reference")
+                if isinstance(ref, dict) and ref.get("artifact") and (ref.get("kind") or "video") == "video":
+                    # Its length as this computer reads it: an older archive has none, and another's is only a claim.
+                    found = video.reference(store, ref["artifact"]).get("duration_s")
+                    doc["reference"] = {k: v for k, v in ref.items() if k != "duration_s"} | ({"duration_s": found} if found else {})
                 return _new_project(store, doc, name or proj.name)
             except BaseException:
                 _take_out(artifacts, added)

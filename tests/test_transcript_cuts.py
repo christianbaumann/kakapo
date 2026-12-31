@@ -81,7 +81,7 @@ def test_reject_ambiguous_cuts(bad):
 
 
 def test_stale_malformed_or_overlapping_transcript():
-    for attr in ("start_s", "end_s", "fade_out_s"):
+    for attr in ("start_s", "end_s", "fade_in_s", "fade_out_s"):
         c = example()
         c.trim[attr] = 1
         with pytest.raises(ValueError, match="untrimmed"):

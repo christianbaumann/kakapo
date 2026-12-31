@@ -10,7 +10,7 @@ import type { Context, Reply } from './protocol'
 declare const PJ: {
   list?: { id: string }[]
   id: string | null
-  p: { name: string; updated: string } | null
+  p: { name: string; updated: string; reference?: { kind: string } } | null
   sel?: string
   busy: string
   drag: boolean
@@ -79,6 +79,7 @@ export function bookChoice(choice: Choice) {
 export interface Scope {
   context: Context
   stamp: string
+  picture?: boolean
   identity: string
   locked?: boolean
   item: string
@@ -176,7 +177,8 @@ export function readScope(choice: Choice): Scope {
     pool,
     reviewSession,
   ])
-  return { context, item, parent, identity, stamp, locked }
+  const picture = !!context.project && PJ.p?.reference?.kind === 'video'
+  return { context, item, parent, identity, stamp, locked, picture }
 }
 
 // Always re-check the live editor at a commit boundary. Pinia snapshots may

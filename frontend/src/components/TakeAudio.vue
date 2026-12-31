@@ -19,7 +19,11 @@ const props = withDefaults(
   }>(),
   { normalize: true },
 )
-const emit = defineEmits<{ play: [audio: HTMLAudioElement]; playing: [] }>()
+const emit = defineEmits<{
+  play: [audio: HTMLAudioElement]
+  playing: []
+  scrub: [audio: HTMLAudioElement]
+}>()
 const audio = ref<HTMLAudioElement>()
 const duration = ref(0)
 const elapsed = ref(0)
@@ -77,7 +81,10 @@ function seek(at?: number) {
 }
 function scrub(event: Event) {
   const el = audio.value
-  if (el) el.currentTime = elapsed.value = (event.target as HTMLInputElement).valueAsNumber
+  if (el) {
+    el.currentTime = elapsed.value = (event.target as HTMLInputElement).valueAsNumber
+    if (el.paused) emit('scrub', el)
+  }
 }
 function ready() {
   const d = audio.value?.duration
@@ -123,6 +130,7 @@ defineExpose({ pause, seek, position })
       @durationchange="ready"
       @play="start"
       @playing="emit('playing')"
+      @seeking="audio && !audio.paused && emit('scrub', audio)"
       @pause="stopped"
       @ended="stopped"
       @error="failure = true"

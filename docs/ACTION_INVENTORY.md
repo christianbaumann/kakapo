@@ -177,7 +177,14 @@ direct ui.show_current_script_line | Jump to the corresponding script row | MixD
 direct ui.play_pause_timeline | Toggle transport | #pjplay
 direct ui.zoom_in | Zoom in | #pjzin
 direct ui.zoom_out | Zoom out | #pjzout
-guided tool.import_media | Import media | #pjfiles Timeline.api.importFiles #pjfileat menu.file
+guided tool.import_media | Import media | #pjfiles Timeline.api.importFiles #pjfileat menu.file PictureTools.usePicture
+direct tool.sound_for_picture tool.video_sound | Propose synchronized video sound effects or timed cues | PictureTools.preview PictureTools.show.sound
+manual | Edit the video brief, range, cue or provider before preview | PictureTools.method PictureTools.model.brief PictureTools.model.cue PictureTools.model.effectsModel PictureTools.model.end PictureTools.model.instant PictureTools.model.start PictureTools.modal.close
+manual | Read a local cue sheet for the selected video | PictureTools.readSheet
+manual | Approve one cloud analysis for this video range and brief with the current provider | PictureTools.model.accepted
+manual | Authorize or revoke sharing this picture with an external agent and copy its temporary key | PictureTools.show.share PictureTools.share PictureTools.copy PictureTools.model.includeCues
+manual | Let the external agent review excerpts and measurements from its own newly rendered effects | PictureTools.model.includeAudio
+manual | Navigate the timeline to an applied sound cue | Timeline.api.jump
 direct tool.list_add_clip_actions ui.open_add_clip_menu | Add clip menu | #pjaddbtn
 direct tool.list_project_actions ui.open_project_actions | Project menu | #pjmore
 direct tool.project_licenses | View project licenses | #pj-licence
@@ -343,6 +350,7 @@ manual | License acceptance and account retry | #pldownload #plhfagain
 [Exports]
 direct tool.export | Export chapter using the selected quality profile | #export MixDesk.production.exportChapter mac.export bookExport
 direct tool.export | Export timeline | #pj-wav #pj-mp3
+opens ui.open_export_options | Save a new MP4 with the approved timeline mix | #pj-mp4
 direct tool.export | Project export options | #pjexport
 direct ui.open_exports | Open export history | #tab-exports
 direct tool.audition_export | Audition exported artifact (30 seconds at a time) | Exports.api.play Exports.api.seek
@@ -366,13 +374,13 @@ manual | Browse and manage local conversations and choose their retention | Assi
 manual | Compose or dismiss a request, or answer an assistant question | Assistant.toggle Assistant.$event.preventDefault Assistant.askSelection Assistant.choice Assistant.close Assistant.example Assistant.fresh Assistant.more Assistant.send Assistant.submit Suggestions.emit.choose Assistant.retry
 manual | Edit, redirect, send or remove a queued request | QueuedMessages.$emit.edit QueuedMessages.$emit.remove QueuedMessages.$emit.retarget QueuedMessages.$emit.send QueuedMessages.$emit.steer
 manual | Expand activity details or scroll to the latest message | ActivityRow.open ActivitySummary.open Assistant.toLatest
-manual | Attach or remove local files, selections and voices | Assistant.attachments.error Assistant.attachments.remove AttachmentPicker.chooseFiles AttachmentPicker.mode AttachmentPicker.model.query AttachmentPicker.pin AttachmentPicker.selected AttachmentPicker.voices
+manual | Attach or remove local files, selections and voices | PictureTools.audio Assistant.attachments.error Assistant.attachments.remove AttachmentPicker.chooseFiles AttachmentPicker.mode AttachmentPicker.model.query AttachmentPicker.pin AttachmentPicker.selected AttachmentPicker.voices
 manual | Choose scope before asking | Assistant.openSelection Assistant.selectSpan Assistant.detachSelection EditWithAI.mode EditWithAI.close EditWithAI.submit menu.assistant
 manual | Choose this chat's assistant mode (Plan, Interactive, Autonomous): it decides which tier asks, so only the user switches it | Assistant.model.mode
 manual | Review a proposed plan: approve it (applies nothing), revise it in the composer, or cancel it | Assistant.approvePlan Assistant.focus Assistant.cancelPlan
 manual | Pause, resume or stop the chat's goal: only the user resumes a goal they paused, and a goal round never approves anything | Assistant.goalControl.pause Assistant.goalControl.resume Assistant.goalControl.stop
 manual | Approve chapter subagents' drafts one chapter at a time or all together, or undo one chapter: Approve all is the same single approvals in order, each chapter keeps its own result and Undo, and a preview still asks before it is applied | Assistant.approveDraft Assistant.approveAllDrafts Assistant.undoDraft
-manual | Browse, audition and approve assistant proposals | AuditionPlayer.choose AuditionPlayer.load ResultList.start Assistant.act.confirm Assistant.act.plan Assistant.act.advance Assistant.act.resume Assistant.act.switch Assistant.act.undo Assistant.undoControl Assistant.dismiss Assistant.invoke Assistant.check Assistant.stopRequest Assistant.jump Assistant.downloadSubtitles
+manual | Browse, audition and approve assistant proposals | AuditionPlayer.choose AuditionPlayer.jumpTo AuditionPlayer.load ResultList.start Assistant.act.confirm Assistant.act.plan Assistant.act.advance Assistant.act.resume Assistant.act.switch Assistant.act.undo Assistant.undoControl Assistant.dismiss Assistant.invoke Assistant.check Assistant.stopRequest Assistant.jump Assistant.downloadSubtitles
 manual | Alert acceptance and local dialog dismissal | #alertyes #alertno #tplcancel #newprojcancel #licdone #intentcancel #inspclose #keysclose actions.d #bankmenu
 manual | Close book and performance dialogs | #bk-done #pk-cancel #edclose #edx BookMemory.dialog.close ChapterReview.dialog.close ScriptFindings.close CompareTakes.dialog.close TakeReview.close
 manual | Close project and review dialogs | #splitcancel #plancancel #planclose #plandone #savecancel RepairQueue.close SceneCopy.close SceneScore.close TranscriptCuts.sheet.close

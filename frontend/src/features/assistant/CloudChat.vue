@@ -117,7 +117,13 @@ async function submit() {
       const label = providerName.value + ' · ' + model.value
       listing.value = undefined
       emit('fresh')
-      activate(selected.ticket, label, usage)
+      activate(selected.ticket, {
+        provider: provider.value,
+        model: model.value,
+        project: props.scope.context.project,
+        label,
+        usage,
+      })
       dialog.value?.close()
     }
   } catch (error) {
@@ -262,8 +268,8 @@ async function submit() {
           <b>{{ providerName }}{{ model ? ' · ' + model : '' }}</b>
           {{
             ui(
-              ' receives your new messages, selected skill and relevant script, timeline and transcript text, including speaker and track names. Earlier chats, voice samples and audio stay local. Cloud direction requires separate approval. Rendering stays local.',
-              ' 将收到新消息、选定技能及相关剧本、时间线和转写文字，包括说话人和轨道名称。历史对话、声音样本和音频保留在本机。云端导演需要单独授权。渲染在本机完成。',
+              ' receives your new messages, selected skill and relevant script, timeline and transcript text, including speaker and track names. Earlier chats, voice samples and audio stay local. Cloud direction and video analysis each require separate approval. Rendering stays local.',
+              ' 将收到新消息、选定技能及相关剧本、时间线和转写文字，包括说话人和轨道名称。历史对话、声音样本和音频保留在本机。云端导演和视频分析均需另行授权。渲染在本机完成。',
             )
           }}
         </p>

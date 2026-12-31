@@ -61,6 +61,7 @@ class ClipSettings(Place):
     trim_start_s: Seconds = Field(default=None, ge=0, le=MAX_S, description="Trim from the beginning to this source time (seconds), independent of placement")
     trim_end_s: Seconds = Field(default=None, gt=0, le=MAX_S, description="End time in seconds from the original take start, before trimming")
     restore_trim: bool = Field(default=None, description="True clears trim and fade. Omit trim and fade fields when restoring.")
+    fade_in_s: Seconds = Field(default=None, ge=0, le=30, description="Start fade duration in seconds. Zero removes the fade.")
     fade_out_s: Seconds = Field(default=None, ge=0, le=30, description="End fade duration in seconds. Zero removes the fade.")
     gain_db: Gain = Field(default=None, ge=-60, le=24, description="Set the clip level in dB. Omit for a relative change.")
     gain_change_db: Gain = Field(default=None, ge=-24, le=24, description="Relative dB change, positive louder or negative quieter")
@@ -178,7 +179,7 @@ def catalog(chat):
             if clip.kind == "speech":
                 tools["edit_speech_text"] = Operation("Replace only the selected speech clip's script. Regenerate separately to hear the new words.",
                                                       SpeechText, prepare, transaction="timeline", label="Edit script only", label_zh="编辑配音文本")
-            if _cut_source(clip) and not any(clip.trim.get(k) for k in ("start_s", "end_s", "fade_out_s")):
+            if _cut_source(clip) and not any(clip.trim.get(k) for k in ("start_s", "end_s", "fade_in_s", "fade_out_s")):
                 tools["undo_cuts"] = Operation("Restore the selected recording and transcript before its last cuts.",
                                                Args, prepare, transaction="timeline", label="Undo transcript cuts", label_zh="撤销转写剪辑")
             if len(clip.takes) > 1:
@@ -289,22 +290,24 @@ def _clip_edit(draft, chat, op, args):
         draft.choose_take(p.id, c.id, args["take"] - 1)
     elif op == "split_clip":
         offset = args["offset_s"]
+        if offset < (c.trim.get("fade_in_s") or 0):
+            raise Preflight(t("Split after the initial fade.", "请在片段开头淡入之后拆分。"), Issue.POSITION, field="offset_s")
         if offset >= duration or duration - offset < (c.trim.get("fade_out_s") or 0):
             raise Preflight(t("Split inside the clip before its final fade.", "请在片段末尾淡出之前拆分。"), Issue.POSITION, field="offset_s")
         point = (c.trim.get("start_s") or 0) + offset
         at = start + offset
         right = _copy(draft, c, track, at)
         draft.change_clip(p.id, c.id, trim={"end_s": point, "fade_out_s": 0})
-        draft.change_clip(p.id, right.id, trim={"start_s": point})
+        draft.change_clip(p.id, right.id, trim={"start_s": point, "fade_in_s": 0})
     elif op == "duplicate_clip":
         at = args.get("start_s", start + duration)
         target = _copy(draft, c, track, at).id
     else:
-        trim = {key.removeprefix("trim_"): args.pop(key) for key in ("trim_start_s", "trim_end_s", "fade_out_s") if key in args}
+        trim = {key.removeprefix("trim_"): args.pop(key) for key in ("trim_start_s", "trim_end_s", "fade_in_s", "fade_out_s") if key in args}
         if args.pop("restore_trim", False):
             if trim:
                 raise ProjectError.refused(t("Restore the full take or select new trim points.", "请恢复完整录音或指定新的裁剪点。"))
-            args["trim"] = {"start_s": 0., "end_s": None, "fade_out_s": 0.}
+            args["trim"] = {"start_s": 0., "end_s": None, "fade_in_s": 0., "fade_out_s": 0.}
         elif trim:
             if trim.get("end_s", 0) > (draft.take_dur(c.take) or 0):
                 raise Preflight(t("The trim exceeds the take length.", "裁剪位置超出素材时长。"), Issue.DURATION, field="trim_end_s")
@@ -316,11 +319,11 @@ def _clip_edit(draft, chat, op, args):
         _level(args, c, t)
         draft.change_clip(p.id, c.id, **args)
         at, seconds = draft.times(p)[c.id]
-        fade = c.trim.get("fade_out_s") or 0
-        if fade > seconds:
-            raise Preflight(t("Choose a shorter fade.", "请选择更短的淡出时长。"), Issue.DURATION, field="fade_out_s")
+        for field in ("fade_in_s", "fade_out_s"):
+            if (c.trim.get(field) or 0) > seconds:
+                raise Preflight(t("Choose a shorter fade.", "请选择更短的淡入或淡出时长。"), Issue.DURATION, field=field)
         if "fade_out_s" in trim or "end_s" in trim:
-            at += seconds - fade
+            at += seconds - (c.trim.get("fade_out_s") or 0)
     if target and draft.times(p)[target][1] <= 0:
         raise ProjectError.refused(t("The selected take is shorter than the trim.", "所选录音短于裁剪范围。"))
     return target, at
@@ -457,7 +460,8 @@ FIELD_LABELS = {
     "sample_rate": ("Rate (Hz)", "采样率 (Hz)"), "channels": ("Channels", "声道"),
     "kind": ("Track type", "音轨类型"), "layout": ("Layout", "布局"),
     "destination": ("Destination", "目标音轨"), "trim_start_s": ("Source in (s)", "素材入点 (秒)"),
-    "trim_end_s": ("Source out (s)", "素材出点 (秒)"), "fade_out_s": ("Fade out (s)", "淡出 (秒)"),
+    "trim_end_s": ("Source out (s)", "素材出点 (秒)"),
+    "fade_in_s": ("Fade in (s)", "淡入 (秒)"), "fade_out_s": ("Fade out (s)", "淡出 (秒)"),
     "start_s": ("Timeline start (s)", "时间线起点 (秒)"), "offset_s": ("Split at (clip seconds)", "片段拆分点 (秒)"),
     "gain_change_db": ("Change (dB)", "调整量 (dB)"),
     "gain_db": ("Level (dB)", "音量 (dB)"), "pan": ("Pan", "声像"), "take": ("Take", "录音版本"),

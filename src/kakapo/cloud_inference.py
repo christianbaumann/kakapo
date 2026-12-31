@@ -23,6 +23,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from urllib.parse import quote
 
 from kakapo import cancellation, llm_builtin, portable
@@ -309,6 +310,29 @@ def _anthropic_body(model, messages, tools):
     return body
 
 
+# One constrained report, with no executable tool or editor authority.
+REPORT = "report_observations"
+# Reserve for a 384px picture including provider-specific overhead. The
+# provider's actual token counts replace the estimate after every request.
+IMAGE_TOKENS = 256
+
+
+def _openai_picture(model, images, question, schema, limit):
+    parts = [dict(type="input_image", image_url="data:image/jpeg;base64," + data, detail="low") for data in images]
+    parts.append(dict(type="input_text", text=question))
+    return dict(model=model, input=[dict(role="user", content=parts)], store=False, stream=False,
+                max_output_tokens=limit, tools=[dict(type="function", name=REPORT, parameters=schema, strict=True)],
+                tool_choice=dict(type="function", name=REPORT), parallel_tool_calls=False)
+
+
+def _anthropic_picture(model, images, question, schema, limit):
+    parts = [dict(type="image", source=dict(type="base64", media_type="image/jpeg", data=data)) for data in images]
+    parts.append(dict(type="text", text=question))
+    return dict(model=model, messages=[dict(role="user", content=parts)], stream=False,
+                max_tokens=limit, tools=[dict(name=REPORT, input_schema=schema)],
+                tool_choice=dict(type="tool", name=REPORT, disable_parallel_tool_use=True))
+
+
 def _count(usage, *names):
     """The sum of the named counts, or None unless the first is a count and the others are counts or absent."""
     if not isinstance(usage, dict):
@@ -387,17 +411,18 @@ class _Adapter:
     encode: Callable
     decode: Callable
     input_counts: tuple[str, ...]
+    picture: Callable | None = None
 
 
 _ADAPTERS = {
     "openai": _Adapter(
         label="OpenAI", host="api.openai.com", catalog="/v1/models", cursor="after",
         authorization=lambda key: {"Authorization": "Bearer " + key},
-        endpoint="/v1/responses", encode=_openai_body, decode=_openai_answer, input_counts=("input_tokens",)),
+        endpoint="/v1/responses", encode=_openai_body, decode=_openai_answer, picture=_openai_picture, input_counts=("input_tokens",)),
     "anthropic": _Adapter(
         label="Anthropic", host="api.anthropic.com", catalog="/v1/models?limit=1000", cursor="after_id",
         authorization=lambda key: {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION},
-        endpoint="/v1/messages", encode=_anthropic_body, decode=_anthropic_answer,
+        endpoint="/v1/messages", encode=_anthropic_body, decode=_anthropic_answer, picture=_anthropic_picture,
         input_counts=("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
 }
 PROVIDERS = {key: adapter.label for key, adapter in _ADAPTERS.items()}
@@ -431,9 +456,9 @@ class Completion:
             raise _unsent("request")
         return body
 
-    def _estimate(self, body):
+    def _estimate(self, body, output=None):
         ascii_chars = len(body) if body.isascii() else sum(ch.isascii() for ch in body)
-        return ascii_chars // 3 + len(body) - ascii_chars + 1 + self.response_tokens
+        return ascii_chars // 3 + len(body) - ascii_chars + 1 + (output or self.response_tokens)
 
     def estimate(self, *, messages, tools):
         """About the most tokens this request can use, to reserve before sending it. The provider's count can differ."""
@@ -444,6 +469,34 @@ class Completion:
         data = body.encode("utf-8", "replace")
         if self._estimate(body) > self.context_tokens or len(data) > MAX_REQUEST:
             raise _unsent("too_long")
+        return self._request(data)
+
+    def picture(self, images, question, schema, limit):
+        """Return an estimate and a deferred call for one approved set of thumbnails.
+
+        Count image tokens separately from the serialized base64 transport.
+        Generic text chat remains unable to send images.
+        """
+        encode = _ADAPTERS[self.provider].picture
+        if not encode or not images or not 1 <= limit <= self.response_tokens:
+            raise _unsent("request")
+        limit = max(512, limit)
+        data = None
+        try:
+            body = encode(self.model, images, question, schema, limit)
+            raw = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            header = json.dumps(encode(self.model, [], question, schema, limit), ensure_ascii=False)
+            data = raw.encode("utf-8")
+        except _MALFORMED:
+            pass
+        if data is None:
+            raise _unsent("request")
+        needed = self._estimate(header, limit) + IMAGE_TOKENS * len(images)
+        if needed > self.context_tokens or len(data) > MAX_REQUEST:
+            raise _unsent("too_long")
+        return needed, partial(self._request, data)
+
+    def _request(self, data):
         adapter = _ADAPTERS[self.provider]
         answer = _call(self.provider, self._key, "POST", adapter.endpoint, data, time.monotonic() + CHAT_TIMEOUT)
         usage = _spent(answer.get("usage"), *adapter.input_counts)
