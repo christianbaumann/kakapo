@@ -2,7 +2,7 @@
 
 [Feature availability](#feature-availability) · [Install](#setup) · [Edit a recording](#projects-and-the-timeline) · [Make an audiobook](#books) · [Add a model](#models-as-plugins) · [Back up your work](#the-workspace)
 
-Start with [Last Train Home](../README.md#try-the-scene). It’s a 16-second mix you can edit before downloading any models.
+Start with [Last Train Home](media/last-train.vsproj). It’s a 16-second mix you can edit before downloading any models.
 
 ## Feature availability
 
