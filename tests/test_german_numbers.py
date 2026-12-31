@@ -206,3 +206,83 @@ def test_studio_review_seeks_in_a_long_german_take_without_comparing_every_prefi
 
     assert issue["at_s"] == 500
     assert len(calls) < 40
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("3mal", "dreimal"),
+    ("20-mal", "zwanzigmal"),
+    ("1-mal", "einmal"),
+    ("3mal", "3 Mal"),
+    ("einmal", "ein Mal"),
+    ("das 3. Mal", "das dritte Mal"),
+    ("3-jährig", "dreijährig"),
+    ("Das 3-jährige Kind", "das dreijährige Kind"),
+    ("ein 20-jähriger Mann", "ein zwanzigjähriger Mann"),
+    ("1-jährig", "einjährig"),
+    ("5 €", "fünf Euro"),
+    ("€ 5", "fünf Euro"),
+    ("€5.", "fünf Euro"),
+    ("5€", "5 Euro"),
+    ("€ 5 Millionen", "fünf Millionen Euro"),
+    ("1 €", "ein Euro"),
+    ("19,90 Euro", "neunzehn Euro neunzig"),
+    ("19,90 €", "neunzehn Euro neunzig"),
+    ("€ 19,90", "19 Euro 90"),
+    ("19,90 €", "neunzehn Euro und neunzig Cent"),
+    ("19,90 €", "neunzehn Euro neunzig Cent"),
+    ("19,05 €", "neunzehn Euro und fünf Cent"),
+    ("19,00 €", "neunzehn Euro"),
+    ("1,50 €", "ein Euro fünfzig"),
+    ("0,50 €", "fünfzig Cent"),
+    ("-19,90 €", "minus neunzehn Euro neunzig"),
+    ("5 Euro und 20 Cent", "5,20 €"),
+    ("$5", "fünf Dollar"),
+    ("5 $", "fünf Dollar"),
+    ("£ 5", "fünf Pfund"),
+    ("3,20 £", "drei Pfund zwanzig Pence"),
+    ("5 €, 10 €", "fünf Euro, zehn Euro"),
+    ("5 €. 23.05. kam er", "fünf Euro. Dreiundzwanzigster fünfter kam er"),
+    ("5 € 3 Stunden", "fünf Euro drei Stunden"),
+    ("US$ 5", "US 5 Dollar"),
+    ("-€5", "minus fünf Euro"),
+])
+def test_written_and_spoken_german_counts_and_amounts_are_the_same(written, spoken):
+    for a, b in ((written, spoken), (spoken, written)):
+        ref, heard, _ = comparison(a, b, "de")
+        assert ref == heard
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("3mal", "viermal"),
+    ("20-mal", "zwölfmal"),
+    ("3mal", "das dritte Mal"),
+    ("das 3. Mal", "das dreimal"),
+    ("das 1. Mal", "das einmal"),
+    ("3-jährig", "vierjährig"),
+    ("3-jährige", "dreijähriger"),
+    ("5 €", "sechs Euro"),
+    ("5 €", "fünf Dollar"),
+    ("5 €", "fünf Pfund"),
+    ("5 €", "fünf Cent"),
+    ("5 €", "fünf"),
+    ("$5", "fünf Euro"),
+    ("£5", "fünf Dollar"),
+    ("19,90 €", "neunzehn Euro neun"),
+    ("19,90 €", "neunzehn Dollar neunzig"),
+    ("19,90 €", "neunzehn Euro"),
+    ("19 €", "neunzehn Euro neunzig"),
+    ("0,50 €", "fünfzig Euro"),
+    ("0,50 €", "fünf Cent"),
+    ("0,50 $", "fünfzig Euro"),
+    ("3,20 £", "drei Pfund zwanzig Cent"),
+    ("-5 €", "fünf Euro"),
+])
+def test_a_wrong_german_count_amount_or_currency_is_still_an_error(written, spoken):
+    ref, heard, _ = comparison(written, spoken, "de")
+    assert ref != heard
+
+
+@pytest.mark.parametrize("lang", ["en", "fr", "ja", None])
+def test_counts_and_currency_signs_of_other_languages_compare_as_before(lang):
+    ref, heard = "3mal € 19,90 und $5", "dreimal neunzehn Euro neunzig"
+    assert comparison(ref, heard, lang) == (review_tokens(ref), review_tokens(heard), "words")

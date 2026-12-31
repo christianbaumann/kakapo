@@ -28,6 +28,13 @@ _MONTHS = {name: n for n, name in enumerate(_MONTHS, 1)} | {"jänner": 1}
 _SCALES = {"million": 10**6, "millionen": 10**6, "milliarde": 10**9, "milliarden": 10**9}
 _EIGHTH = {"achte", "achten", "achter", "achtes", "achtem"}  # also forms of the verb "achten"
 _DETERMINERS = _ARTICLES | set("der die das den dem des am im zum zur vom beim jeder jede jedes jeden jedem".split())
+# "dreimal" and "3-jährige" are a number and a word
+_COUNTING_WORD = re.compile(r"mal|jährig(?:e[rsnm]?)?")
+_COUNTED = re.compile(rf"(.+?)({_COUNTING_WORD.pattern})")
+_SIGNS = {"€": "Euro", "$": "Dollar", "£": "Pfund"}
+# a sign written before its amount, which is said after it
+_SIGN_FIRST = re.compile(r"(?<!\d)(?<!\d )([€$£])[ \t]*([-−+]?\d+(?:[.,]\d+)*(?:[ \t]+(?:Million(?:en)?|Milliarden?)\b)?)")
+_SMALL_COINS = {"euro": {"cent"}, "dollar": {"cent"}, "pfund": {"pence", "penny"}}  # currency -> its hundredths
 _DATE_MONTH = "monat"  # marks the month of a written date, which may be read as a number or a name
 _ORDINAL_DIGITS = "ordpunkt"  # marks written digits that may be read as an ordinal: "3.", or "23" before a month
 
@@ -105,10 +112,20 @@ def _written(text):
         day, month = int(m[1]), int(m[2])
         return f" {day}{_ORDINAL_DIGITS} {month}{_DATE_MONTH if 1 <= month <= 12 else _ORDINAL_DIGITS} {m[3] or ''} "
 
-    text = _DATE.sub(date, text or "")
+    text = _SIGN_FIRST.sub(lambda m: f" {m[2]} {_SIGNS[m[1]]} ", text or "")
+    text = re.sub("[€$£]", lambda m: f" {_SIGNS[m[0]]} ", text)
+    text = _DATE.sub(date, text)
     text = _RANGE.sub(r"\1 bis \3", _DECIMAL_COMMA.sub(".", _THOUSANDS_POINT.sub("", text)))
     text = _DAY_OF_MONTH.sub(rf"\1{_ORDINAL_DIGITS}", _DOTTED.sub(rf"\1{_ORDINAL_DIGITS} ", text))
     return text.replace("%", " Prozent ")
+
+
+def _split(unit):
+    """"3mal" and "dreimal" as their number and word; "manchmal" stays whole."""
+    found = _COUNTED.fullmatch(unit)
+    if found and (found[1] == "ein" or re.fullmatch(r"-?\d+", found[1]) or _value(found[1]) is not None):
+        return [found[1], found[2]]
+    return [unit]
 
 
 def _compounds(tokens):
@@ -131,7 +148,7 @@ def _compounds(tokens):
                     fraction, i = fraction + tokens[i].value, i + 1
             token = _Token(token.word, f"{token.value}.{fraction}", token.kind)
         out.append(token)
-    return _signed(out)
+    return _amounts(_counted(_signed(out)))
 
 
 def _signed(tokens):
@@ -142,6 +159,63 @@ def _signed(tokens):
             out[-1] = _Token("minus", f"-{token.value}", "card")
         else:
             out.append(token)
+    return out
+
+
+def _counted(tokens):
+    """"3mal", "3 Mal" and "dreimal" as one unit. A dotted number is an ordinal there, as in "das 3. Mal"."""
+    out = []
+    for token in tokens:
+        before = out[-1] if out else _Token("", "")
+        if _COUNTING_WORD.fullmatch(token.word) and (before.kind == "card" or before.word == "ein"):
+            number = "1" if before.word == "ein" else before.value
+            out[-1] = _Token(before.word + token.word, number + token.word)
+        else:
+            out.append(token)
+    return out
+
+
+def _amounts(tokens):
+    """One spelling for money: "neunzehn Euro neunzig" as "19.90 euro", "0,50 €" as "50 cent"."""
+    def word(i):
+        return tokens[i].word if i < len(tokens) else ""
+
+    def coins(i, named=False):
+        """The hundredths said at i, or None. Without "Cent" after them they have two digits ("1 Euro, 1 Stunde" loses
+        its comma), and neither a day nor the next amount is one."""
+        if i < len(tokens) and _is_fraction(tokens[i]) and len(tokens[i].value) <= 2:
+            after = word(i + 1)
+            if named or after in _SMALL_COINS[currency] or (
+                    len(tokens[i].value) == 2 and after not in _SMALL_COINS
+                    and (i + 1 == len(tokens) or tokens[i + 1].kind not in ("date", "month"))):
+                return int(tokens[i].value)
+
+    out, i = [], 0
+    while i < len(tokens):
+        token, currency = tokens[i], word(i + 1)
+        number = token.kind in ("", "card") and re.fullmatch(r"-?\d+(\.\d{1,2})?", token.value)
+        if currency not in _SMALL_COINS or not (number or token.word == "ein"):
+            out.append(token)
+            i += 1
+            continue
+        value, i = token.value if number else "1", i + 2
+        cents = None
+        if "." not in value:
+            if word(i) == "und" and word(i + 2) in _SMALL_COINS[currency]:
+                cents = coins(i + 1, named=True)
+                i += 3 if cents is not None else 0
+            elif (cents := coins(i)) is not None:
+                i += 2 if word(i + 1) in _SMALL_COINS[currency] else 1
+        if cents is None and not number:
+            out += [token, tokens[i - 1]]  # "ein Euro": the article, as the other text may write it
+            continue
+        whole, _, fraction = value.partition(".")
+        fraction = f"{cents:02d}" if cents is not None else fraction.ljust(2, "0") if fraction else ""
+        if currency == "euro" and whole == "0" and fraction not in ("", "00"):
+            out += [_Token(token.word, str(int(fraction)), "card"), _Token("cent", "cent")]
+        else:
+            amount = whole if fraction in ("", "00") else f"{whole}.{fraction}"
+            out += [_Token(token.word, amount, "card"), _Token(currency, currency)]
     return out
 
 
@@ -161,7 +235,7 @@ def _is_one(tokens, i):
 
 def units(ref, heard):
     """The words of both texts, with numbers as digits where they say the same as the other text's."""
-    pair = [_compounds([_token(u) for u in review_tokens(_written(text))]) for text in (ref, heard)]
+    pair = [_compounds([_token(u) for unit in review_tokens(_written(text)) for u in _split(unit)]) for text in (ref, heard)]
     # A month name is a number only against a written date's month.
     out = [[t.word if t.kind == "month" else t.value for t in side] for side in pair]
     ref_tokens, heard_tokens = pair
