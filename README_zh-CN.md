@@ -17,7 +17,7 @@
 </tr>
 </table>
 
-<p align="center"><a href="#快速开始"><strong>安装 Kakapo</strong></a> · <a href="#音频试听">音频试听</a> · <a href="docs/USAGE.md">使用指南</a> · <a href="README.md">English</a></p>
+<p align="center"><a href="#快速开始"><strong>安装 Kakapo</strong></a> · <a href="#音频试听">音频试听</a> · <a href="docs/USAGE.md">使用指南</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README.md">English</a></p>
 
 ## 预告片
 
