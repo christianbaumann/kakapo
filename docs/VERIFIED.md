@@ -2,6 +2,12 @@
 
 Hardware, software versions and model choices affect all measurements.
 
+## Sound for picture
+
+On Apple silicon, two independent MCP sessions used the same silent 43.7-second video and brief with a local Sony Woosh effects plugin. One client reviewed WAV excerpts and the other reviewed measurements. A test harness approved previews and applied the selected drafts in disposable projects. Both projects reopened with the same mix. MP4 exports preserved the original video stream and showed no measurable audio offset in the sampled windows.
+
+This checks the [editing and review workflow](SOUND_FOR_PICTURE.md). Clients differ in their ability to hear audio. Neither run tested other GPUs or live cloud vision. No test recordings or model weights are bundled.
+
 ## Desktop preview installers
 
 On Apple silicon, a test build exercised **Download Editor** in an empty workspace. The packaged app reopened the four-track *Last Train Home* project offline with a saved gain change. Exporting and reopening the project created a second copy. Both copies retained that change after installing the optional AI tools from cache. This test did not exercise Gatekeeper on a notarized download.

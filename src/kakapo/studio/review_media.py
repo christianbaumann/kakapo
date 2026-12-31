@@ -235,7 +235,8 @@ class Media:
             seconds = (window.end - window.start) / audio.samplerate
             offset = window.start / audio.samplerate
             cropped = window.start != 0 or window.end != audio.frames
-            if trim.get("fade_out_s"):
+            faded = bool(trim.get("fade_in_s") or trim.get("fade_out_s"))
+            if faded:
                 if window.end - window.start > MAX_FRAMES:
                     raise ProjectError("Choose a shorter clip to review the fade.")
                 data, rate = mixdown.read_take(path, trim)
@@ -264,7 +265,7 @@ class Media:
                      script.strip() if isinstance(script, str) and not cropped else None, gain_db=gain,
                      level_editable=active and _level_editable(track, clip, track.id in self.playing and not clip.mute),
                      language=language if isinstance(language, str) else None, aligned=aligned,
-                     modified=cropped or bool(trim.get("fade_out_s")), edited=edited, file_seconds=file_seconds)
+                     modified=cropped or faded, edited=edited, file_seconds=file_seconds)
 
     def _validate_mix(self):
         project = self.project

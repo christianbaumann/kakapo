@@ -205,6 +205,10 @@ Open **Settings → Skills & plugins → Community** to browse the [public catal
 
 Build [Podcast Rescue](docs/PLUGINS.md#podcast-rescue) in your own repo. Add a filter, a menu action and a [skill](docs/PLUGINS.md#teach-ai-kakapo). Review plugin code before running it. Nightfall and the Chimes template require separate local copies.
 
+## Add sound to a video
+
+Drop a video onto the timeline and choose **Add sound effects**. Try “Follow the footsteps across the room and let the door click shut.” Preview the effects against the picture, adjust individual clips and export an MP4. [Set up a vision model, enter cues by hand or connect an MCP agent](docs/SOUND_FOR_PICTURE.md).
+
 ## MCP server
 
 Connect Claude Code or another MCP client. [Setup and permissions →](docs/ASSISTANT.md#connecting-an-outside-agent-mcp)

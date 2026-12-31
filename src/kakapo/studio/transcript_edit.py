@@ -7,7 +7,7 @@ from kakapo.spoken_words import SPOKEN_UNIT, tokens
 
 
 def require_untrimmed(clip):
-    if clip.trim.get("start_s") or clip.trim.get("end_s") is not None or clip.trim.get("fade_out_s"):
+    if clip.trim.get("start_s") or clip.trim.get("end_s") is not None or clip.trim.get("fade_in_s") or clip.trim.get("fade_out_s"):
         raise ValueError("Use the untrimmed take for this edit.")
 
 

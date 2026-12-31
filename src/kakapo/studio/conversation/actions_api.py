@@ -80,6 +80,7 @@ class _Pending:
     version: str
     proposal: Proposal
     title: str
+    review: object = None
 
     def matches(self, ctx):
         # A launcher that did not supply a playhead cannot inherit the app's
@@ -99,13 +100,13 @@ class _Inbox:
         while self.items and next(iter(self.items.values())).expires <= now:
             del self.items[next(iter(self.items))]
 
-    def add(self, ctx, version, proposal, title):
+    def add(self, ctx, version, proposal, title, review=None):
         with self.lock:
             self._prune()
             if len(self.items) >= 32:
                 raise HTTPException(429, "Review pending Studio proposals first.")
             key = secrets.token_urlsafe(18)
-            self.items[key] = _Pending(time.monotonic() + LIFETIME, _target(ctx), _anchor(ctx), version, proposal, title)
+            self.items[key] = _Pending(time.monotonic() + LIFETIME, _target(ctx), _anchor(ctx), version, proposal, title, review)
             return dict(id=key, status="pending", expires_in=LIFETIME)
 
     def visible(self, ctx):
@@ -276,14 +277,29 @@ def mount(app, service):
         return dict(versioned(actions), scope=title, pending=inbox.visible(ctx),
                     revision=selection_revision(service, ctx, project) if actions else None)
 
-    def stage(body, ctx, project, scope, *, accepted=False):
+    def stage(body, ctx, project, scope, *, accepted=False, review=None):
         planner = _catalog(service, ctx, project)
         plan, title = _validate(planner, body, ctx)
         version = selection_revision(service, ctx, project) if body.external or body.revision else None
         if body.revision and body.revision != version:
             raise HTTPException(409, "The selection changed. Reopen Actions and check the preview.")
         if body.external and not accepted:
-            return inbox.add(ctx, version, body, title)
+            # Catch stale evidence before telling an agent its proposal is pending.
+            # Opening it still checks the current grant and project independently.
+            for step in plan.steps:
+                if step["op"] == "video_sound":
+                    from . import video_sound
+                    try:
+                        cues = video_sound.check_sheet(service, project, step)
+                        video_sound.normalize(cues, video_sound.window(project, step))
+                        if review:
+                            # Keep precisely the normalized IDs and defaults used at render time.
+                            review.step = step
+                    except ProjectError as exc:
+                        raise HTTPException(409, str(exc)) from None
+            if review and review.critique:
+                title += " — " + review.critique
+            return inbox.add(ctx, version, body, title, review)
         director = Director(project)
         message = body.message.strip()
         # Typed parameters are data. Never parse a script, title or track name as instructions.
@@ -296,6 +312,7 @@ def mount(app, service):
             chat.recording, _ = service.sessions.bind(body.session, ctx)
         chat.planner = planner
         chat.action_revision = version
+        chat.audio_review = review
         try:
             card = series.start(chat, plan)
         except (ValueError, KeyError, OSError) as exc:
@@ -321,6 +338,8 @@ def mount(app, service):
         # Don't accept replacement steps, a different language, or a broader selection from the client.
         ctx, project, scope = _resolve(service, pending.proposal)
         proposal = pending.proposal.model_copy(update={"revision": pending.version})
-        return stage(proposal, ctx, project, scope, accepted=True)
+        return stage(proposal, ctx, project, scope, accepted=True, review=pending.review)
 
+    from .. import video_review
+    video_review.mount(router, service, _resolve, stage)
     app.include_router(router)

@@ -205,6 +205,10 @@ Transformers、Diffusers、audio.cpp 等运行环境各自支持多种模型。W
 
 在自己的仓库中开发 [Podcast Rescue](docs/PLUGINS.md#podcast-rescue)，加入滤镜、菜单命令和[技能](docs/PLUGINS.md#teach-ai-kakapo)。运行插件前请检查代码。Nightfall 和 Chimes 模板需另备本地副本。
 
+## 给视频配音效
+
+把视频拖到时间线上，选择「添加音效」。试试说“跟着画面里的人加上穿过房间的脚步声，最后加一声关门的轻响”。对照画面试听，逐个调整音效片段，再导出 MP4。[配置视觉模型、手动指定音效时间或连接 MCP 智能体（英文）](docs/SOUND_FOR_PICTURE.md)。
+
 ## MCP 服务器
 
 连接 Claude Code 或其他 MCP 客户端。[配置与权限 →](docs/ASSISTANT.md#connecting-an-outside-agent-mcp)

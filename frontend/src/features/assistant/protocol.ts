@@ -1,4 +1,4 @@
-import { withCloud, type Usage as CloudUsage } from './cloud'
+import { cloud, withCloud, type Active, type Usage as CloudUsage } from './cloud'
 // The editor sends stable identifiers only. Draft text, the transcript and voice
 // samples stay in their owning views. Scope and continuation tokens are distinct.
 import type { Usage } from './budgets'
@@ -102,7 +102,19 @@ export interface DraftBranch {
   active: boolean
 }
 
+export interface PictureCue {
+  id: string
+  at_s: number
+  sound: string
+  basis: 'visible' | 'implied' | 'requested'
+  evidence?: { seen: string }
+  clips: string[]
+  uncertain?: boolean
+  takes?: number
+  peak_s?: number
+}
 export interface Reply {
+  video?: { picture: string; start_s: number; end_s: number; cues: PictureCue[] }
   cloudUsage?: CloudUsage
   session?: string
   historyError?: boolean
@@ -216,6 +228,17 @@ export async function request<T>(
   }
   return data
 }
+// One explicit Studio gesture. Neither the ticket nor the approval belongs in
+// an action step, message, saved proposal, history, or automatic retry.
+export interface PictureApproval {
+  selected: Active
+  picture: string
+  revision: string
+  brief: string
+  start_s: number
+  end_s: number
+  effects_model?: string
+}
 export interface Question {
   skill_id?: string
   skill_revision?: string
@@ -260,6 +283,19 @@ export const assistant = {
     )
   },
   guide: (lang: Context['lang'], signal: AbortSignal) => request<Guide>('?lang=' + lang, undefined, signal),
+  video: ({ selected, ...params }: PictureApproval, context: Context, session: string) =>
+    withCloud((ticket) => {
+      if (!ticket || selected !== cloud.value || !context.project || selected.project !== context.project)
+        throw new AssistantError(409, 'Cloud chat changed. Review video access again.')
+      const { provider, model } = selected
+      return request<Reply>(
+        '/cloud/video/send',
+        { ...params, provider, model, context, session, accepted: true },
+        undefined,
+        '/api/assistant',
+        ticket,
+      )
+    }),
   ask: (question: Question, requestId: string, signal: AbortSignal) =>
     withCloud((ticket) => request<Reply>('', { ...question, requestId }, signal, '/api/assistant', ticket)),
   stop: (requestId: string) => request<unknown>('/stop', { requestId }),

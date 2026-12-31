@@ -149,6 +149,12 @@ Choose **New → Start from a Template**. Podcast sets up two hosts and music cu
 3. Render the preview. Listen across both edges of the cut and compare with the original. Apply the edit or dismiss it. **Undo** restores the previous version when available.
 4. Kakapo saves edits locally. Reopen a project from **Projects** to keep working. For a portable backup, use **⋯ → Save Project File** and choose all takes or only the selected takes. Import the `.vsproj` via **Projects → + → New Project → Open Project File** to create a separate copy. Export WAV or MP3 for listening. Check [model terms](LICENSING.md) before sharing.
 
+### Add sound to a video
+
+Import a video and choose **Add sound effects**. Start with up to 90 seconds. Use a compatible vision model or enter the timing yourself. Select an effects model, render a preview and compare it with the original before applying. You can edit the resulting clips, save the directions for reuse and export an MP4. [Sound for picture](SOUND_FOR_PICTURE.md) covers setup, examples and permissions.
+
+Cloud vision requires separate approval for each preview and sends sampled frames and text to the selected provider. A temporary MCP grant can share frames with a trusted agent. Sharing saved cue sheets and sharing newly generated effects are separate options. Both start off.
+
 ### Try the edit in the README banner
 
 Select a dialogue clip. Open **AI Kakapo** and ask “Clean up the dialogue, add rain and fade in the music.” If your model handles one action at a time, try these requests in order.

@@ -20,7 +20,7 @@ from tests.test_primitives import native as native
 
 # A drafted value for every property set may change. The test below fails when a kind declares a new one.
 VALUES = {
-    "clip": dict(name="Renamed", gain_db=-18.0, pan=.5, start_s=2.5, trim_start_s=.8, trim_end_s=4.0, fade_out_s=.5),
+    "clip": dict(name="Renamed", gain_db=-18.0, pan=.5, start_s=2.5, trim_start_s=.8, trim_end_s=4.0, fade_in_s=.25, fade_out_s=.5),
     "track": dict(name="Score", gain_db=-6.0, mute=True, solo=True, position=1),
     "project": dict(name="Desk two", sample_rate=48000, channels=1),
 }
@@ -58,7 +58,9 @@ def test_a_read_after_a_draft_returns_the_drafted_value_and_the_saved_view_the_s
     shown, kept = draft_read["records"][0], saved_read["records"][0]
     p = desk.store.load(desk.p.id)
     original = p if kind == "project" else (p.clip(ident) if kind == "clip" else p.track(ident))
-    if prop in ("trim_start_s", "trim_end_s", "fade_out_s"):
+    if prop in ("fade_in_s", "fade_out_s"):
+        old = original.trim.get(prop, 0.)
+    elif prop in ("trim_start_s", "trim_end_s"):
         old = original.trim.get(prop.removeprefix("trim_"))
     elif prop == "start_s":
         old = desk.store.times(p)[ident][0]

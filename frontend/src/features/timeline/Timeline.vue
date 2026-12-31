@@ -11,13 +11,14 @@ const props = defineProps<{ view: TimelineView }>()
 const inner = ref<HTMLElement>()
 const guide = ref<HTMLElement>()
 const time = ref<HTMLElement>()
-// Update only the guide. Hovering must never seek, select or redraw the clips.
+// Preview the picture without moving the audio playhead, selecting or redrawing clips.
 watch(
   inner,
   (surface, _, cleanup) => {
     if (!surface) return
     const box = surface.parentElement!
     let pointer: number | undefined
+    let skimming = false
     function place() {
       const view = props.view
       if (pointer === undefined || view.kind !== 'tracks') return
@@ -31,9 +32,15 @@ watch(
       label.textContent = api.time(offset / view.pps)
       label.style.left = box.scrollLeft + Math.min(x + 7, Math.max(0, width - 70)) + 'px'
       line.hidden = label.hidden = false
+      if (view.prefix === 'pj') {
+        skimming = true
+        api.skim(offset / view.pps)
+      }
     }
     function hide() {
       pointer = undefined
+      if (skimming) api.skim(null)
+      skimming = false
       if (guide.value) guide.value.hidden = true
       if (time.value) time.value.hidden = true
     }
@@ -46,8 +53,11 @@ watch(
     surface.addEventListener('pointermove', hover)
     surface.addEventListener('pointerleave', hide)
     surface.addEventListener('pointerdown', hide)
+    window.addEventListener('blur', hide)
     box.addEventListener('scroll', place)
     cleanup(() => {
+      hide()
+      window.removeEventListener('blur', hide)
       surface.removeEventListener('pointermove', hover)
       surface.removeEventListener('pointerleave', hide)
       surface.removeEventListener('pointerdown', hide)
@@ -125,6 +135,26 @@ function gainKey(e: KeyboardEvent, id: string, value: number) {
         <span class="pj-knob" :id="view.prefix + 'knob'" />
       </div>
     </div>
+    <div v-if="view.videoCues.length" class="cue-row">
+      <div class="pj-corner">
+        {{ lang() === 'zh' ? '音效提示' : 'Sound cues' }} · {{ view.videoCues.length }}
+      </div>
+      <div class="cue-points" :style="{ width: view.width + 'px' }">
+        <button
+          v-for="(item, index) of view.videoCues"
+          :key="index"
+          :aria-label="api.time(item.peak_s ?? item.at_s) + ' · ' + item.sound"
+          :title="
+            [api.time(item.peak_s ?? item.at_s), item.sound, item.evidence?.seen]
+              .filter(Boolean)
+              .join(' · ')
+          "
+          :style="{ left: (item.peak_s ?? item.at_s) * view.pps + 'px', '--cue-color': item.accent }"
+          @pointerdown.stop
+          @click.stop="api.jump(item)"
+        />
+      </div>
+    </div>
     <div
       v-if="view.narration.length"
       class="pj-row pk-dialogue ab-narr"
@@ -173,7 +203,7 @@ function gainKey(e: KeyboardEvent, id: string, value: number) {
       class="pj-row"
       :class="['pk-' + (r.kind || 'dialogue'), { locked: r.locked, quiet: r.quiet }]"
       :data-tid="r.id"
-      :style="{ '--lanes': r.lanes }"
+      :style="{ '--lanes': r.lanes, '--k': r.accent }"
     >
       <div class="pj-th" :title="r.description">
         <div class="pj-thtop">
@@ -298,6 +328,7 @@ function gainKey(e: KeyboardEvent, id: string, value: number) {
             :data-from="c.from"
             :data-len="c.duration"
           />
+          <span v-if="c.fadeIn" class="pj-fade fade-in" :style="{ width: c.fadeIn + 'px' }" />
           <span v-if="c.fade" class="pj-fade" :style="{ width: c.fade + 'px' }" :title="c.fadeTitle" />
           <span
             v-if="c.editableAudio && r.layout === 'anchored' && !r.hidden"
@@ -380,6 +411,53 @@ function gainKey(e: KeyboardEvent, id: string, value: number) {
   </div>
 </template>
 <style scoped>
+.pj-clip .fade-in {
+  left: 0;
+  right: auto;
+  transform: scaleX(-1);
+}
+.cue-row {
+  display: flex;
+  height: 24px;
+  background: var(--fill);
+  border-bottom: 1px solid var(--sep);
+}
+.cue-row .pj-corner {
+  font: 500 11px var(--font);
+  color: var(--label2);
+  padding-inline: 14px;
+  display: flex;
+  align-items: center;
+}
+.cue-points {
+  position: relative;
+}
+.cue-points button {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 13px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.cue-points button::before {
+  content: '';
+  display: block;
+  margin: auto;
+  width: 8px;
+  height: 8px;
+  background: var(--cue-color, var(--accent));
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.cue-points button:is(:focus-visible, :hover) {
+  z-index: 1;
+  box-shadow: var(--ring);
+}
+
 .cursor-guide,
 .cursor-time {
   position: absolute;

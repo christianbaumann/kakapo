@@ -286,7 +286,10 @@ class TemplatePageTest(unittest.TestCase):
         self.assertIn("await pjClipSet(bed.id, {trim: {start_s: r3(from), end_s: r3(from + Math.min(now, has)), fade_out_s: fade}});", PAGE)  # shorter: trimmed
         self.assertIn("fade = cut ? r3(Math.min(BED_FADE, now / 4)) : 0;", PAGE)  # cut short of its own ending: it fades out
         self.assertIn("await pjClipSet(bed.id, {trim: {start_s: 0, end_s: null, fade_out_s: 0}});", PAGE)  # made again: its own ending
-        self.assertIn("g.gain.linearRampToValueAtTime(0, t1);", PAGE)  # and the page plays the fade as the mixdown makes it
+        self.assertIn("Math.min(+c.trim?.fade_in_s || 0, pjDur(c))", PAGE)
+        self.assertIn("Math.min(+c.trim?.fade_out_s || 0, pjDur(c))", PAGE)
+        self.assertIn("(rising ? -1 : 1) * Math.cos(phase * Math.PI)", PAGE)
+        self.assertIn("node.gain.setValueCurveAtTime(curve, at, length - elapsed)", PAGE)
         self.assertIn('class="pj-fade"', frontend("features/timeline/Timeline.vue"))
         self.assertIn("fade: fade * pps", frontend("features/timeline/controller.ts"))  # and draws it on the clip
         self.assertIn('pjRunPlan([{op: "music/1", clip: bed.id, args: {dur_s: Math.ceil(now)}}]', PAGE)  # longer: a new take of the same clip

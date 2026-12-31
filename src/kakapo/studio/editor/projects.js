@@ -45,7 +45,7 @@ const pjDur = c => {  // the length heard: the server's dur_s, else the take's l
   const full = pjFull(c), end = c.trim && c.trim.end_s != null ? +c.trim.end_s : full;
   return Number.isFinite(end) ? Math.max(0, end - pjTrim(c)) : 0;
 };
-const pjTotal = () => Math.max(0, +(PJ.p && PJ.p.duration_s) || 0, ...Object.values(pjClips()).map(c => pjStart(c) + pjDur(c)));
+const pjTotal = () => Math.max(0, +PJ.p?.reference?.duration_s || 0, +(PJ.p && PJ.p.duration_s) || 0, ...Object.values(pjClips()).map(c => pjStart(c) + pjDur(c)));
 const dbGain = db => Math.pow(10, (+db || 0) / 20);
 const pjKind = k => ({dialogue: t("Speech"), music: t("Music"), effects: t("Effects"), reference: t("Reference")}[k] || k || "");
 const r3 = x => Math.round(x * 1000) / 1000;
@@ -159,25 +159,41 @@ async function pjDelete(pid = PJ.id, expected) {  // the open project (its … m
   loadProjects();
 }
 // ---- import: a file chosen or dropped becomes a clip (on a new track unless dropped on one); a video becomes the reference
+function pjIsVideo(file) { return file.type?.startsWith("video/") || /\.(mov|mp4|mkv|webm|m4v|avi)$/i.test(file.name); }
 async function pjImport(files, track, start, expected) {
   const fs = [...files]; if (!fs.length || !PJ.id) return;
   // A batch belongs to the project where it was dropped. Finish importing
   // there if the user navigates away, without selecting clips in another view.
   const pid = PJ.id, destination = pjUrl("/import");
+  let importedPicture;
   for (const [k, f] of fs.entries()) {
+    const video = pjIsVideo(f);
+    if (video && PJ.id !== pid) return;
+    const replace = video && PJ.p?.reference?.artifact;
+    if (replace) {
+      const owner = PJ.p;
+      if (PJ.id !== pid || !await ask(t("Replace the reference video?"), t("The current picture will be replaced. Existing audio tracks will stay on the timeline."), t("Replace video"), true)) return;
+      if (PJ.id !== pid || owner !== PJ.p || PJ.busy) return;
+    }
     if (PJ.id === pid) {
       PJ.busy = fs.length > 1 ? t("Importing {name} ({k} of {n})…", {name: f.name, k: k + 1, n: fs.length}) : t("Importing {name}…", {name: f.name});
       pjRender();
     }
     const fd = new FormData(); fd.append("file", f);
-    if (expected) fd.append("expected", expected);
-    if (track && !k) fd.append("track", track);
-    if (start != null && !k) fd.append("start_s", String(r3(start)));
+    const revision = expected || (video && PJ.p?.edit_revision);
+    if (revision) fd.append("expected", revision);
+    if (replace) fd.append("replace_picture", replace);
+    if ((!video || expected) && track && !k) fd.append("track", track);
+    if ((!video || expected) && start != null && !k) fd.append("start_s", String(r3(start)));
     try {
       const r = await fetch(destination, {method: "POST", body: fd});
       if (!r.ok) throw srvError((await r.json().catch(() => ({}))).detail, r.statusText);
       const j = await r.json(); if (PJ.id !== pid) continue;
-      if (j?.clip?.id) PJ.sel = j.clip.id;
+      if (j?.reference?.artifact) {
+        importedPicture = j.reference.artifact;
+        PJ.sel = null; PJ.t = 0; pjPause();
+      }
+      else if (j?.clip?.id) PJ.sel = j.clip.id;
       PJ.importErr = null;
     } catch (e) {
       const message = t("{name} could not be imported: {err}", {name: f.name, err: e.message});
@@ -186,4 +202,5 @@ async function pjImport(files, track, start, expected) {
     }
     if (PJ.id === pid) { PJ.busy = ""; await pjLoad(); }
   }
+  return importedPicture;
 }

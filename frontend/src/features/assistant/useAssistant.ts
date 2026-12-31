@@ -1,4 +1,4 @@
-import { disconnect } from './cloud'
+import { cloud, disconnect, refreshUsage } from './cloud'
 import { ChatNavigationError, documentKey, useSessions, type Chat, type Saved } from './sessions'
 import { defaultMode, useHistoryLimit, type AssistantMode } from '../models/preferences'
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
@@ -25,6 +25,7 @@ import {
   AssistantError,
   type ActiveRun,
   type Context,
+  type PictureApproval,
   type Guide,
   type Reply,
   type Question,
@@ -45,6 +46,8 @@ import {
 
 type Phase = 'navigate' | 'save' | 'prepare' | 'ask' | 'resume' | 'confirm' | 'undo' | 'poll' | 'cancel'
 interface Exchange {
+  /** Standalone previews and their receipts never become part of a connected text chat. */
+  outsideChat?: boolean
   skill?: SkillPin
   references?: Attachment[]
   prompt: string
@@ -905,6 +908,7 @@ export function useAssistant() {
         )
     }
     delete entry.offered
+    if (entry.outsideChat && entry.reply?.job && !reply.job) refreshUsage()
     entry.reply = reply
     if (reply.mode) mode.value = reply.mode
     if (!reply.job) entry.stopping = false
@@ -920,7 +924,7 @@ export function useAssistant() {
     const switched = !!reply.createdChapter || !!reply.openChapter ||
       (reply.refresh === 'project' && !!reply.project && reply.project !== entry.scope.context.project)
     const handoff = switched && confirmed && !!(reply.token || reply.undo)
-    if (!handoff) sessions.received(entry.scope.context, reply, entry.prompt)
+    if (!handoff && !entry.outsideChat) sessions.received(entry.scope.context, reply, entry.prompt)
     if (reply.refresh) {
       const canRefresh = () => current(entry) && !dirty() && !document.querySelector('dialog[open]')
       refreshing = true
@@ -1176,7 +1180,7 @@ export function useAssistant() {
     if (!extra.goalRound) autoRounds = 0
     phase.value = 'save'
     confirmed = false
-    const previous = active.value
+    const previous = active.value?.outsideChat ? undefined : active.value
     // An edit can invalidate a preview without moving the conversation to a new target.
     // A goal round continues from its own turn, also after the user declined that turn's card.
     const same =
@@ -1266,11 +1270,13 @@ export function useAssistant() {
     return open.value ? scope.value : automatic.value
   }
 
-  async function preview(proposal: Proposal) {
+  async function preview(proposal: Proposal | (Omit<Proposal, 'request'> & { video: PictureApproval })) {
     if (busy.value || invalid.value) return
     sync()
     if (!(await sessions.ready())) return
-    const item: Exchange = { prompt: proposal.title, scope: scope.value }
+    const item: Exchange = {
+      prompt: proposal.title, scope: scope.value, outsideChat: !!cloud.value || 'video' in proposal,
+    }
     turns.value.push(item)
     const turn = active.value!
     if (proposal.stamp !== turn.scope.stamp || dirty()) {
@@ -1280,7 +1286,11 @@ export function useAssistant() {
     phase.value = 'prepare'
     confirmed = false
     try {
-      await receive(turn, await registry.preview(proposal, sessions.target(proposal.context)))
+      const session = sessions.target(proposal.context)
+      const reply = 'video' in proposal
+        ? await assistant.video(proposal.video, proposal.context, session)
+        : await registry.preview(proposal, item.outsideChat ? undefined : session)
+      await receive(turn, reply)
     } catch (error) {
       turn.failed = failure(error)
       phase.value = undefined
@@ -1393,6 +1403,7 @@ export function useAssistant() {
       references: source.references,
       previousUndo: kind === 'advance' || kind === 'confirm' ? reply?.undo : undefined,
       scope: source.scope,
+      outsideChat: source.outsideChat,
       direct: source.direct,
     })
     const next = active.value!

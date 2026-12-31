@@ -99,7 +99,7 @@ def recover(executor, media, private, rows, brief):
         clip = media.project.clip(row.id)
         lang = _language(clip, row)
         if (lang and clip.kind in {"speech", "audio"} and not clip.trim.get("start_s")
-                and clip.trim.get("end_s") is None and not clip.trim.get("fade_out_s")):
+                and clip.trim.get("end_s") is None and not clip.trim.get("fade_in_s") and not clip.trim.get("fade_out_s")):
             pending.append((row, private.artifacts.path(clip.take), lang, None))
     if not pending:
         return ()

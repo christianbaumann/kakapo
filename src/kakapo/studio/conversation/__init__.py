@@ -717,6 +717,8 @@ def mount(app, workflow, url_of, **services):
     router = APIRouter(prefix="/api/assistant")
     from . import cloud
     connections = cloud.mount(router, service)
+    from . import cloud_video
+    cloud_video.mount(router, service, connections)
 
     @router.post("/sessions")
     def search_sessions(body: ChatSearch):
@@ -942,8 +944,11 @@ def mount(app, workflow, url_of, **services):
             return Response(data[start:end + 1], status_code=206, media_type="audio/wav", headers=headers)
         return Response(data, media_type="audio/wav", headers=headers)
 
+    from kakapo.studio import video_api
+
     from . import actions_api
 
     app.include_router(router)
     actions_api.mount(app, service)
+    video_api.mount(app, service)
     return service

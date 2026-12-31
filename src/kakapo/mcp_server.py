@@ -165,7 +165,15 @@ def call_tool(studio: Studio, name: str, args: dict):
     if name == "list_projects":
         return studio.request("GET", "/api/projects")
     if name == "get_project":
-        return studio.request("GET", f"/api/projects/{q(need(args, 'project'))}")
+        view = studio.request("GET", f"/api/projects/{q(need(args, 'project'))}")
+        # Legacy timeline queries do not grant access to vision observations.
+        for track in view.get("tracks", []):
+            track.pop("video_sheet", None)
+        for clip in view.get("clips", {}).values():
+            if "video_cue" in clip:
+                for field in ("name", "payload", "video_cue"):
+                    clip.pop(field, None)
+        return view
     if name == "create_project":
         return studio.request("POST", "/api/projects", {"name": need(args, "name"), "kind": args.get("kind") or "general"})
     if name == "import_audio":
@@ -263,6 +271,10 @@ class Server:
                 if not isinstance(args, dict):
                     return error(mid, INVALID_PARAMS, "The arguments must be an object.")
                 try:
+                    if name == "studio_listen":
+                        return ok(mid, self.proposals.listen(args))
+                    if name == "studio_look":
+                        return ok(mid, self.proposals.look(args))
                     result = self.proposals.call(name, args) if name.startswith("studio_") else call_tool(self.studio, name, args)
                     return ok(mid, text_result(result))
                 except ToolError as ex:

@@ -78,8 +78,19 @@ async function licAttest(condition, sentence) {
   await pjLoad(); openLicence();
 }
 async function pjExport(format) {
+  const pid = PJ.id;
   PJ.busy = t("Exporting…"); pjRender();
   try {
+    if (format === "mp4") {
+      const response = await fetch(pjUrl("/video/export/download"), {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw Object.assign(srvError(body.detail, response.statusText), {body, status: response.status});
+      }
+      const file = await response.json(), a = document.createElement("a");  // the browser saves it from the server: a long film would not fit in memory
+      a.href = file.url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      return;
+    }
     const r = await pjApi("POST", pjUrl("/export"), {format});
     const side = r.licence_path ? r.licence_path.split("/").pop() : "";
     toast(side ? t("Exported: {path}. Beside it, {file} says which models made it and what it may be used for.", {path: r.path || r.url || "", file: side})
@@ -88,8 +99,9 @@ async function pjExport(format) {
   } catch (e) {
     if (e.status === 409 && e.body && (e.body.report || e.body.findings)) openLicence({detail: e.body.detail, report: e.body.report || {findings: e.body.findings, message: {en: e.message}}});
     else toast(t("Export failed: {err}", {err: e.message}), 6000);
+  } finally {
+    if (PJ.id === pid) { PJ.busy = ""; pjRender(); }
   }
-  PJ.busy = ""; pjRender();
 }
 function pjRelang() {  // the Projects sheets that are open, again in the new language
   if ($("plansheet").open && PLAN && PLAN.job) { $("planprog")._h = null; pjJobShow(); }
@@ -184,6 +196,7 @@ $("pjmore").onclick = () => openPop($("pjmoremenu"), $("pjmore"), "right");
 $("pj-music").onclick = () => pjStarter("music"); $("pj-clean").onclick = () => pjStarter("clean"); $("pj-split").onclick = () => pjSplit();
 $("splitform").onsubmit = e => { e.preventDefault(); splitGo(); }; $("splitcancel").onclick = () => $("splitsheet").close();
 $("splitbody").addEventListener("change", splitChange);
+$("pj-mp4").onclick = () => pjExport("mp4");
 $("pj-wav").onclick = () => pjExport("wav"); $("pj-mp3").onclick = () => pjExport("mp3");
 $("pj-del").onclick = () => pjDelete();
 ["pjfixmenu", "pjexmenu", "pjmoremenu", "pjaddmenu"].forEach(id => $(id).addEventListener("click", e => {

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kakapo.project import attestations
+from kakapo.project import video as picture
 from kakapo.project.artifacts import ArtifactStore, lock_for, now_iso
 from kakapo.project.model import (
     LAYOUTS,
@@ -337,10 +338,27 @@ class ProjectStore:
             shutil.rmtree(f.parent)
 
     def set_reference(self, pid: str, key: str | None, kind: str = "video", name: str = "") -> Project:
+        """Sets the project's reference, or removes it. A video's record also has duration_s, how long its picture lasts
+        (absent when it cannot be read)."""
+        ref = None if key is None else picture.reference(self, key, name, kind)  # read outside the lock
         with self.lock:
             p = self.load(pid)
-            p.reference = None if key is None else {"artifact": key, "kind": kind, "name": name}
+            p.reference = ref
             return self.save(p)
+
+    def measure_reference(self, pid: str) -> Project:
+        """The project, with its video's duration_s filled in and saved if an older Kakapo left it out."""
+        p = self.load(pid)
+        ref = p.reference or {}
+        if not ref.get("artifact") or ref.get("duration_s") or (ref.get("kind") or "video") != "video":
+            return p
+        found = picture.reference(self, ref["artifact"]).get("duration_s")
+        with self.lock:
+            p = self.load(pid)
+            if found and p.reference and p.reference.get("artifact") == ref["artifact"]:
+                p.reference["duration_s"] = found
+                self.save(p)
+            return p
 
     # ---------------- tracks
     def add_track(self, pid: str, name: str, kind: str = "dialogue", layout: str = "anchored", *, automatic=False) -> tuple[Project, Track]:
@@ -470,10 +488,11 @@ class ProjectStore:
         A video owns its reference track at time zero. A silent video only changes
         the reference. Audio joins the specified track or starts a dialogue track.
         """
+        ref = picture.reference(self, video, name) if video else None  # read outside the lock
         with self.lock:
             p = self.load(pid)
             if video:
-                p.reference = {"artifact": video, "kind": "video", "name": name}
+                p.reference = ref
                 if not audio:
                     return self.save(p), None
                 track, start_s = None, 0.0
@@ -745,27 +764,29 @@ def start_time(v) -> float:
     return v
 
 
-FADE_MOST = 30.0  # seconds: the longest fade-out a clip's end can have
+FADE_MOST = 30.0  # seconds: the longest fade at either end of a clip
 
 
 def _trim(t, old, take_dur) -> dict:
-    """start_s and end_s into the take (end None: to its end), and fade_out_s: the clip's last seconds fade to silence
-    (0 or absent: none), as where a music bed is cut short of its own ending. A key left out keeps its old value."""
+    """start_s and end_s into the take (end None: to its end), and fade_in_s and fade_out_s: the clip's first seconds
+    rise from silence, its last fade to it (0 or absent: none), as where a music bed is cut short of its own ending. A
+    key left out keeps its old value."""
     if not isinstance(t, dict):
         raise ProjectError("A trim is given as start_s and end_s.")
     start = t.get("start_s", old.get("start_s", 0.0))
     end = t["end_s"] if "end_s" in t else old.get("end_s")
-    fade = t["fade_out_s"] if "fade_out_s" in t else old.get("fade_out_s")
+    fades = {k: t[k] if k in t else old.get(k) for k in ("fade_in_s", "fade_out_s")}
     try:
         start = 0.0 if start is None else float(start)
         end = None if end is None else float(end)
-        fade = 0.0 if fade is None else float(fade)
+        fades = {k: 0.0 if v is None else float(v) for k, v in fades.items()}
     except (TypeError, ValueError):
         raise ProjectError("A trim is given in seconds.") from None
     if not math.isfinite(start) or (end is not None and math.isnan(end)):
         raise ProjectError("A trim is given in seconds.")
-    if not math.isfinite(fade) or not 0 <= fade <= FADE_MOST:
-        raise ProjectError(f"A fade-out is 0 to {FADE_MOST:g} seconds.")
+    for k, v in fades.items():
+        if not math.isfinite(v) or not 0 <= v <= FADE_MOST:
+            raise ProjectError(f"A {'fade-in' if k == 'fade_in_s' else 'fade-out'} is 0 to {FADE_MOST:g} seconds.")
     if start < 0:
         raise ProjectError("A trim cannot start before the take does.")
     if end is not None:
@@ -773,7 +794,7 @@ def _trim(t, old, take_dur) -> dict:
             raise ProjectError("A trim must end after it starts.")
     if take_dur is not None and start >= take_dur:
         raise ProjectError("A trim cannot start after the take ends.")
-    return {"start_s": start, "end_s": end, **({"fade_out_s": fade} if fade else {})}
+    return {"start_s": start, "end_s": end, **{k: v for k, v in fades.items() if v}}
 
 
 def _chosen(v, c: Clip) -> int:

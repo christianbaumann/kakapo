@@ -82,6 +82,7 @@ class SetArgs(Patch):
     start_s: Seconds = Field(default=None, ge=0, le=MAX_S, description="Clip start on the timeline in seconds.")
     trim_start_s: Seconds = Field(default=None, ge=0, le=MAX_S, description="Clip source in point in seconds.")
     trim_end_s: Seconds = Field(default=None, gt=0, le=MAX_S, description="Clip source out point in seconds from the take start.")
+    fade_in_s: Seconds = Field(default=None, ge=0, le=30, description="Clip start fade in seconds. Zero removes it.")
     fade_out_s: Seconds = Field(default=None, ge=0, le=30, description="Clip end fade in seconds. Zero removes it.")
     mute: bool = Field(default=None, description="Track mute.")
     solo: bool = Field(default=None, description="Track solo.")
@@ -92,7 +93,7 @@ class SetArgs(Patch):
 
 # What each kind of object declares editable. Anything else is refused, whatever the schema allows.
 EDITABLE = {
-    "clip": ("name", "gain_db", "pan", "start_s", "trim_start_s", "trim_end_s", "fade_out_s"),
+    "clip": ("name", "gain_db", "pan", "start_s", "trim_start_s", "trim_end_s", "fade_in_s", "fade_out_s"),
     "track": ("name", "gain_db", "mute", "solo", "position"),
     "project": ("name", "sample_rate", "channels"),
 }
@@ -257,6 +258,7 @@ def _read(chat, steps):
     elif handle.kind == "clip":
         record = _clip_record(p, obj, rev, times)
         record.update(trim_start_s=_round(obj.trim.get("start_s") or 0.), trim_end_s=_round(obj.trim.get("end_s")),
+                      fade_in_s=_round(obj.trim.get("fade_in_s") or 0.),
                       fade_out_s=_round(obj.trim.get("fade_out_s") or 0.))
         if obj.kind == "speech" and isinstance(text := obj.payload.get("text"), str):
             record["script"] = text[:400]
@@ -533,7 +535,7 @@ def stage(edit, draft, chat, step, *, title):
         raise ProjectError.refused(t("The timeline exceeds 24 hours.", "时间线超过 24 小时。"))
     if target and draft.times(p)[target][1] <= 0:
         raise ProjectError.refused(t("The selected take is shorter than the trim.", "所选录音短于裁剪范围。"))
-    if op == "set" and not ({"gain_db", "pan", "start_s", "trim_start_s", "trim_end_s", "fade_out_s",
+    if op == "set" and not ({"gain_db", "pan", "start_s", "trim_start_s", "trim_end_s", "fade_in_s", "fade_out_s",
                              "mute", "solo", "sample_rate", "channels"} & args.keys()):
         at = None
     return tl._Change(title, label, details, at, target, affected)

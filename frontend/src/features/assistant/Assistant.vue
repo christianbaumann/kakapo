@@ -42,7 +42,9 @@ import Commands from '../../components/Commands.vue'
 import AttachmentPicker from './AttachmentPicker.vue'
 import VoiceReferencePicker from './VoiceReferencePicker.vue'
 import { useVoiceReference, type VoiceReferenceResult } from './voiceReference'
-import type { Proposal } from '../../actions/registry'
+import type { Proposal, VideoStep } from '../../actions/registry'
+import PictureTools from './PictureTools.vue'
+import type { PictureApproval } from './protocol'
 import { shortcut } from '../../platform'
 import { useStudio } from '../../stores/studio'
 import { production } from '../production/workspace'
@@ -201,6 +203,31 @@ const stopLabel = computed(() => {
   if (!canStop.value) return ui('Cannot stop this step', '当前步骤无法停止')
   return job.value ? ui('Cancel job', '取消任务') : ui('Stop request', '停止请求')
 })
+declare function pjIsVideo(file: File): boolean
+const pictureTools = ref<InstanceType<typeof PictureTools>>()
+function fileChoice(files: FileList | null) {
+  if (!files?.length || busy.value || cloud.value) return
+  if (files.length === 1 && pjIsVideo(files[0])) pictureTools.value?.offer(files[0])
+  else attachments.files(files)
+}
+function drop(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  event.stopPropagation()
+  attachments.dragging = false
+  fileChoice(event.dataTransfer.files)
+}
+function picturePreview(project: string, title: string, step: VideoStep | PictureApproval) {
+  if (busy.value) return
+  useSelection()
+  detachSelection()
+  present()
+  if (scope.value.context.project !== project || scope.value.context.clip) return
+  stop()
+  const { stamp, context } = scope.value
+  if ('selected' in step) void preview({ title, context, stamp, video: step })
+  else void preview({ title, context, stamp, request: { steps: [step], message: title } })
+}
 const commands = ref<InstanceType<typeof Commands>>()
 function previewAction(proposal: Proposal) {
   if (!open.value) useSelection()
@@ -249,6 +276,8 @@ const starters = computed(() => {
       ui('How would you build tension here?', '这里怎么处理会更有悬念？'),
       ui('Add soft rain under the narration.', '在旁白下面加一点轻柔的雨声。'),
     ]
+  if (!cloud.value && scope.value.picture && !context.clip)
+    return [ui('Add realistic sound effects to this video.', '为此视频添加逼真的音效。')]
   if (context.project) return [ui('How could I give this mix more depth?', '怎么让混音更有层次感？')]
   if (context.voice)
     return [ui('Write a short audition script for this voice.', '帮这个声音写一段试音台词。')]
@@ -699,6 +728,7 @@ onUnmounted(() => {
       {{ ui('Sound effects for entire chapter…', '为整章添加音效…') }}
     </button>
   </Teleport>
+  <PictureTools ref="pictureTools" :busy="busy" @preview="picturePreview" @audio="attachments.files([$event])" />
   <Teleport to="#studio-tools">
     <Commands
       ref="commands"
@@ -789,10 +819,10 @@ onUnmounted(() => {
       ref="panel"
       :aria-label="name"
       @keydown.stop
-      @dragenter="attachments.drag($event, busy)"
-      @dragover="attachments.drag($event, busy)"
+      @dragenter="attachments.drag($event, busy || !!cloud)"
+      @dragover="attachments.drag($event, busy || !!cloud)"
       @dragleave="attachments.leave"
-      @drop="attachments.drag($event, busy)"
+      @drop="drop"
     >
       <header class="insp-top assistant-head">
         <button class="ib" :disabled="busy" :aria-pressed="browsing"
@@ -1634,7 +1664,7 @@ onUnmounted(() => {
                 :ui="ui"
                 :context="scope.context"
                 :item="scope.item"
-                @files="attachments.files"
+                @files="fileChoice"
                 @pin="attachments.pin"
                 @voice="voiceReference.open()"
               />

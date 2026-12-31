@@ -56,7 +56,9 @@ def _split(store, project, track, c, times, at):
     point = round((left + at - start) * rate) / rate
     if round(point * rate) <= round(left * rate) or round(point * rate) >= round((left + length) * rate):
         raise ProjectError("Place the playhead inside the clip.")
-    if left + length - point < (c.trim.get("fade_out_s") or 0):
+    if round((point - left) * rate) < round((c.trim.get("fade_in_s") or 0) * rate):
+        raise ProjectError("Split after the initial fade.")
+    if round((left + length - point) * rate) < round((c.trim.get("fade_out_s") or 0) * rate):
         raise ProjectError("Split before the final fade.")
     right = deepcopy(c)
     right.id = project.next_clip_id()
@@ -64,6 +66,7 @@ def _split(store, project, track, c, times, at):
     right.placement = {"start_s": start + (point - left)}
     right.trim["start_s"] = c.trim["end_s"] = point
     c.trim.pop("fade_out_s", None)
+    right.trim.pop("fade_in_s", None)
     project.clips[right.id] = right
     track.clips.insert(track.clips.index(c.id) + 1, right.id)
     return right.id
@@ -81,9 +84,13 @@ def _merge(store, project, track, clips, times):
     # Rejoin an unchanged split without resampling or losing alternative takes.
     if all(a.takes == b.takes and a.chosen == b.chosen and a.gain_db == b.gain_db and a.pan == b.pan
            and a.kind == b.kind and a.payload == b.payload and a.checks == b.checks and a.extra == b.extra and a.mute == b.mute
-           and not a.trim.get("fade_out_s") and a.trim.get("end_s") == b.trim.get("start_s")
+           and not a.trim.get("fade_out_s") and not b.trim.get("fade_in_s")
+           and a.trim.get("end_s") == b.trim.get("start_s")
            and abs(sum(times[a.id]) - times[b.id][0]) < 0.5 / project.sample_rate for a, b in zip(clips, clips[1:])):
-        first.trim = dict(clips[-1].trim, start_s=first.trim.get("start_s", 0))
+        joined = dict(clips[-1].trim, start_s=first.trim.get("start_s", 0))
+        if first.trim.get("fade_in_s"):
+            joined["fade_in_s"] = first.trim["fade_in_s"]
+        first.trim = joined
     else:
         # Mix a local time span. Keep mute, solo, track gain and the master limiter live in the original project.
         part = deepcopy(project)

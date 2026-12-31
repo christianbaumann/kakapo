@@ -7,9 +7,12 @@ function pjRender() {
   sub.textContent = job ? pjJobLine(job) : PJ.busy || (p ? `${tn(pjTracks().length, "1 track", "{n} tracks")} · ${clock(pjTotal())}` : "");
   if (job) sub.insertAdjacentHTML("beforeend", ` <button class="linkbtn" onclick="pjShowJob()">${t("Show")}</button>`);
   const has = Object.keys(pjClips()).length > 0;
-  $("pjplay").disabled = $("pjexport").disabled = !has;
+  const picture = p?.reference?.artifact && (p.reference.kind || "video") === "video";
+  $("pjplay").disabled = !has && !picture;
+  $("pjexport").disabled = !has;
+  $("pj-mp4").hidden = !picture;
   $("pjmore").disabled = !p;
-  $("pjaddbtn").hidden = !PJ.intents; $("pjaddbtn").disabled = !p; $("pjzout").disabled = PJ.zoom <= 1 || !has; $("pjzin").disabled = !has;
+  $("pjaddbtn").hidden = !PJ.intents; $("pjaddbtn").disabled = !p; $("pjzout").disabled = PJ.zoom <= 1 || (!has && !picture); $("pjzin").disabled = !has && !picture;
   $("pjinspbtn").setAttribute("aria-pressed", document.body.classList.contains("insp"));
   pjRef(); pjTimeline(); pjShowPlay(true); pjClipBar();
 }
@@ -92,19 +95,77 @@ const pjZoom = f => pjZoomOf($("pjtl"), PJ, PJ.zoom * f, pjRender);
 function pjRef() {
   const r = PJ.p && PJ.p.reference, v = $("pjvideo"), on = !!(r && r.artifact && (r.kind || "video") === "video");
   $("pjref").hidden = !on;
-  if (!on) { if (v.getAttribute("src")) { v.pause(); v.removeAttribute("src"); v.load(); } return; }
+  if (!on || v.getAttribute("src") !== artUrl(r.artifact, "/audio")) { pjSkimAt = null; pjSkimming = false; }
+  if (!on) {
+    if (v.getAttribute("src")) { v.pause(); v.removeAttribute("src"); v.load(); }
+    return;
+  }
   const src = artUrl(r.artifact, "/audio");
-  if (v.getAttribute("src") !== src) { v.src = src; v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(PJ.t, v.duration || 0); }, {once: true}); }
+  if (v.getAttribute("src") !== src) {
+    $("pjvideo-error").hidden = true;
+    v.onerror = () => { if (v.getAttribute("src")) $("pjvideo-error").hidden = false; };
+    v.onloadedmetadata = () => pjSkimAt == null ? pjVideo(PJ.playing) : pjDrawSkim();
+    v.onseeked = pjDrawSkim;
+    v.src = src;
+  }
   $("pjrefname").textContent = r.name || "";
+  $("pjrefname").title = r.name || "";
 }
-function pjVideo(play) {
-  const v = $("pjvideo"); if ($("pjref").hidden || !v.getAttribute("src")) return;
-  try { v.currentTime = Math.min(PJ.t, v.duration || PJ.t); } catch (e) { /* not loaded yet */ }
-  if (play && PJ.t < (v.duration || Infinity)) v.play().catch(() => {}); else v.pause();
-}
-function pjVideoSync() {
-  const v = $("pjvideo"); if ($("pjref").hidden || v.readyState < 2) return;
-  if (PJ.t >= (v.duration || 0)) { if (!v.paused) v.pause(); return; }
-  if (Math.abs(v.currentTime - PJ.t) > 0.2) v.currentTime = PJ.t;
+// Both draft and timeline playback follow their audio clock. Do not interrupt a seek
+// already in flight every frame, otherwise slow decoders can remain stuck forever.
+const pjPictureCorrection = new WeakMap();
+function pjSyncPicture(v, at, play) {
+  if (!v.getAttribute("src") || v.error || v.readyState < 1) return;
+  const end = v.duration || Infinity, target = Math.max(0, Math.min(at, end));
+  if (!play || at >= end) {
+    if (!v.paused) v.pause();
+    pjPictureCorrection.delete(v);
+    if (v.playbackRate !== 1) v.playbackRate = 1;
+    if (Math.abs(v.currentTime - target) > .001) v.currentTime = target;
+    return;
+  }
+  // A decoder taking longer than the sync tolerance to seek would immediately
+  // seek again. Catch up gently on the muted picture and reserve seeks for jumps.
+  const drift = target - v.currentTime, last = pjPictureCorrection.get(v);
+  if (!v.seeking) {
+    const jump = Math.abs(drift) > .2 && (last == null || target < last || target - last >= 1);
+    if (jump) {
+      pjPictureCorrection.set(v, target);
+      v.currentTime = target;
+    }
+    const rate = jump || Math.abs(drift) < .025 ? 1 : 1 + Math.sign(drift) * Math.min(.15, Math.abs(drift));
+    if (Math.abs(v.playbackRate - rate) > .01 || (rate === 1 && v.playbackRate !== 1)) v.playbackRate = rate;
+  }
   if (v.paused) v.play().catch(() => {});
 }
+// While paused the hover guide borrows only the muted picture. Let the decoder
+// finish its current frame, then skip straight to the latest pointer position.
+let pjSkimAt = null, pjSkimming = false;
+function pjDrawSkim() {
+  const video = $("pjvideo");
+  if (pjSkimAt != null && !PJ.playing && video.readyState >= 1 && !video.seeking && pjShown()) {
+    const at = pjSkimAt;
+    pjSkimAt = null;
+    pjSyncPicture(video, at, false);
+  }
+}
+function pjSkim(at) {
+  if (at == null) {
+    if (pjSkimming && !PJ.playing) pjVideo(false);
+  } else if (!PJ.playing && !$("pjref").hidden && pjShown()) {
+    pjSkimAt = at;
+    pjSkimming = true;
+    pjDrawSkim();
+  }
+}
+function pjVideo(play) {
+  pjSkimming = false;
+  pjSkimAt = null;
+  if ($("pjref").hidden) return;
+  if (PJ.playing || play) pjSyncPicture($("pjvideo"), PJ.t, play);
+  else {
+    pjSkimAt = PJ.t;
+    pjDrawSkim();
+  }
+}
+function pjVideoSync() { pjVideo(PJ.ctx.currentTime >= PJ.at); }

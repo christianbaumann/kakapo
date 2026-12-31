@@ -1,8 +1,10 @@
 import { local, serverText, tr, type Localized } from '../../api/shared'
 import { namePrefixes } from '../../api/names'
 import { captions, ruler, stackClips, type Segment } from './layout'
+import type { PictureCue } from '../assistant/protocol'
 import { production, strip } from '../production/workspace'
 interface Track {
+  video_sheet?: { schema: string; picture: string; cues: PictureCue[] }
   id: string
   name: string
   kind: string
@@ -22,7 +24,7 @@ interface Clip {
   name: string
   track: string
   status?: string
-  trim?: { fade_out_s?: number }
+  trim?: { fade_out_s?: number; fade_in_s?: number }
   payload?: { fit_s?: number; said?: Record<string, string> }
 }
 interface Narration {
@@ -35,7 +37,7 @@ interface Narration {
   dur_s: number
 }
 declare const PJ: {
-  p: null | { template?: { next?: Localized } }
+  p: null | { reference?: { artifact: string }; template?: { next?: Localized } }
   importErr: string
   sel: string
   extraClips?: string[]
@@ -55,6 +57,10 @@ declare function abTotal(): number
 declare function abKindName(kind: string): string
 declare function lines(): { voice: string }[]
 declare function color(s: string): string
+declare const COLORS: string[]
+declare function pjSelect(id: string): void
+declare function pjSeek(at: number): void
+declare function pjSkim(at: number | null): void
 declare function pjTotal(): number
 declare function pjScale(box: HTMLElement, base: number, zoom: number): number
 declare function pjTrack(id: string, change: Partial<Track>): void
@@ -83,6 +89,7 @@ declare function fmtDb(db: number): string
 declare function tn(n: number, one: string, many: string): string
 
 export const control = {
+  skim: (at: number | null) => pjSkim(at),
   time: (seconds: number) => evClock(Math.round(seconds * 10) / 10),
   update(prefix: string, id: string, changes: Partial<Track>) {
     if (prefix === 'pj') return pjTrack(id, changes)
@@ -95,6 +102,11 @@ export const control = {
   remove: (id: string) => pjDelTrack(id),
   level: (db: number) => fmtDb(db),
   reload: () => pjLoad(),
+  jump(cue: PictureCue) {
+    const clip = cue.clips.find((id) => typeof id === 'string' && pjClips()[id]?.id === id)
+    if (clip) pjSelect(clip)
+    pjSeek(cue.peak_s ?? cue.at_s)
+  },
   accept: () => PJ_ACCEPT,
   add: (e: MouseEvent) => openPop(document.getElementById('pjaddmenu')!, e.currentTarget as HTMLElement),
   importFiles(e: Event) {
@@ -137,6 +149,7 @@ function clipView(c: Clip, locked: boolean, pps: number, prefix = '') {
     left: start * pps,
     width: Math.max(6, duration * pps),
     fade: fade * pps,
+    fadeIn: Math.min(c.trim?.fade_in_s || 0, duration) * pps,
     fadeTitle: tr('Fades out over its last {s} s', { s: Math.round(fade * 10) / 10 }),
     title: [name, evClock(duration), why].filter(Boolean).join(' · '),
     captions: key ? captions(segments, from, duration, pps, PJ.t - start + from) : [],
@@ -161,7 +174,7 @@ export function timelineView(box: HTMLElement, chapter: boolean) {
     }
   if (!chapter) {
     if (!project) return { kind: 'error' as const, message: PJ.err }
-    if (!clips.length && (!list.length || project.template))
+    if (!project.reference?.artifact && !clips.length && (!list.length || project.template))
       return { kind: 'import' as const, message: local(project.template?.next), error: PJ.importErr }
   }
   const base = chapter ? Math.max(abTotal(), 10) * 1.04 : Math.max(pjTotal(), 20) * 1.1
@@ -181,6 +194,16 @@ export function timelineView(box: HTMLElement, chapter: boolean) {
     (t) => t.id,
     (t) => t.name,
   )
+  // Reuse the Studio palette. The track ID survives renames, reordering and reopening.
+  const effects = list.filter((t) => t.kind === 'effects')
+  const accents = new Map<string, string>()
+  if (effects.length > 1) {
+    const palette = COLORS.slice(1)
+    for (const [index, track] of effects.entries()) {
+      const number = /^t(\d+)$/.exec(track.id)
+      accents.set(track.id, palette[(number ? Number(number[1]) : index) % palette.length])
+    }
+  }
   const byTrack = new Map<string, Clip[]>()
   for (const c of clips) {
     if (!byTrack.has(c.track)) byTrack.set(c.track, [])
@@ -195,6 +218,30 @@ export function timelineView(box: HTMLElement, chapter: boolean) {
     add: tracks,
     movable,
     empty: !clips.length,
+    videoCues:
+      !chapter && project?.reference?.artifact
+        ? list
+            .flatMap((track) => {
+              const sheet = track.video_sheet
+              if (
+                sheet?.schema !== 'cues/1' ||
+                sheet.picture !== project.reference?.artifact ||
+                !Array.isArray(sheet.cues)
+              )
+                return []
+              return sheet.cues.filter(
+                (c) =>
+                  c &&
+                  Number.isFinite(c.at_s) &&
+                  c.at_s >= 0 &&
+                  (c.peak_s === undefined || Number.isFinite(c.peak_s)) &&
+                  typeof c.sound === 'string' &&
+                  Array.isArray(c.clips) &&
+                  c.clips.some((id) => typeof id === 'string' && pjClips()[id]?.id === id),
+              ).map((cue) => ({ ...cue, accent: accents.get(track.id) }))
+            })
+            .sort((a, b) => a.at_s - b.at_s)
+        : [],
     ticks: ruler(base, pps).map((t) => {
       const value = t.precise ? evClock(t.time) : clock(t.time)
       return { x: t.x, label: chapter ? value.replace(/^(\d):/, '0$1:') : value }
@@ -227,6 +274,7 @@ export function timelineView(box: HTMLElement, chapter: boolean) {
     rows: tracks
       ? list.map((t) => ({
           ...t,
+          accent: accents.get(t.id),
           prefix: trackNumbers.get(t.id) || '',
           gain: +(t.gain_db || 0),
           mute: monitor?.solo === t.id ? false : t.mute,

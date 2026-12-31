@@ -129,6 +129,7 @@ def test_assistant_round_trip(desk, model, message, step):
 @pytest.mark.parametrize("rate", [24000, 44100])
 def test_split_preserves_mix_and_trim_across_two_clips(desk, rate):
     desk.store.change(desk.p.id, sample_rate=rate)
+    desk.store.change_clip(desk.p.id, "c1", trim={"fade_in_s": .25})
     before = stamp(desk)
     card = preview(desk, "Split at two seconds", "split_clip", offset_s=2)
     old, new = samples(desk, card)
@@ -143,13 +144,34 @@ def test_split_preserves_mix_and_trim_across_two_clips(desk, rate):
     assert stamp(desk) == before
     saved = card["execute"]()
     p = desk.store.load(desk.p.id)
-    assert p.clip("c1").trim == {"start_s": .6, "end_s": 2.6}
+    assert p.clip("c1").trim == {"start_s": .6, "end_s": 2.6, "fade_in_s": .25}
     right = p.clip("c4")
     assert right.trim == {"start_s": 2.6, "end_s": 4.7, "fade_out_s": .3}
     assert right.pan == -.2 and right.checks == desk.p.clip("c1").checks
     assert desk.store.times(p)["c4"] == pytest.approx((3.125, 2.1))
     saved["undo"]()
     assert stamp(desk) == before
+
+
+def test_initial_fade_guard_and_restore(desk):
+    card = preview(desk, "Fade in", "timeline_clip", fade_in_s=.5)
+    card["execute"]()
+    before = stamp(desk)
+    with pytest.raises(ValueError, match="initial fade"):
+        preview(desk, "Split at 0.2 seconds", "split_clip", offset_s=.2)
+    with pytest.raises(ValueError, match="shorter fade"):
+        preview(desk, "Fade in", "timeline_clip", fade_in_s=6)
+    assert stamp(desk) == before
+    preview(desk, "Restore the full take", "timeline_clip", restore_trim=True)["execute"]()
+    assert desk.store.load(desk.p.id).clip("c1").trim == {"start_s": 0, "end_s": None}
+
+
+def test_fade_in_only_is_rendered_on_export(desk, tmp_path):
+    from kakapo.studio.conversation.recording_export import _source
+
+    p, _ = desk.store.change_clip(desk.p.id, "c2", trim={"fade_in_s": 1.})
+    samples, rate = sf.read(_source(desk.store, p, "c2", tmp_path))
+    assert np.max(np.abs(samples[:rate // 10])) < .15 * np.max(np.abs(samples[rate:]))
 
 
 def test_track_controls_do_not_change_source(desk):
