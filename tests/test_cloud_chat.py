@@ -234,7 +234,8 @@ def test_history_off_keeps_only_this_live_grant(cloud):
     assert "Here is my first suggestion" in str(c.sent[-1])
 
 
-def test_renderer_language_does_not_trigger_a_second_cloud_call(cloud, studio, monkeypatch):
+@pytest.mark.parametrize("message", ["我想在这里听见脚步声。", "Ich möchte hier Schritte auf dem Kies hören."])
+def test_renderer_language_does_not_trigger_a_second_cloud_call(cloud, studio, monkeypatch, message):
     c = cloud
     c.ctx = dict(studio.context, lang="zh")
     plans = studio.workflow.plans
@@ -243,7 +244,7 @@ def test_renderer_language_does_not_trigger_a_second_cloud_call(cloud, studio, m
     start(c)
     name = function_names(["sfx/1"])["sfx/1"]
     c.answers.append(response(call(name, dict(role="effects", description="橡胶鞋踩在潮湿的碎石上"))))
-    card = ask(c, message="我想在这里听见脚步声。")
+    card = ask(c, message=message)
     assert len(c.sent) == 1
     assert "supported language (en)" in c.sent[0]["messages"][0]["content"]
     assert "英文描述" in card["detail"]

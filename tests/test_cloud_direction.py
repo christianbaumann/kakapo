@@ -83,6 +83,27 @@ def test_review_send_edit_and_share_chat_budget(passage, provider):
     assert card["cloudUsage"]["requests"] == 2 and "Wind in leaves" not in str(c.sent[-1])
 
 
+def test_german_lines_ask_for_cues_in_the_effects_models_language(passage, monkeypatch):
+    from kakapo.studio import scene_plans_api
+
+    c = passage
+    plans = c.desk.service.workflow.plans
+    monkeypatch.setattr(plans, "ready", lambda: [], raising=False)
+    monkeypatch.setattr(plans, "local_choice", lambda op, needs, *rest: needs == ["lang:en"], raising=False)
+    original = scene_plans_api.passage
+
+    def german(*args, **kwargs):
+        source, ids = original(*args, **kwargs)
+        return [dict(line, text="Ich weiß nicht, was das ist.") for line in source], ids
+
+    monkeypatch.setattr(scene_plans_api, "passage", german)
+    start(c)
+    quote = review(c)
+    c.answers.append(answer())
+    send(c, quote)
+    assert "supported language (en)" in c.sent[0]["messages"][0]["content"]
+
+
 def test_casting_uses_speakers_only_and_never_assigns(passage):
     c = passage
     start(c, requests=1)

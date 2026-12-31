@@ -224,8 +224,9 @@ for a line of Latin-letter words without Chinese characters, else ZH); 2.0 takes
 **Language packs.** What a further language adds to these rules is one module in `languages/` (German: `de.py`):
 abbreviations, ordinals before a noun as in "23. Mai", pronouns, first-person words, chapter headings and the words
 `language.detect` scores. The splitter adds them only to text detected as that language (`Rules.for_text`); `ebook.py`
-reads every pack's headings, as a book's language is unknown while it is read. Requests are not yet tagged by
-detection (`language.resolve`).
+reads every pack's headings, as a book's language is unknown while it is read. Speech and chat text without a language
+tag is tagged by detection (`language.resolve`, an explicit tag wins); sound and music descriptions and lyrics go by
+their writing system alone (`language.script_hint`).
 
 The studio runs `addvoice` as a child process in the pipeline's environment (`config.pipeline_python()`), one upload at a
 time, reads its `@@ {json}` progress lines, reloads the bank when it ends, and deletes the uploaded files.

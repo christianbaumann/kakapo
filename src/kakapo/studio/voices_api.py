@@ -419,7 +419,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
         upload. For a book's character the voice becomes theirs in the book; designing for them again replaces the voice
         designed before (lines made with it are made again)."""
         from kakapo.casting import design
-        from kakapo.language import book_hint, resolve, tag
+        from kakapo.language import book_hint, script_hint, tag
 
         if not breeze_ready():
             raise HTTPException(400, "Set up a compatible voice design model in Models.")
@@ -440,7 +440,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             own, mentions = design.book_evidence(shelf, r.book, character)
             text = " ".join([x["text"] for x in own] + mentions[:10]) or desc
             lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([text])
-            spoken = resolve(text, book_hint(text, b.get("lang")), r.lang, default=lang)
+            spoken = book_hint(text, b.get("lang")) or tag(r.lang) or script_hint(text, lang)  # no detection: no design model declares German
             mains = design.main_voices(b, shelf.character_counts(r.book), character)
             name = (r.name or "").strip() or design.voice_name(engine, cards, character, b["title"], r.book)
             spec = {"character": character, "name": name, "description": desc, "profile": prof, "lines": own, "lang": lang,
@@ -449,7 +449,7 @@ def mount(app, engine, *, shelf, jobs: VoiceJobs, editor, url_of, ensure_llm, na
             name = (r.name or "").strip()
             character = name
             lang = r.lang if r.lang in design.ANCHOR_TEXT else design.lang_of([desc])
-            spoken = resolve(desc, r.lang, default=lang)
+            spoken = tag(r.lang) or script_hint(desc, lang)
             spec = {"character": name, "name": name, "description": desc, "profile": prof, "lines": [], "lang": lang}
         if r.lang and not tag(r.lang):
             raise HTTPException(400, "Choose a valid language tag for voice design.")

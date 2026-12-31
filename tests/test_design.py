@@ -530,6 +530,25 @@ class StudioDesignTest(WorkspaceCase):
             self.assertEqual(self.wait(job.json()["job"])["state"], "done")
             self.assertEqual(run.call_args.args[0][0]["avoid"], ["阿明"])
 
+    def test_untagged_german_is_not_a_voice_design_language(self):
+        from types import SimpleNamespace
+
+        from kakapo.studio.book_workflow import BookWorkflow
+
+        german = "Ich weiß nicht, was das ist."
+        evidence = ([{"text": german, "mood": "neutral"}], [])
+        with mock.patch("kakapo.studio.voice_jobs.VoiceJobs.run_design", return_value={"voices": [{"voice": "New"}]}) as run, \
+                mock.patch.object(design, "book_evidence", return_value=evidence):
+            for spoken, asked in [("en", {"name": "New"}), ("de", {"name": "New", "lang": "de"}), ("en", {"book": self.bid, "character": "New"})]:
+                job = self.client.post("/api/voices/design", json=dict(asked, description="Eine ruhige und tiefe Stimme, die nicht laut ist."))
+                self.assertEqual(self.wait(job.json()["job"])["state"], "done")
+                self.assertEqual(run.call_args.args[0][0]["spoken"], spoken, asked)
+            book = SimpleNamespace(get=lambda bid: {"title": "T"}, character_counts=lambda bid: {})
+            workflow = SimpleNamespace(shelf=book, engine=self.engine, _reader=lambda *a: None)
+            for kind in ("character", "extra"):
+                specs, _ = BookWorkflow.design_specs(workflow, self.bid, {"New": {"design": kind, "profile": {}}})
+                self.assertEqual(specs[0]["spoken"], "en", kind)
+
     def test_a_recorded_voice_gets_mood_clips(self):
         r = self.client.post("/api/voices/moods", json={"voice": "阿明"})
         self.assertEqual(r.status_code, 200, r.text)

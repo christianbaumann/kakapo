@@ -1139,10 +1139,10 @@ class Speak(AudioOut, Binding):
 
 # ---------------- music/1 and sfx/1: a new clip from a description
 def written_in(text) -> str:
-    """A script hint for descriptions and lyrics, shared with spoken text."""
-    from kakapo.language import resolve
+    """A script hint for descriptions and lyrics. No language detection: no model declares German for them."""
+    from kakapo.language import script_hint
 
-    return resolve(str(text or ""), default="und")
+    return script_hint(str(text or ""), "und")
 
 
 class Describe(AudioOut, Binding):

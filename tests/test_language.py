@@ -2,7 +2,7 @@ import unicodedata
 
 import pytest
 
-from kakapo.language import DETECTABLE, detect, resolve
+from kakapo.language import DETECTABLE, detect, resolve, script_hint
 
 GERMAN = [
     "Ich weiß nicht, was das ist.",
@@ -76,7 +76,7 @@ NOT_GERMAN = [
 
 @pytest.mark.parametrize("text", GERMAN + MIXED_GERMAN)
 def test_clear_german_is_detected(text):
-    assert detect(text) == "de"
+    assert detect(text) == "de" and resolve(text) == "de"
 
 
 @pytest.mark.parametrize("text", NOT_GERMAN)
@@ -90,9 +90,19 @@ def test_undetected_text_keeps_the_script_default():
     assert resolve("42", default="und") == "und"
 
 
-def test_requests_are_not_detected_yet():
-    assert resolve("Ich weiß nicht, was das ist.") == "en"
+def test_an_explicit_tag_wins_over_detection():
+    text = "Ich weiß nicht, was das ist."
+    assert resolve(text, "en") == "en"
+    assert resolve(text, None, "nl-NL") == "nl"
+    assert resolve(text, "und") == "de"
     assert DETECTABLE == ("de",)
+
+
+def test_a_script_hint_never_detects():
+    assert script_hint("Ich weiß nicht, was das ist.") == "en"
+    assert script_hint("门砰地关上") == "zh"
+    assert script_hint("42") is None
+    assert script_hint("42", "und") == "und"
 
 
 def test_a_whole_chapter_is_judged_by_its_main_language():
