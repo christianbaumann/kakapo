@@ -13,6 +13,9 @@ if (location.protocol === 'file:' && location.pathname.endsWith('/update.html'))
     browse: () => ipcRenderer.invoke('setup:browse'),
     start: (config: unknown) => ipcRenderer.send('setup:start', config),
     update: (action: 'check' | 'back') => ipcRenderer.send('setup:update', action),
+    onShared: (callback: (name: string) => void) => {
+      ipcRenderer.on('setup:shared', (_event, name) => callback(name))
+    },
     onStatus: (callback: (status: unknown) => void) => {
       ipcRenderer.on('setup:status', (_event, status) => callback(status))
     }

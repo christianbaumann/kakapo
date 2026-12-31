@@ -18,11 +18,12 @@ Version=1.0
 Name=Kakapo
 Comment=Create and edit speech, music and sound effects locally
 Comment[zh_CN]=在本机创作和编辑语音、音乐与音效
-Exec=$(quoted "$HOME_DIR/.venv/bin/kakapo") app
+Exec=$(quoted "$HOME_DIR/.venv/bin/kakapo") app %u
 Path=$HOME_DIR
 Icon=$HOME_DIR/src/kakapo/studio/icon.svg
 Terminal=false
 Categories=AudioVideo;Audio;
+MimeType=x-scheme-handler/kakapo;
 StartupWMClass=Kakapo
 ENTRY
 chmod 755 "$FILE"  # some desktops only start an entry that is marked as a program

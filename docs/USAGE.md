@@ -2,7 +2,7 @@
 
 [Feature availability](#feature-availability) · [Install](#setup) · [Edit a recording](#projects-and-the-timeline) · [Make an audiobook](#books) · [Add a model](#models-as-plugins) · [Back up your work](#the-workspace)
 
-Start with [Last Train Home](../README.md#try-the-scene). It’s a 16-second mix you can edit before downloading any models.
+Start with [Last Train Home](media/last-train.vsproj). It’s a 16-second mix you can edit before downloading any models.
 
 ## Feature availability
 
@@ -155,7 +155,7 @@ Import a video and choose **Add sound effects**. Start with up to 90 seconds. Us
 
 Cloud vision requires separate approval for each preview and sends sampled frames and text to the selected provider. A temporary MCP grant can share frames with a trusted agent. Sharing saved cue sheets and sharing newly generated effects are separate options. Both start off.
 
-### Try the edit in the README banner
+### Edit dialogue with AI Kakapo
 
 Select a dialogue clip. Open **AI Kakapo** and ask “Clean up the dialogue, add rain and fade in the music.” If your model handles one action at a time, try these requests in order.
 

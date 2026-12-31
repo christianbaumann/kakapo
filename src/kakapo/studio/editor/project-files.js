@@ -273,3 +273,69 @@ pjOnResize($("pjtl"), () => { if (pjShown() && PJ.p) pjTimeline(); });
   });
   box.addEventListener("pointerleave", () => box.querySelector(".pj-inner")?.classList.remove("near-head"));
 });
+
+// A link offers a file. Only the separate confirmation button can contact its host.
+(() => {
+  const sheet = $("pjlink"), input = $("pjlink-url"), status = $("pjlink-status");
+  const cancel = $("pjlink-cancel"), go = $("pjlink-go");
+  let offered = null, pending = null;
+  const invalid = () => t("Use a direct public HTTPS link to a .vsproj file.");
+  function show(value) {
+    offered = value;
+    status.textContent = input.value = "";
+    for (const el of [input, $("pjlink-help"), $("pjlink-next")]) el.hidden = !!value;
+    go.hidden = $("pjlink-review").hidden = !value;
+    go.disabled = false;
+    $("pjlink-host").textContent = value?.host || "";
+    $("pjlink-file").textContent = value?.file || "";
+    $("pjlink-path").textContent = value?.path || "";
+    $("pjlink-query").hidden = !value?.url.includes("?");
+    openSheet("pjlink");
+    (value ? cancel : input).focus();
+  }
+  function receive() {
+    const hash = location.hash;
+    if (!hash.startsWith("#open=")) return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (sheet.open || $("pjshare-sheet").open || pending) { toast(t("Finish reviewing the current project before opening another link.")); return; }
+    const value = projectLink.parse("kakapo://open?url=" + hash.slice(6));
+    if (value) show(value);
+    else toast(invalid());
+  }
+  $("pjlink-open").addEventListener("click", () => { $("newprojsheet").close(); show(null); });
+  $("pjlink-next").addEventListener("click", () => {
+    const value = projectLink.parse(input.value.trim());
+    if (value) show(value);
+    else status.textContent = invalid();
+  });
+  $("pjlink-cancel").addEventListener("click", () => sheet.close());
+  sheet.addEventListener("close", () => {
+    offered = null;
+    pending?.abort();
+    input.value = "";
+  });
+  $("pjlink-go").addEventListener("click", async () => {
+    if (!offered || pending) return;
+    const {url, file} = offered;
+    const job = pending = new AbortController();
+    go.disabled = true;
+    cancel.focus();
+    status.textContent = t("Opening {name}…", {name: file});
+    try {
+      const response = await fetch("/api/projects/open-shared", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url}), signal:job.signal
+      });
+      if (!response.ok) throw srvError((await response.json().catch(() => ({}))).detail, response.statusText);
+      const p = await response.json();
+      await loadProjects();
+      if (job.signal.aborted || !sheet.open) return;
+      sheet.close();
+      openProject(p.id);
+      toast(t("Opened “{name}”", {name: p.name}));
+    } catch (e) {
+      if (!job.signal.aborted) status.textContent = t("{name} could not be opened: {err}", {name: file, err: e.message});
+    } finally { pending = null; go.disabled = false; }
+  });
+  window.addEventListener("hashchange", receive);
+  receive();
+})();

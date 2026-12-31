@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { createInterface } from 'node:readline'
+import { existsSync, readFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
 
 // Exercise the real project importer and an entirely silent picture. The
 // fixture has no model dependency, so test the proposal boundary separately.
@@ -55,41 +57,9 @@ test('silent video plays without clips, access is temporary and replacement is e
   await expect
     .poll(() => page.locator('#pjvideo').evaluate((v: HTMLVideoElement) => v.currentTime))
     .toBeGreaterThan(0.1)
-  await page.getByRole('button', { name: 'Agent access…' }).click()
-  const dialog = page.locator('dialog.picture-dialog')
-  const include = dialog.getByRole('checkbox', { name: 'Also share the saved sound cue sheet' })
-  await expect(include).not.toBeChecked()
-  const grantRequest = () =>
-    page.waitForRequest((req) => req.url().endsWith('/video/consent') && req.method() === 'POST')
-  const basic = grantRequest()
-  await dialog.getByText('Allow temporarily').click()
-  expect((await basic).postDataJSON().include_cues).toBeUndefined()
-  expect((await basic).postDataJSON().include_audio).toBeUndefined()
-  await expect(dialog).toContainText('saved sound cue sheet stays private')
-  await expect(dialog.getByText('Copy temporary key')).toBeVisible()
-  expect((await (await page.request.get(base + '/video/consent')).json()).allow).toBe(true)
-  await dialog.getByText('Revoke access').click()
-  await expect(dialog.getByText('Allow temporarily')).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Agent access…' })).toHaveCount(0)
+  await expect(page.locator('dialog.media-access')).not.toBeVisible()
   expect((await (await page.request.get(base + '/video/consent')).json()).allow).toBe(false)
-  await dialog.getByText('Close', { exact: true }).click()
-  await page.getByRole('button', { name: 'Agent access…' }).click()
-  await include.check()
-  await dialog.getByText('Close', { exact: true }).click()
-  await page.getByRole('button', { name: 'Agent access…' }).click()
-  await expect(include).not.toBeChecked()
-  await include.check()
-  const additional = grantRequest()
-  await dialog.getByText('Allow temporarily').click()
-  expect((await additional).postDataJSON().include_cues).toBe(true)
-  expect((await additional).postDataJSON().include_audio).toBeUndefined()
-  await expect(dialog).toContainText('Audio and measurements stay private')
-  await expect(dialog).toContainText('saved sound cue sheet is shared')
-  await dialog.getByText('Close', { exact: true }).click()
-  await page.getByRole('button', { name: 'Agent access…' }).click()
-  await expect(dialog).toContainText('saved sound cue sheet is shared')
-  await dialog.getByText('Revoke access').click()
-  await expect(include).not.toBeChecked()
-  await dialog.getByText('Close', { exact: true }).click()
   await page.locator('#pjfiles').setInputFiles({ ...video, name: 'other.mp4' })
   await page.locator('#alertno').click()
   await expect(page.locator('#pjrefname')).toHaveText('sample.mp4')
@@ -106,52 +76,78 @@ test('silent video plays without clips, access is temporary and replacement is e
   expect(await exported.failure()).toBeNull()
 })
 
-test('an agent can listen to its own generated effects only with separate consent', async ({ page }) => {
+test('only the requesting MCP session receives access and extra media remains optional', async ({
+  page,
+}) => {
   const base = await open(page, 'Agent listening')
   await page.locator('#pjfiles').setInputFiles(movie())
-  const openAccess = page.getByRole('button', { name: 'Agent access…' })
-  await openAccess.click()
-  const dialog = page.locator('dialog.picture-dialog')
-  const audio = dialog.getByRole('checkbox', { name: 'Let the agent listen' })
-  const cues = dialog.getByRole('checkbox', { name: 'Also share the saved sound cue sheet' })
-  const close = dialog.getByText('Close', { exact: true })
-  await expect(audio).not.toBeChecked()
-  await expect(audio).toHaveAccessibleDescription(
-    /provider.*up to 12 seconds.*measurements.*Original audio stays private/,
-  )
-  await audio.check()
-  await close.click()
-  await openAccess.click()
-  const consent = () =>
-    page.waitForRequest((req) => req.url().endsWith('/video/consent') && req.method() === 'POST')
-  for (const withCues of [false, true]) {
-    await expect(audio).not.toBeChecked()
-    await expect(cues).not.toBeChecked()
-    await audio.check()
-    if (withCues) await cues.check()
-    const grant = consent()
-    await dialog.getByText('Allow temporarily').click()
-    const body = (await grant).postDataJSON()
-    expect(body.include_audio).toBe(true)
-    expect(body.include_cues).toBe(withCues ? true : undefined)
-    await expect(dialog).toContainText('from new effects rendered for this agent’s proposals')
-    expect(await (await page.request.get(base + '/video/consent')).json()).toMatchObject({
-      allow: true,
-      include_audio: true,
-      include_cues: withCues,
+  await expect(page.locator('#pjrefname')).toHaveText('sample.mp4')
+  const client = randomBytes(32).toString('base64url')
+  const ask = async (scope: string, request_id?: string) => {
+    const result = await page.request.post('/api/actions/video/access', {
+      data: {
+        context: { workspace: 'timeline', project: base.split('/').pop() },
+        external: true,
+        client,
+        scope,
+        request_id,
+      },
     })
-    await close.click()
-    await openAccess.click()
-    await expect(dialog).toContainText('Original audio stays private')
-    await expect(dialog).toContainText(
-      withCues ? 'saved sound cue sheet is shared' : 'saved sound cue sheet stays private',
-    )
-    const revoke = consent()
-    await dialog.getByText('Revoke access').click()
-    expect((await revoke).postDataJSON()).toEqual({ picture: body.picture, allow: false })
-    await expect(audio).not.toBeChecked()
-    await expect(cues).not.toBeChecked()
+    expect(result.ok()).toBeTruthy()
+    return result.json()
   }
+  const status = async () => (await page.request.get(base + '/video/consent')).json()
+  const dialog = page.locator('dialog.media-access')
+  const audio = dialog.getByRole('checkbox', { name: /Share new effects/ })
+  const cues = dialog.getByRole('checkbox', { name: /Share the saved cue sheet/ })
+  const first = await ask('frames')
+  expect(first.status).toBe('pending')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('sample.mp4')
+  await expect(dialog).toContainText('Original audio stays private')
+  await expect(dialog).not.toContainText(client)
+  await expect(audio).not.toBeChecked()
+  await expect(cues).not.toBeChecked()
+  await expect(dialog.getByRole('button', { name: 'Decline' })).toBeFocused()
+  await dialog.getByRole('button', { name: 'Allow for 15 minutes' }).click()
+  await expect(dialog).not.toBeVisible()
+  expect(await status()).toMatchObject({ allow: true, include_audio: false, include_cues: false })
+  const approved = await ask('frames', first.request_id)
+  expect(approved.status).toBe('approved')
+  expect(await ask('frames')).toEqual(approved)
+  await expect(dialog).not.toBeVisible()
+  const extra = await ask('audio')
+  await expect(audio).toBeChecked()
+  await expect(cues).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'Allow until access expires' }).click()
+  await expect(dialog).not.toBeVisible()
+  expect(await status()).toMatchObject({ allow: true, include_audio: true, include_cues: false })
+  expect(await ask('audio', extra.request_id)).toEqual(approved)
+  // A new connection needs fresh confirmation even for the same video.
+  const replacement = await page.request.post('/api/actions/video/access', {
+    data: {
+      context: { workspace: 'timeline', project: base.split('/').pop() },
+      external: true,
+      client: randomBytes(32).toString('base64url'),
+      scope: 'frames',
+    },
+  })
+  expect((await replacement.json()).status).toBe('pending')
+  await expect(dialog).toContainText('Switch MCP connections?')
+  await expect(audio).not.toBeChecked()
+  await expect(cues).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'Switch for 15 minutes' }).click()
+  await expect(dialog).not.toBeVisible()
+  expect(await status()).toMatchObject({ allow: true, include_audio: false, include_cues: false })
+  const more = await ask('cues')
+  await expect(cues).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+  expect((await ask('cues', more.request_id)).status).toBe('denied')
+  const stop = page.getByRole('button', { name: /Stop sharing/ })
+  await stop.click()
+  await expect(stop).not.toBeVisible()
+  expect((await status()).allow).toBe(false)
 })
 
 test('chat accepts a video and sends a scoped local preview with range and chosen plugin', async ({
@@ -597,4 +593,57 @@ test('hover previews a frame, leaving restores the playhead, and a click commits
   await page.mouse.move(10, 10)
   await expect.poll(time).toBeCloseTo(0.6, 1)
   expect(await video.evaluate((v: HTMLVideoElement) => v.paused && v.muted)).toBe(true)
+})
+
+test('MCP reads real frames only after approval in the open editor, with no restart', async ({
+  page,
+  baseURL,
+}) => {
+  const base = await open(page, 'MCP media test')
+  await page.locator('#pjfiles').setInputFiles(movie())
+  await expect(page.locator('#pjrefname')).toHaveText('sample.mp4')
+  const context = JSON.stringify({ workspace: 'timeline', project: base.split('/').pop() })
+  const client = spawn(
+    existsSync('../.venv/bin/python') ? '.venv/bin/python' : 'python3',
+    ['-m', 'kakapo.mcp_server', '--context', context, '--url', baseURL!],
+    { cwd: '..', env: { ...process.env, PYTHONPATH: 'src:.', KAKAPO_VIDEO_GRANT: '' } },
+  )
+  const lines = createInterface({ input: client.stdout })[Symbol.asyncIterator]()
+  let id = 0
+  async function rpc(method: string, params: object) {
+    client.stdin.write(JSON.stringify({ id: ++id, jsonrpc: '2.0', method, params }) + '\n')
+    const line = await lines.next()
+    if (line.done) throw Error('MCP closed')
+    const answer = JSON.parse(line.value)
+    expect(answer.id).toBe(id)
+    return answer.result
+  }
+  const look = () => rpc('tools/call', { name: 'studio_look', arguments: { times_s: [0.5] } })
+  const modal = page.locator('dialog.media-access')
+  try {
+    const listed = await rpc('tools/list', {})
+    expect(listed.tools.some((item: { name: string }) => item.name === 'studio_look')).toBeTruthy()
+    expect((await (await page.request.get(base + '/video/consent')).json()).pending).toBeUndefined()
+    const first = look()
+    await expect(modal).toBeVisible()
+    await modal.getByRole('button', { name: 'Allow for 15 minutes' }).click()
+    for (const answer of [await first, await look()]) {
+      expect(answer.isError).toBeFalsy()
+      expect(answer.content.find((item: { type: string }) => item.type === 'image')?.mimeType).toBe(
+        'image/jpeg',
+      )
+    }
+    const stop = page.getByRole('button', { name: /Stop sharing/ })
+    await stop.click()
+    await expect(stop).not.toBeVisible()
+    const again = look()
+    await expect(modal).toBeVisible()
+    await modal.getByRole('button', { name: 'Decline' }).click()
+    const refused = await again
+    expect(refused.isError).toBeTruthy()
+    expect(refused.content.map((item: { type: string }) => item.type)).toEqual(['text'])
+  } finally {
+    client.stdin.end()
+    client.kill()
+  }
 })

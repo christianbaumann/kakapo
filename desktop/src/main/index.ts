@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { bundledLaunch, localLaunch, startBackend } from './backend.ts'
 import { installed } from './installer.ts'
 import { type Identity, releasesPage } from './manifest.ts'
+import { delivery, describe, givenLink, projectAddress } from './share.ts'
 import { captureSetup, smokeTest } from './smoke.ts'
 import { canRestart, createStudio, flush } from './studio.ts'
 import { createUpdateHost, type UpdateHost, updateRequest } from './update-host.ts'
@@ -15,7 +16,9 @@ declare const __UPDATE_IDENTITY__: Identity | null
 
 type Selection = { mode: 'native'; installation: string; workspace: string }
   | { mode: 'bundled'; workspace: string }
-const smoke = process.argv.includes('--smoke-test')
+const link = givenLink(process.argv)
+// Whatever comes with a link was not typed by the user.
+const smoke = !link && process.argv.includes('--smoke-test')
 const scratch = smoke ? mkdtempSync(join(tmpdir(), 'Kakapo preview 音频 ')) : ''
 if (smoke) {
   app.setPath('userData', scratch)
@@ -35,6 +38,8 @@ let editorReady = false
 let ending = false
 let saving = false
 let zh = false
+let shared = '' // at most one project address, waiting for the editor
+let refusing = false
 
 async function exit(code = 0) {
   if (ending) return
@@ -59,7 +64,10 @@ async function closeStudio(win: BrowserWindow, origin: string) {
       if (response !== 1) return
     }
     await exit()
-  } finally { saving = false }
+  } finally {
+    saving = false
+    void offerShared()
+  }
 }
 
 /** Give up the workspace and the bundled Python so an installer can replace them. Only once the editor has saved. */
@@ -77,7 +85,10 @@ async function releaseForUpdate() {
     win.destroy()
     await owner.stop()
     return true
-  } finally { saving = false }
+  } finally {
+    saving = false
+    void offerShared()
+  }
 }
 
 function setMenu() {
@@ -123,6 +134,33 @@ async function recover(owner: typeof backend, reason: string) {
     return exit(1)
   }
   status(false, reason)
+}
+
+/** Offer the waiting project in the open editor. Studio asks the user before it contacts anyone. */
+async function offerShared() {
+  if (!setup.isDestroyed()) setup.webContents.send('setup:shared', shared && describe(shared))
+  const page = studio?.webContents
+  if (!shared || !page || !editorReady || ending || saving) return
+  const address = shared
+  shared = ''
+  setup.webContents.send('setup:shared', '')
+  try { await page.executeJavaScript(delivery(address)) } catch { shared ||= address }
+}
+
+function receive(value: unknown) {
+  if (value === undefined) return
+  const address = projectAddress(value)
+  if (address) {
+    shared = address
+    void offerShared()
+  } else if (!refusing) {
+    refusing = true
+    void dialog.showMessageBox(editorReady && studio ? studio : setup, {
+      type: 'warning', message: zh ? '无法打开此链接' : 'This link cannot be opened',
+      detail: zh ? 'Kakapo 只接受指向 HTTPS .vsproj 文件的项目链接。请让对方重新发送链接。' :
+        'Kakapo only opens links to a .vsproj file over HTTPS. Ask the sender for a new link.'
+    }).catch(() => {}).finally(() => { refusing = false })
+  }
 }
 
 function launchPlan(selection: Selection) {
@@ -200,6 +238,7 @@ async function open(selection: Selection) {
     editorReady = true
     setup.hide()
     win.show()
+    void offerShared()
   } catch (error) {
     await recover(owner, error instanceof Error ? error.message : 'Could not open Studio.')
   }
@@ -265,6 +304,8 @@ async function start() {
   await setup.loadFile(file)
   status(false)
   updates?.start()
+  receive(link)
+  void offerShared() // one may have arrived before this window
   if (smoke) {
     if (!await page.executeJavaScript("!!window.kakapoSetup && !window.kakapoDesktop && !!document.forms[0].onsubmit"))
       throw Error('Setup page did not initialize.')
@@ -288,15 +329,20 @@ async function start() {
   }
 }
 
-if (!app.requestSingleInstanceLock()) app.exit(smoke ? 1 : 0)
+// Handed over as data. Chromium may reorder or add to the arguments of a second launch.
+if (!app.requestSingleInstanceLock({ link })) app.exit(smoke ? 1 : 0)
 else {
-  app.on('second-instance', () => {
-    if (updates?.applying) return updates.show()
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    const next = (data as { link?: unknown } | null)?.link
     const active = editorReady && studio ? studio : setup
-    if (!active) return
+    if (updates?.applying || !active) {
+      shared = projectAddress(next) ?? shared
+      return updates?.show()
+    }
     if (active.isMinimized()) active.restore()
     active.show()
     active.focus()
+    receive(next)
   })
   app.on('before-quit', event => {
     if (ending) return

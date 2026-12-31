@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from kakapo.studio import plugin_marketplace as market
-from kakapo.studio import plugins_api
+from kakapo.studio import plugins_api, public_download
 from kakapo.studio.plugin_upload import UploadRefused
 from tests.test_plugin_add_api import folder_files, zip_bytes
 
@@ -154,7 +154,7 @@ def test_nonpublic_or_ambiguous_links_rejected(url):
 def test_every_address_checked_before_connection(monkeypatch, address):
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [(None, ("8.8.8.8", 443)), (None, (address, 443))])
     with pytest.raises(UploadRefused):
-        market._connect("host.example", time.monotonic() + 5)
+        public_download._connect("host.example", time.monotonic() + 5)
 
 
 def test_socket_connects_to_checked_address_without_resolving_again(monkeypatch):
@@ -163,8 +163,8 @@ def test_socket_connects_to_checked_address_without_resolving_again(monkeypatch)
     tls = MagicMock()
     monkeypatch.setattr(socket, "getaddrinfo", answers)
     monkeypatch.setattr(socket, "socket", lambda *a: sock)
-    monkeypatch.setattr(market.ssl, "create_default_context", lambda: tls)
-    conn = market._connect("files.example", time.monotonic() + 5)
+    monkeypatch.setattr(public_download.ssl, "create_default_context", lambda: tls)
+    conn = public_download._connect("files.example", time.monotonic() + 5)
     assert answers.call_count == 1 and conn.host == "files.example"
     raw = sock.__enter__.return_value
     raw.connect.assert_called_once_with(("8.8.8.8", 443))
@@ -177,7 +177,7 @@ def test_redirect_rechecks_url_and_stream_enforces_size(monkeypatch):
     response.status = 302
     response.getheader.return_value = "http://other.invalid/plugin.zip"
     connect = Mock(return_value=conn)
-    monkeypatch.setattr(market, "_connect", connect)
+    monkeypatch.setattr(public_download, "_connect", connect)
     with pytest.raises(UploadRefused):
         market._fetch(RELEASE, 12, time.monotonic() + 2)
     assert connect.call_count == 1

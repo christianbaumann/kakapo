@@ -31,6 +31,7 @@ from kakapo.mcp_actions import ToolError
 DEFAULT_URL = "http://127.0.0.1:8770"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # newest first; the client's is echoed when it is one of these
 TIMEOUT = 120
+QUICK = {"/api/actions/list": 3, "/api/actions/video/access": 10}  # answered at once: no work, and no waiting for the user
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
@@ -60,7 +61,7 @@ class Studio:
         req = urllib.request.Request(self.url + path, data=data, method=method, headers=headers)
         try:
             opener = self.local if path.startswith("/api/actions/") else self.opener
-            with opener.open(req, timeout=3 if path == "/api/actions/list" else TIMEOUT) as r:
+            with opener.open(req, timeout=QUICK.get(path, TIMEOUT)) as r:
                 raw = r.read()
         except urllib.error.HTTPError as ex:
             raw = ex.read()

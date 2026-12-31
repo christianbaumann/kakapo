@@ -295,7 +295,8 @@ class LauncherTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             entry = (Path(d) / "apps/kakapo.desktop").read_text()
             real = str(home)  # as `cd` and `pwd` give it in the script
-            self.assertIn("Exec=\"" + real.replace("$", "\\\\$").replace("%", "%%") + "/.venv/bin/kakapo\" app\n", entry)
+            self.assertIn("Exec=\"" + real.replace("$", "\\\\$").replace("%", "%%") + "/.venv/bin/kakapo\" app %u\n", entry)
+            self.assertIn("MimeType=x-scheme-handler/kakapo;\n", entry)
             self.assertIn(f"Path={real}\n", entry)
             self.assertIn(f"Icon={real}/src/kakapo/studio/icon.svg\n", entry)
             self.assertIn("StartupWMClass=Kakapo\n", entry)  # the browser window's class (browser_command)

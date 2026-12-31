@@ -193,6 +193,8 @@ func selfTest() -> Int32 {
     StudioWebView.trim(menu, developer: false)
     check(menu.items.map { $0.isSeparatorItem ? "-" : $0.title } == ["Look Up", "-", "Copy"], "the right-click menu keeps Look Up and Copy only")
     fileServiceChecks(check)
+    check(ShareLink.address("kakapo://open?url=https%3A%2F%2Fexample.org%2Fa.vsproj").map(ShareLink.fragment) == "#open=https%3A%2F%2Fexample.org%2Fa.vsproj", "a shared project")
+    check(ShareLink.address("kakapo://open?url=file%3A%2F%2F%2Fa.vsproj") == nil, "a shared project is on the web")
     print(failed == 0 ? "ok" : "\(failed) failed")
     return failed == 0 ? 0 : 1
 }
@@ -676,6 +678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     var fileEditors: [FileEditor] = []
     var pendingProject: String?
+    var pendingShared: String?
     var pageReady = false
     private var pendingPalette = false
 
@@ -887,7 +890,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         shownStarted = studio.started
         status.isHidden = true
         // A transient outage of the same verified server must not erase drafts in the open document.
-        if resume { deliverOpenedProject(); return }
+        if resume { deliverOpenedProject(); deliverShared(); return }
         if loaded { webView.reload() } else { loaded = true; webView.load(URLRequest(url: config.pageURL)) }
     }
 
@@ -1145,6 +1148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard ownsStudio, phase == .running else { return }
         pageReady = true
         deliverOpenedProject()
+        deliverShared()
         if pendingPalette {
             pendingPalette = false
             sendToStudio(StudioMenuCommand(name: "", legacy: .handler))

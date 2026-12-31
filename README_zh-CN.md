@@ -1,227 +1,70 @@
-![Kakapo · 接入你的大语言模型和音频模型，用 AI Kakapo 创作、剪辑和混音。「去掉对白里的杂音，加上雨声，让背景音乐淡入。」](docs/media/readme/banner-zh.svg)
+![Kakapo · 开源音频工作室。接入你的大语言模型和音频模型，制作《打雪仗》和《三声敲门声》这样的作品。](docs/media/readme/banner-zh.svg)
 
-<p align="center"><strong>用自己的话说出想怎么改。先试听，满意后再将改动应用到时间线。</strong></p>
+<p align="center"><strong><a href="https://github.com/xiaozealer/kakapo/releases/latest">下载 Kakapo</a></strong> · <a href="https://xiaozealer.github.io/kakapo/">示例项目</a> · <a href="docs/USAGE.md">使用指南</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README.md">English</a></p>
 
-<p align="center">
-<a href="#预告片"><img width="32%" src="docs/media/readme/trailer-zh.svg" alt="预告片 · 1:28"></a> <a href="#工作室演示"><img width="32%" src="docs/media/readme/tour-zh.svg" alt="完整演示 · 10:17"></a> <a href="#音频试听"><img width="32%" src="docs/media/readme/gallery-zh.svg" alt="音频试听 · 6 个示例"></a>
-</p>
+**Kakapo 是一款开源音频工作室。** 接入自己的大语言模型和音频模型，就能剪播客、做音乐、制作有声书，或给视频配音效。
 
-<table>
-<tr>
-<td width="50%" valign="top"><img src="docs/media/readme/mic.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#ai-kakapo">AI Kakapo</a></strong><br>读取当前时间线。说出想改的地方，试听后再应用。</td>
-<td width="50%" valign="top"><img src="docs/media/readme/fx.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#扩展工作室">技能与插件</a></strong><br>用 Markdown 分享剪辑方法，用插件添加音效或接入新模型。</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/media/readme/pod.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#mcp-服务器">MCP 服务</a></strong><br>让 Claude Code 等智能体生成音频，或对选中的片段提出修改建议。</td>
-<td width="50%" valign="top"><img src="docs/media/readme/sound.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#接入自己的音频模型">接入自己的模型</a></strong><br>为智能体选择大语言模型，为语音、音乐和音效分别选择音频模型。</td>
-</tr>
-</table>
+> 剪掉开头说错的那句，保留开场白和提问。
 
-<p align="center"><a href="#快速开始"><strong>安装 Kakapo</strong></a> · <a href="#音频试听">音频试听</a> · <a href="docs/USAGE.md">使用指南</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README.md">English</a></p>
-
-## 预告片
-
-GitHub 默认静音。请点击播放器中的扬声器图标开启声音。
-
-https://github.com/user-attachments/assets/57fd45c9-b19a-45d9-952a-fe3d5f088064
-
-## 《灯塔》· 从 EPUB 到广播剧
-
-**三声敲门声** · 第二章 · 完整立体声混音 · 0:56
-
-https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
-
-**0:16**，收音机里传来母亲的声音。**0:32**，音乐停了，响起三声敲门声。到 **0:50**，听听她的声音从哪里传来。
-
-### AI Kakapo
-
-Kakapo 将 EPUB 拆成四个角色的台词。指导完表演后，我们让 AI Kakapo 按台词安排风声、收音机开关声、杂音、敲门声和脚步声，然后追加了一条指令。
-
-> “给本章开头生成 32 秒的纯音乐。低沉、律动的大提琴，配上令人不安的持续低音，营造心理恐怖的氛围。不要旋律，不要人声。结尾不加音乐，保留已有的音效。”
-
-[![AI Kakapo 对话展示五个音效的时间点和追加大提琴配乐的要求，旁边是剧本和多轨时间线。](docs/media/readme/lighthouse-ai.jpg)](docs/media/readme/lighthouse-ai.jpg)
-
-截图中的五个音效由单独安装的 Sony Woosh 插件生成。该插件仅限非商业用途，未随 Kakapo 一起提供。
-
-<details>
-<summary>放大查看对话 · 五处定时音效和 32 秒配乐</summary>
-
-<a href="docs/media/readme/lighthouse-cues.jpg"><img width="49%" src="docs/media/readme/lighthouse-cues.jpg" alt="请求并预览五处音效"></a> <a href="docs/media/readme/lighthouse-score.jpg"><img width="49%" src="docs/media/readme/lighthouse-score.jpg" alt="已应用的音效与配乐要求"></a>
-
-</details>
-
-## 工作室演示
-
-完整演示共 10 分 17 秒。展开下列章节，打开声音即可观看。
-
-<details>
-<summary><strong>1 · 用 AI Kakapo 剪辑播客、设计音效和配乐 · 3:24</strong></summary>
-
-https://github.com/user-attachments/assets/7c693997-27e8-4d03-bef9-3e36ba726625
-
-</details>
-
-<details>
-<summary><strong>2 · 导入 EPUB、分配角色、指导表演并混音《三声敲门声》 · 3:54</strong></summary>
-
-https://github.com/user-attachments/assets/fea11b44-56a8-483c-ba85-d13288e675ed
-
-</details>
-
-<details>
-<summary><strong>3 · 生成歌曲、转换歌声、使用插件和模型 · 2:59</strong></summary>
-
-https://github.com/user-attachments/assets/89251cc8-f95d-47e0-a7f7-bc9803f80966
-
-</details>
-
-## 音频试听
-
-展开示例并取消静音。完整广播剧请听[《三声敲门声》](#灯塔-从-epub-到广播剧)。
-
-<details>
-<summary><strong>表演指导 · 原声与指导后对比</strong></summary>
-
-伊莱亚斯先说“把那东西关掉！”，玛拉接着说“可你已经死了。”听听两人的语气有什么变化。
-
-**指导前 · 原声**
-
-https://github.com/user-attachments/assets/a1883cec-f553-47d3-9153-3c6198d61966
-
-**指导后 · 喊声与耳语**
-
-https://github.com/user-attachments/assets/866415b9-ec4c-43a3-bc63-26d42bdf3dbf
-
-</details>
-
-<details>
-<summary><strong>歌声转换 · 原唱与 Zealer 对比</strong></summary>
-
-先听原唱，再听 Zealer 在同一段伴奏下降低一个八度演唱。
-
-**转换前 · 原唱**
-
-https://github.com/user-attachments/assets/4de5a347-dc64-4def-975b-60d8b95f8cb5
-
-**转换后 · Zealer**
-
-https://github.com/user-attachments/assets/166f31fe-2f23-4b92-aedc-12bae685d225
-
-</details>
-
-<details>
-<summary><strong>Field Notes · 播客 · 0:32</strong></summary>
-
-https://github.com/user-attachments/assets/37f4c1be-8a72-4e09-b220-fba7b2d1840a
-
-</details>
-
-<details>
-<summary><strong>After Hours · 原创歌曲 · 0:19</strong></summary>
-
-https://github.com/user-attachments/assets/9a28cbcd-52cf-4fdb-a325-e6f9ceafcc25
-
-</details>
-
-<details>
-<summary><strong>Nightfall · 插件音效 · 0:13</strong></summary>
-
-https://github.com/user-attachments/assets/00a88f06-bb94-4a50-a78c-8cd6d9e7cca9
-
-</details>
+[AI Kakapo](docs/USAGE.md#edit-dialogue-with-ai-kakapo) 会查看时间线，选择合适的工具，也能调用你安装的[插件](docs/PLUGINS.md#quick-start)。先试听，满意再应用。每个片段都能手动微调。
 
 ## 快速开始
 
-在 [GitHub Releases](https://github.com/xiaozealer/kakapo/releases) 下载 macOS、Windows 或 Linux 预览版安装包，其中 Windows 和 Linux 原生桌面应用（实验版）自带 Python，无需独立显卡即可编辑音频。首次启动和校验下载文件的步骤见[安装指南](docs/USAGE.md#packaged-previews)。
+Kakapo 支持 macOS（Apple 芯片）、Windows 11 和 Linux。Windows 和 Linux 版仍在实验阶段。[安装指南](docs/USAGE.md#packaged-previews)
 
-**我需要哪个版本？** 扫描模型目录、技能分享、场景计划和可选的云端对话需要 v0.6.0 或更高版本。如果你使用的是 v0.5.5 或更早版本，请手动安装一次新版桌面应用，之后即可使用[应用内更新](docs/design/DESKTOP_UPDATES.md)。各版本的设置方法见[版本说明](docs/USAGE.md#feature-availability)。
+**无需显卡、模型或 API 密钥就能试剪。** 下载[《末班车》](https://raw.githubusercontent.com/xiaozealer/kakapo/main/docs/media/last-train-zh.vsproj)或[《三声敲门声》](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)项目。选择 **项目 → + → 新建项目 → 打开项目文件**，就能编辑项目自带的音频。
 
-如果想从源码安装，需要 Apple 芯片的 Mac，或配有 NVIDIA 显卡的 x86-64 Linux。Linux 支持仍处于实验阶段。[环境要求](docs/USAGE.md#requirements)
+《打雪仗》、视频配音效、“在 Kakapo 中打开”和“分享”功能均在 v0.6.1 之后加入。[从源码运行](docs/USAGE.md#setup)
 
-在 Linux 中，请先安装系统工具：
+## 打雪仗 · 给默片配音效
 
-| Ubuntu 或 Debian | Fedora |
+https://github.com/user-attachments/assets/7d147193-59e4-4c69-a667-9112b1a5f204
+
+我们用 **AI Kakapo** 给[路易·卢米埃尔 1896 年的默片](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm)配了音效。**Codex 通过 MCP 连接 Kakapo**，和 Claude 一起根据画面安排音效。我们挑选了合适的版本并完成混音。给自己的视频配音效时，也可以让[本地视觉语言模型（VLM）](docs/SOUND_FOR_PICTURE.md#models)建议在什么时间加入哪些声音。
+
+**[在 Kakapo 中打开《打雪仗》](https://xiaozealer.github.io/kakapo/snowball/)** · [下载项目 · 59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj) · [查看 15 轨时间线](docs/SHOWCASE_zh-CN.md#打雪仗--给默片配音效)
+
+## 三声敲门声 · 从 EPUB 到广播剧
+
+https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
+
+玛拉在灯塔的收音机里听见了母亲的声音。可母亲早已去世。我们给《灯塔》中的一章配了四个角色的声音，**AI Kakapo 用 Qwen3.5 4B** 根据对白安排音效和配乐。
+
+**[在 Kakapo 中打开《三声敲门声》](https://xiaozealer.github.io/kakapo/three-knocks/)** · [下载项目 · 22 MiB](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj) · [查看提示词和 10 轨混音](docs/SHOWCASE_zh-CN.md#三声敲门声--从-epub-到广播剧)
+
+这两个项目**仅限非商业使用**。音效由单独安装的 [Sony Woosh](https://github.com/SonyResearch/Woosh#license) 插件生成。《三声敲门声》用 [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE) 设计角色音色（需要 Apple 芯片，仅限非商业使用）。
+
+## 用自己的素材试试
+
+| 素材 | 可以怎么做 |
 | --- | --- |
-| `sudo apt-get update && sudo apt-get install git curl build-essential` | `sudo dnf install git curl tar procps-ng gcc gcc-c++ make` |
+| [录音](docs/PROJECTS_zh-CN.md#field-notes) | 剪掉重复的部分，给对白降噪，主持人开口时让配乐渐弱。 |
+| [视频](docs/SOUND_FOR_PICTURE.md#try-it-in-studio) | “脚步声从房间一头走到另一头。门咔哒一声关上，屋里就安静了。” |
+| [书](docs/ASSISTANT.md#produce-scenes-from-a-book) | 导入 EPUB、PDF 或文本文件，给角色分配声音，逐句调整语气。 |
+| [声音描述](docs/USAGE.md#design-a-voice) | “六十多岁的守塔人，嗓音低沉沙哑，开口前总要想一想。” |
+| [歌词](docs/ASSISTANT.md#generating-music-with-a-local-model) | 生成歌曲、分离人声与伴奏，或用获得授权的声音[换个歌手](docs/PROJECTS_zh-CN.md#change-the-singer)。 |
 
-然后在任一平台运行：
+[工作室演示与音频示例](docs/SHOWCASE_zh-CN.md)
 
-```bash
-git clone https://github.com/xiaozealer/kakapo.git
-cd kakapo
-KAKAPO_APP=none bash scripts/install.sh
-bash scripts/launch.sh start
-```
+## AI Kakapo
 
-打开 [localhost:8770](http://localhost:8770)。基础安装在 Mac 上约下载 2 GB，在 Linux 上约 6 GB。安装时可以比较这台电脑可用的语音合成模型，查看下载大小和预计内存占用，也可以跳过模型下载，先试用编辑器。[安装选项与更新](docs/USAGE.md#setup)
+可以运行[本地大语言模型](docs/ASSISTANT_MODELS.md#choose-local-models-by-role)，使用自己的 [OpenAI 或 Anthropic API 密钥](docs/ASSISTANT.md#start-a-cloud-chat)，也可以[通过 MCP 连接 Claude Code 或 Codex](docs/ASSISTANT.md#connecting-an-outside-agent-mcp)。剪辑建议由你在工作室里确认。外部智能体要[查看视频画面或试听新生成的音效](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply)，需要先征得你的同意。
 
-已有模型？选择**模型 → 扫描模型目录**，即可[直接使用 ComfyUI、audio.cpp 或 Hugging Face 目录中的兼容权重](docs/MODELS.md#reuse-a-model-you-already-have)。在 NVIDIA 上使用 Drama 3 时，可直接[连接本地 SGLang-Omni 服务](docs/MODELS.md#local-speech-server)。
+- **模型** · [扫描模型目录](docs/MODELS.md#reuse-a-model-you-already-have)或搜索 Hugging Face，为语音、音乐和音效分别选择模型。[查看硬件要求](docs/MODELS.md)
+- **技能** · 把常用做法[写成 Markdown](docs/ASSISTANT.md#share-a-skill)，例如每次剪辑对白时，都要保持环境声连贯。
+- **插件** · 添加[滤镜](docs/PLUGINS.md#podcast-rescue)、模型或工作流。只要说出想做什么，AI Kakapo 就能找到合适的插件，无需说出插件名。
 
-### 试着混一段
+在 **设置 → 技能与插件 → 社区** 浏览[社区技能和插件](docs/COMMUNITY.md#community-registry)。
 
-**还没下载模型？** 在**项目 → + → 新建项目 → 打开项目文件**中选择[末班车](docs/media/last-train-zh.vsproj)。先单听脚步声，再加入音乐，对比混音效果。[剪辑指南](docs/USAGE.md#projects-and-the-timeline)
+## 分享项目
 
-## 你想做什么？
+在时间线上选择 **分享 → 保存 .vsproj**。可以直接发送项目文件，也可以自行托管，把公开的 HTTPS 直链粘贴到 **分享** 窗口，再点 **复制链接**。Kakapo 不会替你上传项目。
 
-<table>
-<tr>
-<td width="50%" valign="top"><a href="docs/PROJECTS_zh-CN.md#field-notes"><img src="docs/media/readme/podcast.jpg" width="100%" alt="剪辑播客"></a><br><strong><a href="docs/PROJECTS_zh-CN.md#field-notes">剪辑播客</a></strong><br>“剪掉说错的那句，保留开场白和提问。”</td>
-<td width="50%" valign="top"><a href="docs/USAGE.md#design-a-voice"><img src="docs/media/readme/voice-design.jpg" width="100%" alt="设计声音"></a><br><strong><a href="docs/USAGE.md#design-a-voice">设计声音</a></strong><br>“六十多岁的守塔人，嗓音低沉沙哑，开口前总要停一停。”</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="docs/ASSISTANT.md#generating-music-with-a-local-model"><img src="docs/media/readme/vocal.jpg" width="100%" alt="创作歌曲"></a><br><strong><a href="docs/ASSISTANT.md#generating-music-with-a-local-model">创作歌曲</a></strong><br>“把这四句歌词写成深夜听的灵魂乐，主唱的声音要温暖。”</td>
-<td width="50%" valign="top"><a href="docs/PROJECTS_zh-CN.md#change-the-singer"><img src="docs/media/readme/conversion.jpg" width="100%" alt="更换歌手"></a><br><strong><a href="docs/PROJECTS_zh-CN.md#change-the-singer">更换歌手</a></strong><br>分离人声，用获得授权的声音重新演唱，保留原伴奏。</td>
-</tr>
-</table>
+[分享前请检查文件](docs/PROJECT_LINKS.md#share-your-own-work)。即使剪短了片段，项目里也可能包含完整的原始录音、提示词和备注。
 
-**编排场景。** 在已保存的章节中打开**场景计划**，试试“争吵时雨声不要停，等最后一句说完再打雷。”调整音效的入点，对比初版和优化后的试听效果，满意后再[继续制作其他章节](docs/ASSISTANT.md#produce-scenes-from-a-book)。
+## 指南与社区
 
-## 接入自己的音频模型
-
-**模型 → 添加模型 → 搜索 Hugging Face**。选择任务，粘贴模型 ID，检查兼容性。更换音乐模型时可以保留原来的旁白。[查看运行环境和内存要求](docs/MODELS.md)。
-
-Transformers、Diffusers、audio.cpp 等运行环境各自支持多种模型。Windows 和 Linux 提供相同的内置模型，尚未在你的系统上完整测试的会标为**实验性**。没有 NVIDIA 显卡时，大模型运行较慢。基于 Apple MLX 的模型只能在 Mac 上运行。[各系统支持的模型](docs/MODELS.md#windows-and-linux)
-
-大语言模型可使用[本地模型目录或对话服务](docs/ASSISTANT_MODELS.md#choose-local-models-by-role)。如果还要同时运行其他应用，可以[调低模型内存预算](docs/MODELS.md#reserving-memory-for-other-applications)。
-
-每个[角色](docs/ASSISTANT_MODELS.md#choose-local-models-by-role)都能独立选模型。全新的架构可以通过[插件](docs/PLUGINS.md#quick-start)接入。
-
-| AI 智能体 | 导演 | 审听 |
-| --- | --- | --- |
-| 读取时间线，调用工具 | 拆分剧本、选角、指导表演 | 使用兼容的适配器检查预览 |
-
-**可选云端对话。** 你可以用自己的 OpenAI 或 Anthropic API 密钥开启[一次对话](docs/ASSISTANT.md#start-a-cloud-chat)。[指导片段](docs/ASSISTANT.md#direct-a-passage-with-the-chat-model) 可为选中的台词生成声音建议或场景草稿。音频仍在本地渲染。[查看会发给服务商的文本](docs/USAGE.md#feature-availability)。
-
-## 扩展工作室
-
-打开**设置 → 技能与插件 → 社区**浏览[公共目录](docs/COMMUNITY.md#community-registry)。
-
-- **技能**告诉 AI Kakapo 如何处理任务。[创建或导入 Markdown 技能](docs/ASSISTANT.md#share-a-skill)，检查并启用后，在对话里输入 `/` 选择技能。
-- **插件**提供新工具。AI Kakapo 能根据请求找到可自动选择的操作。有些插件需要指名使用，例如“用 [Nightfall](docs/COMMUNITY.md#nightfall) 在 0:12 加入八秒雨声。”
-
-```bash
-./.venv/bin/kakapo plugins new me.rescue --op enhance/1 --backend cpu
-```
-
-在自己的仓库中开发 [Podcast Rescue](docs/PLUGINS.md#podcast-rescue)，加入滤镜、菜单命令和[技能](docs/PLUGINS.md#teach-ai-kakapo)。运行插件前请检查代码。Nightfall 和 Chimes 模板需另备本地副本。
-
-## 给视频配音效
-
-把视频拖到时间线上，选择「添加音效」。试试说“跟着画面里的人加上穿过房间的脚步声，最后加一声关门的轻响”。对照画面试听，逐个调整音效片段，再导出 MP4。[配置视觉模型、手动指定音效时间或连接 MCP 智能体（英文）](docs/SOUND_FOR_PICTURE.md)。
-
-## MCP 服务器
-
-连接 Claude Code 或其他 MCP 客户端。[配置与权限 →](docs/ASSISTANT.md#connecting-an-outside-agent-mcp)
-
-| 用途 | 服务 | 示例 |
-| --- | --- | --- |
-| 生成本地音频 | `mcp-audio` | “列出可用模型，再生成一声钟响。” |
-| 提议修改片段 | `mcp --context …` | “让这个片段淡出。”在工作室里确认。 |
-| 管理项目 | `mcp` | 执行编辑和导出混音，仅适用于可信客户端。 |
-
-[使用指南](docs/USAGE.md) · [AI Kakapo](docs/ASSISTANT.md) · [iPhone](docs/IPHONE.md) · [SDK](sdk/README.md) · [社区](docs/COMMUNITY.md) · [架构](docs/ARCHITECTURE.md)
-
-Breeze TTS 2 声音设计功能需要 Apple 芯片，仅限非商业用途。
+[使用指南](docs/USAGE.md) · [本地 API](docs/ASSISTANT.md#local-conversation-api) · [插件 SDK](sdk/README.md) · [iPhone](docs/IPHONE.md) · [架构](docs/ARCHITECTURE.md) · [在 r/kakapoai 分享你的混音](https://www.reddit.com/r/kakapoai/)
 
 ## 模型与许可证
 

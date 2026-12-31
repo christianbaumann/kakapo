@@ -44,6 +44,8 @@ direct tool.timeline_project | Rename open project | #pjname #pjs-rename
 guided tool.delete_project | Delete project | #pj-del #pjs-del
 guided tool.save_project_archive | Save project archive | #pj-save #savego
 guided tool.open_project_file | Open project archive from disk | #openprojbtn #openprojfile
+manual | Review and consent to a public project download | #pjlink-open #pjlink-next #pjlink-cancel #pjlink-go
+manual | Check project contents, save an editable copy or copy a hosted link | #pjshare project-share.save project-share.all project-share.copy project-share.input #pjshare-close
 direct ui.new_chapter | Create personal chapter | #new-own Library.action.new-own
 direct ui.open_personal_chapter | Open personal chapter | #tab-own Library.editor.own
 direct ui.open_sample_chapter | Open samples | #tab-sample
@@ -182,8 +184,8 @@ direct tool.sound_for_picture tool.video_sound | Propose synchronized video soun
 manual | Edit the video brief, range, cue or provider before preview | PictureTools.method PictureTools.model.brief PictureTools.model.cue PictureTools.model.effectsModel PictureTools.model.end PictureTools.model.instant PictureTools.model.start PictureTools.modal.close
 manual | Read a local cue sheet for the selected video | PictureTools.readSheet
 manual | Approve one cloud analysis for this video range and brief with the current provider | PictureTools.model.accepted
-manual | Authorize or revoke sharing this picture with an external agent and copy its temporary key | PictureTools.show.share PictureTools.share PictureTools.copy PictureTools.model.includeCues
-manual | Let the external agent review excerpts and measurements from its own newly rendered effects | PictureTools.model.includeAudio
+manual | Review an external agent’s video request, optionally include saved cues, or stop sharing | MediaAccess.decide MediaAccess.model.includeCues
+manual | Let the external agent review excerpts and measurements from its own newly rendered effects | MediaAccess.model.includeAudio
 manual | Navigate the timeline to an applied sound cue | Timeline.api.jump
 direct tool.list_add_clip_actions ui.open_add_clip_menu | Add clip menu | #pjaddbtn
 direct tool.list_project_actions ui.open_project_actions | Project menu | #pjmore

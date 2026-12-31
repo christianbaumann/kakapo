@@ -176,7 +176,7 @@ class MacFileTest(unittest.TestCase):
             binary = home / "NativeFileTest"
             subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-D", "APPTEST", "-D", "FILES_TEST", "-swift-version", "5",
                             "-target", f"{platform.machine()}-apple-macos12.0", "-o", str(binary),
-                            *(str(ROOT / f"scripts/mac/{name}.swift") for name in ["Kakapo", "FileEditor", "FileService"]),
+                            *(str(ROOT / f"scripts/mac/{name}.swift") for name in ["Kakapo", "FileEditor", "FileService", "ShareLink"]),
                             str(ROOT / "tests/mac_file_service.swift")], timeout=120, check=True)
             failures, heard = [], []
             server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), fixture(home, failures, heard)))

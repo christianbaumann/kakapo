@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { Eye, Sparkles } from '@lucide/vue'
+import { Sparkles } from '@lucide/vue'
+import MediaAccess from './MediaAccess.vue'
 import { useStudio } from '../../stores/studio'
 import { dirty } from './scope'
 import { request, type PictureApproval } from './protocol'
@@ -23,14 +24,6 @@ interface Status {
   picture: string
   revision: string
 }
-interface Access {
-  allow: boolean
-  include_cues?: boolean
-  include_audio?: boolean
-  grant?: string
-  expires_in: number
-}
-
 declare const PJ: {
   id: string | null
   p?: { reference?: Picture; name: string }
@@ -52,7 +45,7 @@ const studio = useStudio()
 const ui = (en: string, zh: string) => (studio.lang === 'zh' ? zh : en)
 const modal = ref<HTMLDialogElement>()
 const pending = ref(false)
-const mode = ref<'import' | 'sound' | 'share'>('sound')
+const mode = ref<'import' | 'sound'>('sound')
 const staged = shallowRef<File>()
 const brief = ref('')
 const cue = ref('')
@@ -67,11 +60,7 @@ const project = ref('')
 const name = ref('')
 const picture = shallowRef<Picture>()
 const status = shallowRef<Status>()
-const access = shallowRef<Access>()
-const includeCues = ref(false)
-const includeAudio = ref(false)
 const error = ref('')
-const copied = ref(false)
 const selected = computed(() =>
   status.value?.cloud && cloud.value?.project === project.value ? cloud.value : undefined,
 )
@@ -132,16 +121,12 @@ const base = () => '/api/projects/' + encodeURIComponent(project.value) + '/vide
 const timeline = () => (pjShown() ? PJ.id || '' : '')
 const changed = () => ui('The timeline changed. Reopen the video.', '时间线已更改，请重新打开视频。')
 let controller: AbortController | undefined
-let timer: ReturnType<typeof setTimeout> | undefined
-
 function release() {
-  clearTimeout(timer)
   controller?.abort()
   controller = undefined
   sheet.value = undefined
-  access.value = status.value = staged.value = undefined
+  status.value = staged.value = undefined
   pending.value = false
-  resetAccessChoices()
   error.value = effectsModel.value = cue.value = brief.value = ''
 }
 onBeforeUnmount(release)
@@ -191,57 +176,7 @@ async function usePicture() {
   }
 }
 
-function resetAccessChoices() {
-  includeCues.value = false
-  includeAudio.value = false
-  copied.value = false
-}
-function showAccess(value: Access) {
-  access.value = value
-  resetAccessChoices()
-  clearTimeout(timer)
-  if (value.allow)
-    timer = setTimeout(() => {
-      showAccess({ allow: false, expires_in: 0 })
-    }, value.expires_in * 1000)
-}
-async function share(allow?: boolean) {
-  if (pending.value || !controller) return
-  const { signal } = controller
-  pending.value = true
-  error.value = ''
-  try {
-    if (project.value !== timeline() || picture.value?.artifact !== PJ.p?.reference?.artifact)
-      throw new Error(changed())
-    const body =
-      allow === undefined
-        ? undefined
-        : {
-            allow,
-            picture: picture.value?.artifact,
-            ...(allow && includeCues.value && { include_cues: true }),
-            ...(allow && includeAudio.value && { include_audio: true }),
-          }
-    const value = await request<Access>('consent', body, signal, base())
-    if (!signal.aborted) showAccess(value)
-  } catch (e) {
-    if (!signal.aborted)
-      error.value = (e instanceof Error && e.message) || ui('Cannot change access.', '无法更改访问权限。')
-  } finally {
-    if (!signal.aborted) pending.value = false
-  }
-}
-async function copy() {
-  const grant = access.value?.grant
-  if (!grant) return
-  try {
-    await navigator.clipboard.writeText(grant)
-    copied.value = access.value?.grant === grant
-  } catch {
-    error.value = ui('Clipboard unavailable.', '剪贴板不可用。')
-  }
-}
-async function show(kind: 'sound' | 'share') {
+async function show(kind: 'sound') {
   if (modal.value?.open || !PJ.p?.reference || !timeline()) return
   pjPause()
   release()
@@ -261,7 +196,6 @@ async function show(kind: 'sound' | 'share') {
   const { signal } = controller
   await nextTick()
   modal.value?.showModal()
-  if (kind === 'share') return share()
   try {
     const result = await request<Status>('status', undefined, signal, base())
     if (signal.aborted) return
@@ -319,9 +253,7 @@ function preview() {
       <button class="btn primary" :disabled="busy" @click="show('sound')">
         <Sparkles :size="14" />{{ ui('Add sound effects', '添加音效') }}
       </button>
-      <button class="btn" @click="show('share')">
-        <Eye :size="14" />{{ ui('Agent access…', '智能体访问权限…') }}
-      </button>
+      <MediaAccess />
     </div>
   </Teleport>
   <Teleport to="body">
@@ -338,9 +270,7 @@ function preview() {
           {{
             mode === 'import'
               ? ui('Use this video in Kakapo', '在 Kakapo 中使用此视频')
-              : mode === 'share'
-                ? ui('External agent access', '外部智能体访问权限')
-                : ui('Add sound effects', '添加音效')
+              : ui('Add sound effects', '添加音效')
           }}
         </h2>
         <p>{{ mode === 'import' ? staged?.name : picture?.name }}</p>
@@ -362,88 +292,6 @@ function preview() {
                   )
             }}
           </p>
-        </template>
-        <template v-else-if="mode === 'share'">
-          <p>
-            {{
-              ui(
-                'A trusted MCP client with the access key can read frames and descriptions from this video. Its provider may receive them too.',
-                '持有访问密钥的受信任 MCP 客户端可读取此视频的画面和描述。其服务商也可能收到这些信息。',
-              )
-            }}
-          </p>
-          <template v-if="access?.allow">
-            <strong>{{
-              ui(
-                'Access expires in up to ' + Math.ceil(access.expires_in / 60) + ' minutes.',
-                '访问权限将在 ' + Math.ceil(access.expires_in / 60) + ' 分钟内过期。',
-              )
-            }}</strong>
-            <p>
-              {{
-                access.include_cues
-                  ? ui(
-                      'The saved sound cue sheet is shared, including prompts, timing, mix settings and model details.',
-                      '已共享保存的音效表，包括提示词、时间点、混音设置和模型信息。',
-                    )
-                  : ui('The saved sound cue sheet stays private.', '未共享保存的音效表。')
-              }}
-            </p>
-            <p>
-              {{
-                access.include_audio
-                  ? ui(
-                      'The agent and its provider can receive measurements and clips up to 12 seconds long from new effects rendered for this agent’s proposals. Original audio stays private.',
-                      '智能体及其服务商可接收为该智能体的提案新生成的音效测量数据和每段最长 12 秒的片段。不会共享原始音频。',
-                    )
-                  : ui('Audio and measurements stay private.', '未共享音频和测量数据。')
-              }}
-            </p>
-            <p v-if="access.grant">
-              {{
-                ui(
-                  'Set KAKAPO_VIDEO_GRANT in the client environment. Keep the key out of chat and command history.',
-                  '在客户端环境变量中设置 KAKAPO_VIDEO_GRANT。请勿将密钥粘贴到对话或命令历史中。',
-                )
-              }}
-            </p>
-            <button v-if="access.grant" class="btn" @click="copy">
-              {{ copied ? ui('Key copied', '已复制密钥') : ui('Copy temporary key', '复制临时密钥') }}
-            </button>
-          </template>
-          <template v-else-if="access">
-            <label class="consent">
-              <input type="checkbox" v-model="includeCues" :disabled="pending" />
-              {{
-                ui(
-                  'Also share the saved sound cue sheet (prompts, timing, mix settings and model details)',
-                  '同时共享保存的音效表（提示词、时间点、混音设置和模型信息）',
-                )
-              }}
-            </label>
-            <label class="consent">
-              <input
-                type="checkbox"
-                v-model="includeAudio"
-                :disabled="pending"
-                aria-describedby="picture-audio-notice"
-              />
-              {{
-                ui(
-                  'Let the agent listen to new effects rendered for its own proposals',
-                  '允许智能体试听为其提案新生成的音效',
-                )
-              }}
-            </label>
-            <p id="picture-audio-notice">
-              {{
-                ui(
-                  'The agent and its provider may receive clips up to 12 seconds long and audio measurements. Original audio stays private.',
-                  '智能体及其服务商可能收到每段最长 12 秒的音效片段和音频测量数据。不会共享原始音频。',
-                )
-              }}
-            </p>
-          </template>
         </template>
         <template v-else-if="status">
           <div class="modes">
@@ -603,7 +451,7 @@ function preview() {
       </div>
       <div class="sh-foot">
         <button class="btn" :disabled="pending" @click="modal?.close()">
-          {{ mode === 'share' ? ui('Close', '关闭') : ui('Cancel', '取消') }}
+          {{ ui('Cancel', '取消') }}
         </button>
         <template v-if="mode === 'import'">
           <button class="btn" :disabled="pending" @click="audio">
@@ -611,16 +459,6 @@ function preview() {
           </button>
           <button class="btn primary" :disabled="pending || busy" @click="usePicture">
             {{ ui('Use video', '使用视频') }}
-          </button>
-        </template>
-        <template v-else-if="mode === 'share'">
-          <button
-            class="btn"
-            :class="{ primary: !access?.allow }"
-            :disabled="pending || !access"
-            @click="share(!access?.allow)"
-          >
-            {{ access?.allow ? ui('Revoke access', '撤销访问权限') : ui('Allow temporarily', '临时允许') }}
           </button>
         </template>
         <button v-else class="btn primary" :disabled="!valid" @click="preview">
@@ -687,7 +525,6 @@ function preview() {
   padding: 10px;
   font-size: 12px;
 }
-.sh-body label.consent,
 .permission label {
   grid-template-columns: auto 1fr;
   align-items: center;

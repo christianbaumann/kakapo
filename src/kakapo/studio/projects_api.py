@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from kakapo import book_project, exports, marking
 from kakapo.project import media, mixdown
+from kakapo.project.media_types import MEDIA_TYPES
 from kakapo.project.store import ProjectStore
 from kakapo.runtime import plans
 from kakapo.runtime import policy as licence_policy
@@ -280,7 +281,13 @@ def make_router(workspace, runner: Callable[[str, list], str] | None = None,
     @router.get("/api/artifacts/{key}/audio")
     def artifact_audio(key: str):
         path = artifact_path(key)
-        return FileResponse(path, headers={"Cache-Control": "max-age=31536000, immutable"})  # Range requests are answered by FileResponse
+        # Also protect existing workspaces, including records from older importers.
+        content_type = MEDIA_TYPES.get(Path(path).suffix[1:].lower(), "application/octet-stream")
+        return FileResponse(path, media_type=content_type, headers={
+            "Cache-Control": "max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+        })
 
     @router.get("/api/artifacts/{key}/peaks")
     def artifact_peaks(key: str, n: str = "800"):
