@@ -1,12 +1,29 @@
 <dialog id="pksheet" aria-labelledby="pk-title" style="width:min(560px, calc(100vw - 32px))">
   <div class="sh-head"><h2 id="pk-title" data-i18n>Generate Chapters</h2>
-    <p data-i18n>The chapters you tick are split, cast, directed, generated and exported one after another, in the background. You can close the page; Pause or Stop at any time, and running it again goes on where it stopped.</p></div>
+    <p data-i18n>The chapters you tick are made one after another, in the background. You can close the page; Pause or Stop at any time, and running it again goes on where it stopped.</p></div>
   <div class="sh-body">
+    <div class="group">
+      <div class="gr"><label class="glabel" for="pk-reading" data-i18n>Voices<span class="hint" id="pk-reading-hint"></span></label>
+        <select class="field" id="pk-reading" style="width:auto"><option value="cast" data-i18n>Cast the characters</option><option value="one_voice" data-i18n>One voice</option></select></div>
+      <div class="gr" id="pk-voice-row" hidden><label class="glabel" for="pk-voice" data-i18n>Narrator</label>
+        <select class="field" id="pk-voice" style="width:auto;max-width:260px"></select></div></div>
+    <button class="btn" id="pk-director" style="align-self:start" hidden data-i18n>Set Up a Director…</button>
     <div class="pk-bar"><button class="btn" id="pk-all" data-i18n>Select All</button><button class="btn" id="pk-none" data-i18n>Select None</button><button class="btn" id="pk-left" title="Tick the chapters that are not finished" data-i18n data-i18n-title>Not Finished</button><span class="small" id="pk-count" role="status"></span></div>
     <div class="group bklist" id="pk-list" aria-label="Chapters" data-i18n-aria></div>
     <p class="small" id="pk-est" style="margin:0 2px;line-height:1.45" role="status"></p>
   </div>
   <div class="sh-foot"><button class="btn" id="pk-cancel" data-i18n>Cancel</button><button class="btn primary" id="pk-go"></button></div>
+</dialog>
+<dialog id="onevoice" aria-labelledby="ov-title" style="width:min(520px, calc(100vw - 32px))">
+  <div class="sh-head"><span class="small" id="ov-chapter"></span><h2 id="ov-title" data-i18n>Read with One Voice</h2>
+    <p data-i18n>The narrator reads every line, the dialogue included. No characters are cast and no language model is used. To cast this chapter later, split it again.</p></div>
+  <div class="sh-body">
+    <div class="group"><div class="gr"><label class="glabel" for="ov-voice" data-i18n>Narrator</label>
+      <select class="field" id="ov-voice" style="width:auto;max-width:260px"></select></div></div>
+    <div class="ov-text" id="ov-text"></div>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn" id="ov-preview" disabled data-i18n>Preview</button><span class="small" id="ov-status" role="status"></span></div>
+  </div>
+  <div class="sh-foot"><button class="btn" id="ov-cancel" data-i18n>Cancel</button><span class="sp"></span><button class="btn primary" id="ov-go" disabled data-i18n>Generate Chapter</button></div>
 </dialog>
 <dialog id="setupsheet" aria-labelledby="setuptitle">
   <div class="settings-layout">

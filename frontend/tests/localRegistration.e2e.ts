@@ -52,7 +52,7 @@ test('Studio registers an external checkpoint, persists it, relocates it and onl
     await panel.getByRole('button', { name: 'Scan folder' }).click()
     await expect(panel.locator('.match')).toHaveCount(2)
     await expect(panel.locator('.matches')).toContainText('vocab.json')
-    await panel.getByRole('button', { name: 'Review', exact: true }).click()
+    await panel.getByRole('button', { name: /^Review( setup)?$/ }).click()
     await panel.getByLabel('Library name').fill(name, { timeout: 6000 })
     await panel.getByRole('button', { name: 'Add to library' }).click()
     const row = sheet.locator('[data-plugin^="local."]').filter({ hasText: name })

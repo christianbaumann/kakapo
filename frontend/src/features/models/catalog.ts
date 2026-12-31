@@ -90,6 +90,7 @@ interface LocalChoice {
     weight_bytes?: number | null
     runtime?: string
     needs_setup?: boolean
+    needs_test?: boolean
   }[]
 }
 export type Role = 'assistant' | 'llm' | 'reviewer'
@@ -101,7 +102,13 @@ export interface Models {
   assistant: {
     follows: boolean
     current: string
-    options: { id: string; label: string; kind: 'folder' | 'plugin' | 'endpoint'; needs_setup?: boolean }[]
+    options: {
+      id: string
+      label: string
+      kind: 'folder' | 'plugin' | 'endpoint'
+      needs_setup?: boolean
+      needs_test?: boolean
+    }[]
   }
   translation?: { local: boolean } // the Director's local model may draft translations (opt-in)
 }
@@ -116,6 +123,7 @@ export interface Narrator {
   name: string
   about: Localized
   way: 'download' | 'server'
+  needs_test?: boolean
   ready: boolean
   setting_up: boolean
   download_mb: number
@@ -183,7 +191,6 @@ declare function api(
   url: `/api/plugins/${string}/local-server`,
   body: { port: number | null },
 ): Promise<void>
-declare function api(url: '/api/chat-hub/local', body: { folder: string }): Promise<{ folder: string }>
 declare function api(url: `/api/chat-hub/inspect?repo=${string}`): Promise<ChatSnapshot>
 declare function api(
   url: '/api/chat-hub/status' | '/api/chat-hub/download' | '/api/chat-hub/stop' | '/api/chat-hub/setup',
@@ -290,7 +297,6 @@ export const commands = {
   // Checks that the server answers, then saves its port. The caller refreshes the lists.
   localServer: (id: string, port: number | null) =>
     api(`/api/plugins/${encodeURIComponent(id)}/local-server`, { port }),
-  localChat: (folder: string) => api('/api/chat-hub/local', { folder }),
   localAudio: (id: string, folder: string) => plugSetup(id, folder),
   setup: (id: string) => plugGo(id),
   stop: (id: string) => plugStop(id),

@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
       <pre>{{ preview.markdown }}</pre>
       <p v-for="warning in preview.warnings" :key="warning">{{ warning }}</p>
       <p>{{ ui('The copy stays disabled until you enable it.', '导入的副本默认停用，需手动启用。') }}</p>
-      <div class="bar">
+      <div class="extension-controls">
         <button class="btn" :disabled="busy" @click="back">
           {{ ui('Back', '返回') }}
         </button>
@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <template v-else>
-      <div class="bar">
+      <div class="extension-controls">
         <button class="btn" :aria-pressed="!online" :disabled="busy" @click="browse(false)">
           {{ ui('Installed', '已安装') }}
         </button>
@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
         </p>
       </template>
       <template v-else>
-        <div class="bar">
+        <div class="extension-controls">
           <button class="btn" :disabled="busy" @click="manage = ''">
             {{ ui('Manage skills', '管理技能') }}
           </button>
@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
             {{ ui('Local plugin…', '本地插件…') }}
           </button>
         </div>
-        <form class="bar" @submit.prevent="reviewPlugin()">
+        <form class="extension-controls" @submit.prevent="reviewPlugin()">
           <input
             v-model="link"
             type="url"
@@ -290,22 +290,22 @@ onBeforeUnmount(() => {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.bar,
+.extension-controls,
 .entry {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.bar input,
+.extension-controls input,
 .entry > div {
   flex: 1 1 180px;
   min-width: 0;
 }
-.bar input {
+.extension-controls input {
   padding: 7px 10px;
 }
-.bar [aria-pressed='true'] {
+.extension-controls [aria-pressed='true'] {
   color: var(--accent-text);
   background: var(--sel);
 }

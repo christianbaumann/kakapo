@@ -21,8 +21,8 @@ def options(registry, workspace=None, room=None) -> list:
     A model whose environment cannot be made here, or that needs an online service nobody set up, is left out.
     In [catalogue] order, which in_use() follows as config.speech_model does. ranked() is the order they are shown in."""
     from kakapo.casting import starter
+    from kakapo.runtime import external, remote_config, setup
     from kakapo.runtime import registry as rg
-    from kakapo.runtime import remote_config, setup
     from kakapo.services import speak
 
     room = models.llm_room()["room_gb"] if room is None else room
@@ -42,6 +42,7 @@ def options(registry, workspace=None, room=None) -> list:
         m, v = p.manifest, p.variant
         out.append({
             "plugin": p.id, "speech": speak.model_id(p), "name": p.name, "about": {"en": m.about.en, "zh": m.about.zh},
+            "needs_test": external.needs_test(p, workspace), "fixed_voice": speak.fixed_voice(p),
             "way": SERVER if server else DOWNLOAD, "ready": ready, "in_place": p.source == "external",
             "download_mb": 0 if server else state["download_mb"], "experimental": rg.experimental(v, registry.platform),
             **memory.hardware(v.memory_gb, room, measured=v.measured, server=remote_config.is_service(p)),
@@ -73,9 +74,10 @@ def view(registry, workspace, current=None) -> dict:
 
 def in_use(rows, choice=None) -> dict | None:
     """The narrator the studio would start with: the one chosen before while it is ready, else the first that is ready.
-    A local server and a model used in place count only when chosen (config.speech_model)."""
+    A local server, a model used in place and a fixed voice count only when chosen (config.speech_model)."""
     ready = [r for r in rows if r["ready"]]
-    return next((r for r in ready if r["speech"] == choice), None) or next((r for r in ready if r["way"] != SERVER and not r.get("in_place")), None)
+    chosen = next((r for r in ready if r["speech"] == choice), None)
+    return chosen or next((r for r in ready if r["way"] != SERVER and not r.get("in_place") and not r.get("fixed_voice")), None)
 
 
 def remember(workspace, speech, replace=True) -> bool:
@@ -186,7 +188,7 @@ def progress_printer(name):
 def choose(registry, workspace, if_needed=False, answer=terminal, set_up=None) -> str | None:
     """Ask which narrator to use, set it up and save the choice. Returns its speech id, or None when nothing changed.
     if_needed: say which narrator is kept instead of asking when one is ready."""
-    from kakapo.runtime import remote_config, setup
+    from kakapo.runtime import external, remote_config, setup
 
     room = models.llm_room()
     rows = options(registry, workspace, room["room_gb"])
@@ -210,6 +212,11 @@ def choose(registry, workspace, if_needed=False, answer=terminal, set_up=None) -
             print(_say(f"Type a number from 1 to {len(rows)}, or press Enter to skip.", f"请输入 1 到 {len(rows)} 的数字，或按回车跳过。"))
             continue
         row = rows[int(said) - 1]
+        # The folder or active runtime may have changed while the chooser was open.
+        if external.needs_test(registry.get(row["plugin"]), workspace):
+            print(_say("In Models, test this voice first. Your narrator was not changed.",
+                       "请先在模型中测试此声音。旁白模型未更改。"))
+            continue
         if row["ready"]:
             try:  # a server may have stopped since it was connected: ask it before anything is saved, as the studio does
                 remote_config.check_selected(workspace, registry.get(row["plugin"]))
@@ -233,6 +240,9 @@ def choose(registry, workspace, if_needed=False, answer=terminal, set_up=None) -
         except setup.SetupError as ex:
             raise SystemExit(f"{row['name']} failed:\n{ex}") from None
         break
+    if not row["ready"] and external.needs_test(registry.get(row["plugin"]), workspace):
+        print(_say("The voice changed. Test it again in Models.", "声音已更改。请在模型中重新测试。"))
+        return None
     remember(workspace, row["speech"])
     print(_say(f"Kakapo will narrate with {row['name']}.", f"Kakapo 将使用 {row['name']} 朗读旁白。"))
     return row["speech"]

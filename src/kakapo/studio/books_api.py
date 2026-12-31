@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from kakapo import books, ebook, templates
 from kakapo.studio import book_snapshot, chapter_actions, chapter_review, memory_api, scene_copy, take_comparisons, take_repair, take_votes
@@ -102,6 +102,16 @@ class BookRunReq(BaseModel):
     # designing takes minutes a voice); None: as the book's casting says
     design_lines: int | None = None
     expected: ReviewedQueue | None = None
+    # "cast": the chat model finds who speaks, and the job stops when there is none. "one_voice": one voice reads every
+    # line and no chat model is asked (its default steps leave out cast and direct). Never changed from one to the other here.
+    reading: Literal["cast", "one_voice"] = "cast"
+    narrator: str | None = Field(default=None, max_length=200)  # the one voice; None: the book's narrator, else the bank's
+
+    @model_validator(mode="after")
+    def _own_steps(self):
+        if "steps" not in self.model_fields_set:
+            self.steps = books.Runner.steps_of(self.reading)
+        return self
 
 
 class OwnExportReq(BaseModel):
@@ -312,9 +322,11 @@ def mount(app, workflow: BookWorkflow, library, url_of):
 
     @app.post("/api/books/run")
     def run_book(r: BookRunReq):
-        """Run steps on chapters of a book in the background ("remaining": every chapter that is read and not finished)."""
+        """Run steps on chapters of a book in the background ("remaining": every chapter that is read and not finished; with
+        one voice, those without lines or already read with one voice: a cast chapter is never taken over)."""
         if reason := workflow.voice_jobs.bank_busy():
             raise HTTPException(409, reason)
+        reading = {"reading": r.reading, "narrator": r.narrator}
         try:
             if r.expected is not None:
                 from .conversation.chapter_queue_ops import verify_queue
@@ -327,12 +339,13 @@ def mount(app, workflow: BookWorkflow, library, url_of):
             b = shelf_book_or_404(r.book)
             if r.chapters == "remaining":
                 s = shelf.summary(r.book)
-                ns = [c["n"] for c in s["chapters"] if c["include"] and c["progress"]["state"] != "done"]
+                ns = [c["n"] for c in s["chapters"] if c["include"] and c["progress"]["state"] != "done"
+                      and (r.reading == books.CAST or not c["progress"]["lines"] or c["progress"]["one_voice"])]
             elif isinstance(r.chapters, list):
                 ns = [n for n in r.chapters if any(c["n"] == n for c in b["chapters"])]
             else:
                 raise HTTPException(400, 'chapters must be a list of numbers or "remaining"')
-            return book_jobs.start(r.book, ns, r.steps, r.default_refs, cancel_line=engine.cancel, design_lines=r.design_lines)
+            return book_jobs.start(r.book, ns, r.steps, r.default_refs, cancel_line=engine.cancel, design_lines=r.design_lines, **reading)
         except ValueError as ex:
             raise HTTPException(409 if "already" in str(ex) else 400, str(ex)) from ex
 
@@ -494,10 +507,20 @@ def mount(app, workflow: BookWorkflow, library, url_of):
                     x["res"]["ref_text"] = clip_text[x["res"]["ref_id"]]
         export = progress["exported"]
         return {"book": {k: b[k] for k in ("id", "title", "author")} | cover_urls(b), "chapter": c, "text": text, "lines": lines,
-                "method": st.get("method"), "progress": progress,
+                "method": st.get("method"), "director": workflow.director_ready(), "progress": progress,
                 "take_choices": offers,
                 "export_url": url_of(os.path.join(shelf.path(bid, "export"), export)) if export else None,
                 "order": [x["n"] for x in b["chapters"]], "characters": b.get("characters", {}), "checking": workflow.checking(bid, n)}
+
+    @app.get("/api/books/{bid}/chapters/{n}/one-voice")
+    def one_voice_passage(bid: str, n: int, narrator: str | None = None):
+        """Who would read the chapter with one voice, and the requests of its first lines for /api/tts to preview. Reads
+        the chapter's text only: its lines, direction and takes are left alone."""
+        require_book(shelf, bid, n)
+        try:
+            return workflow.one_voice_passage(bid, n, narrator)
+        except ValueError as ex:
+            raise HTTPException(400, str(ex)) from ex
 
     @app.get("/api/books/{bid}/chapters/{n}/checks")
     def get_chapter_checks(bid: str, n: int):

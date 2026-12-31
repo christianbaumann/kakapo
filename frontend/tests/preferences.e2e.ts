@@ -15,7 +15,7 @@ test('Settings keeps the open draft and saved preferences across navigation and 
   await nav.getByRole('button', { name: 'Speech' }).click()
   await expect(sheet.locator('#m-speech')).toBeVisible()
   await expect(sheet.locator('#m-direct')).toBeVisible()
-  await nav.getByRole('button', { name: 'AI models' }).click()
+  await nav.getByRole('button', { name: 'AI assistant' }).click()
   await expect(sheet.locator('#assistant-model')).toBeVisible()
   await expect(sheet.locator('.chat-hub')).toBeHidden()
   await nav.getByRole('button', { name: 'My models' }).click()

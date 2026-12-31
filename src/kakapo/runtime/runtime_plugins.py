@@ -17,6 +17,15 @@ from kakapo.runtime import manifest_rules, registry
 from kakapo.runtime import runtime_manager as manager
 
 
+def program_id(provider):
+    """Only bundled, self-contained program downloads have standalone controls in Settings."""
+    variant = provider.variant
+    if (provider.source == "bundled" and variant and variant.weights
+            and all(w.files and not w.owner and not w.store for w in variant.weights)):
+        return provider.id
+    return None
+
+
 def runtime_id(plugin):
     """Only the bundled provider's normal build on this host may be replaced."""
     v = plugin.variant

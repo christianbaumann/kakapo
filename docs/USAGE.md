@@ -170,9 +170,10 @@ Separate the vocal from the backing. Select the isolated vocal and choose **Chan
 ## Books
 
 1. Choose **Projects → + → Open a Book**. Start with EPUB, plain text, Markdown, HTML or DOCX. PDFs need a text layer and `pdftotext`. Scans and DRM-protected books won’t open.
-2. Check chapter boundaries. Split one chapter and correct dialogue labels before casting. Assign a saved voice or design one for each speaker.
-3. Review Director’s instructions alongside the script. Generate a short passage first. Compare takes, then generate the rest and revisit only the lines that need work.
-4. [Score the chapter](#enhance-with-ai), review the mix and export. A book job can queue several chapters, keep character voices consistent and export one MP3 per chapter. The [iPhone companion](IPHONE.md) can queue chapters on a Mac.
+2. Check chapter boundaries. To hear a passage without a language model, choose **Read with One Voice**, select a narrator and choose **Preview**. Kakapo can read without a saved voice when the provider lists a single preset or a compatible package confirms it has one speaker. To read several chapters this way, choose **Remaining Chapters** and **One voice**. Chapters that already have a cast are skipped.
+3. For a full cast, choose **Set Up a Director** and select a local language model. Split one chapter and correct dialogue labels before casting. Assign a saved voice or design one for each speaker.
+4. Review the Director’s instructions alongside the script. Generate a short passage first. Compare takes, then generate the rest and revisit only the lines that need work.
+5. [Score the chapter](#enhance-with-ai), review the mix and export. A book job can queue several chapters, keep character voices consistent and export one MP3 per chapter. The [iPhone companion](IPHONE.md) can queue chapters on a Mac.
 
 For a more detailed production, open [Scene plan](ASSISTANT.md#produce-scenes-from-a-book) in a saved chapter. Plan the performances and sounds in stages, adjust the pauses and compare previews. After applying the scene, **Continue with chapters** lets you review and approve a batch of prepared chapters.
 

@@ -127,6 +127,10 @@ test('Studio Actions preselects only requested untouched chapters and rechecks o
     await expect(page.locator('#pk-list input:checked')).toHaveCount(2)
     await expect(page.locator('#pk-list')).not.toContainText('Dusk')
     await expect(page.locator('#pk-list')).toContainText('入夜')
+    // Its revision and warnings are of a cast queue: another reading or narrator cannot be put in its place.
+    await expect(page.locator('#pk-reading')).toHaveValue('cast')
+    await expect(page.locator('#pk-reading')).toBeDisabled()
+    await expect(page.locator('#pk-voice-row')).toBeHidden()
     expect(runs).toBe(0)
     await expect(
       await request.put(base + '/chapters/2/lines', {

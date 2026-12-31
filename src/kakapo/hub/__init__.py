@@ -1120,8 +1120,8 @@ def manifest(f: dict) -> str:
     elif f.get("presets"):
         default = f["default_voice"] if f["default_voice"] in {x["id"] for x in f["presets"]} else f["presets"][0]["id"]
         lines += ['modes = ["preset"]             # its own voices: each voice of a chapter is given one of these',
-                  f'default_preset = "{default}"', "presets = ["]
-        lines += ["  {" + ", ".join(f'{k} = "{x[k]}"' for k in ("id", "label", "gender", "lang") if x[k]) + "}," for x in f["presets"]]
+                  f"default_preset = {_q(default)}", "presets = ["]
+        lines += ["  {" + ", ".join(f"{k} = {_q(x[k])}" for k in ("id", "label", "gender", "lang") if x[k]) + "}," for x in f["presets"]]
         lines += ["]"]
     else:
         lines += ['modes = ["preset"]             # its own voice, which it does not list: never a chapter\'s narrator']

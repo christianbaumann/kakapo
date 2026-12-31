@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { canPickModelFolder, pickModelFolder } from '../../native/modelFolder'
 import { FolderOpen } from '@lucide/vue'
 const path = defineModel<string>({ required: true })
-const props = defineProps<{ lang: 'en' | 'zh'; disabled: boolean }>()
+const props = defineProps<{ lang: 'en' | 'zh'; disabled: boolean; label?: string }>()
 const emit = defineEmits<{ submit: []; error: [reason: unknown] }>()
 const picking = ref(false)
 const ui = (en: string, zh: string) => (props.lang === 'zh' ? zh : en)
@@ -22,7 +22,7 @@ async function browse() {
 <template>
   <div class="folder">
     <label class="small"
-      >{{ ui('Model folder', '模型目录') }}
+      >{{ label || ui('Model folder', '模型目录') }}
       <input
         v-model="path"
         class="field"

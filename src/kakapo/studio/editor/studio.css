@@ -255,6 +255,9 @@ button.step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .bkrow .bk-ct:focus { background: var(--win); box-shadow: var(--ring); outline: none; }
 .bkrow .small { white-space: nowrap; }
 /* the chapters a whole-book run is to do (Remaining Chapters…) */
+.ov-text { white-space: pre-line; font-size: 13px; line-height: 1.6; color: var(--label2); max-height: 160px; overflow-y: auto; }
+.pkrow.off { opacity: .5; }
+#pk-director[hidden], #pk-voice-row[hidden] { display: none; }
 .pk-bar { display: flex; gap: 6px; align-items: center; } .pk-bar .small { margin-left: auto; }
 #pk-list { max-height: min(46vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
 .pkrow { grid-template-columns: 18px 12px minmax(0, 1fr) auto; cursor: default; }

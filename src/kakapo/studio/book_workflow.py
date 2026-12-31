@@ -2,9 +2,13 @@
 import os
 import threading
 
-from kakapo import books, director, script
+from kakapo import books, director, llm, script
+from kakapo.language import book_hint
 from kakapo.studio.narration import line_request
 from kakapo.studio.voice_jobs import breeze_ready
+
+SCRIPT_MODES = {"auto": None, "script": True, "prose": False}  # a book's text format, as script.split_text takes it
+PREVIEW_LINES, PREVIEW_CHARS = 3, 300  # how much of a chapter is heard before it is read with one voice
 
 
 def casting_of(book):
@@ -40,11 +44,25 @@ class BookWorkflow:
         self.story_of = story_of
         self.levels = levels
         self.runner = books.Runner(
-            shelf, self.split, narration.book_line, line_request, voices=lambda: list(engine.bank), narrator=engine.narrator,
+            shelf, self.split, narration.book_line, line_request, voices=self.voices, narrator=self.narrator,
             cast=self.cast, check=self if checker else None, export=self.export_book, direct_chapter=self.direct,
             speak_many=narration.book_batch, batch=batch_now, design=self.design, casting=casting_of, split_context=self.split_context,
+            one_voice=self.one_voice, only_voice=self.fixed_voice,
             log=lambda m: print(m, flush=True))
         self.checks = books.LineChecks(shelf, self, log=lambda m: print(m, flush=True)) if checker else None
+
+    def fixed_voice(self):
+        """The voice of a speech model that has a single one of its own (its facts' `fixed_voice`), else None. It is not a
+        voice of the bank, which may be empty, and is never kept as a character's voice."""
+        return self.engine.speech.facts().get("fixed_voice")
+
+    def voices(self):
+        """The voices a chapter can be read in: the bank's, and the speech model's own when it has just one."""
+        fixed = self.fixed_voice()
+        return [*self.engine.bank, *([fixed] if fixed and fixed not in self.engine.bank else [])]
+
+    def narrator(self):
+        return self.fixed_voice() or self.engine.narrator()
 
     def close(self):
         """Stop scheduling new checks and let the current one finish before the host stops its pool."""
@@ -99,15 +117,43 @@ class BookWorkflow:
         return self.engine.aliases(), model.identity if model is not None else llm.selection_identity()
 
     def split(self, text, known, partial, on_chunk, before="", *, brief="", model=None, project=None, script_mode="auto", directions="cue", rules=None):
-        if not self.engine.bank:
+        if not self.voices():
             raise RuntimeError("this voice bank has no voices yet: add one first")
-        options = {"brief": brief, "ensure_llm": self.ensure_llm, "script": {"auto": None, "script": True, "prose": False}[script_mode],
+        options = {"brief": brief, "ensure_llm": self.ensure_llm, "script": SCRIPT_MODES[script_mode],
                    "directions": directions, "rules": rules}
         if model is not None:
             options.update(ensure_llm=None, **self._reader(model, project)["cast"])
         return script.split_text(text, self.engine.bank, alias=self.engine.aliases(), **options,
                                  log=lambda m: print("book:", m, flush=True),
-                                 narrator=self.engine.narrator(), known=known, partial=partial, on_chunk=on_chunk, strict=True, before=before)
+                                 narrator=self.narrator(), known=known, partial=partial, on_chunk=on_chunk, strict=True, before=before)
+
+    def one_voice(self, text, narrator, *, script_mode="auto", directions="cue", rules=None):
+        """A chapter's lines for one voice. The chat model is neither loaded nor asked (script.one_voice)."""
+        return script.one_voice(text, narrator, script=SCRIPT_MODES[script_mode], directions=directions, rules=rules)
+
+    def one_voice_passage(self, bid, n, narrator=None):
+        """The start of a chapter as one voice would read it: the requests of its first lines, the ones a job would make,
+        so that audio made to preview them is the job's as well. Nothing of the chapter is read or changed but its text."""
+        shelf, runner = self.shelf, self.runner
+        with shelf.lock:
+            book, voice, text = shelf.get(bid), runner.narrator_of(bid, narrator), shelf.text(bid, n)
+        lines, _ = self.one_voice(text, voice, **runner.script_options(book))
+        passage, chars = [], 0
+        for line in lines[:PREVIEW_LINES]:
+            if passage and chars + len(line["text"]) > PREVIEW_CHARS:
+                break
+            hint = book_hint(line["text"], book["lang"]) if book.get("lang") else None
+            passage.append(line_request(dict(line, lang=hint) if hint else line))
+            chars += len(line["text"])
+        return {"narrator": voice, "lines": len(lines), "passage": passage}
+
+    @staticmethod
+    def director_ready():
+        """True when a chat model that can split, cast and direct a whole book is set up here. It may still have to load:
+        asking loads nothing."""
+        from kakapo.studio.conversation.director import project_scope
+
+        return llm.ready() or llm.local_completion(project_scope(None)) is not None
 
     def casting_brief(self, brief, names, bid, *, model=None, project=None):
         """Runner's casting_brief: what the user's brief says of the speakers' voices (casting.cast.requests). A narrator

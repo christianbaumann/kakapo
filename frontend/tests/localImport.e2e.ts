@@ -28,6 +28,9 @@ test('use a cached chat folder in place and verify an audio folder only after ex
         folder,
         status: 'ready',
         task: 'chat',
+        reason: 'ready',
+        next_actions: ['review', 'setup'],
+        components: [],
         runtime_name: 'Torch',
         runtime_ready: true,
         token: 'review',
@@ -37,9 +40,16 @@ test('use a cached chat folder in place and verify an audio folder only after ex
       },
     }),
   )
-  await page.route('**/api/chat-hub/local', (route) => {
-    expect(route.request().postDataJSON()).toEqual({ folder })
-    return route.fulfill({ json: { folder, runtime: 'torch' } })
+  await page.route('**/api/models/local/setup', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ token: 'review' })
+    return route.fulfill({ json: { job: 'chat-setup' } })
+  })
+  await page.route('**/api/plugins/jobs/chat-setup', (route) =>
+    route.fulfill({ json: { state: 'done', result: { folder, runtime: 'torch' } } }),
+  )
+  await page.route('**/api/models/local/test-chat', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ token: 'review' })
+    return route.fulfill({ json: { tools: true } })
   })
   await page.route('**/api/model', (route) => {
     assignments.push(route.request().postDataJSON())
@@ -59,6 +69,9 @@ test('use a cached chat folder in place and verify an audio folder only after ex
   expect(assignments).toEqual([])
   await panel.getByRole('button', { name: 'Scan folder' }).click()
   await expect(panel.getByText('test/chat', { exact: true })).toBeVisible()
+  expect(assignments).toEqual([])
+  await panel.getByRole('button', { name: 'Test model' }).click()
+  await expect(panel.getByText('Test passed with tool support.')).toBeVisible()
   expect(assignments).toEqual([])
   await panel.getByRole('button', { name: 'Use this folder' }).click()
   await expect(panel.getByRole('status')).toHaveText('Using this folder.')
@@ -125,6 +138,9 @@ test('inspect offline, test an external voice, reconnect and detach without dele
           name: 'VITS',
           task: 'speech',
           status: complete ? 'ready' : 'incomplete',
+          reason: complete ? 'ready' : 'incomplete',
+          components: [],
+          next_actions: complete ? ['review', 'setup'] : ['locate', 'rescan'],
           folder,
           runtime_ready: true,
           runtime_name: 'Transformers',

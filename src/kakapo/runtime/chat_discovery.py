@@ -81,6 +81,12 @@ def option_key(folder):
         return None
 
 
+def tested(folder, workspace):
+    """A completed user-requested test of this exact checkpoint and runtime. Ordinary replies don't count."""
+    key = option_key(folder)
+    return bool(key and discovery.observations_for_key(workspace, key).get("chat/1", {}).get("worker", {}).get("state") == "tested")
+
+
 def valid_proposal(calls, tools):
     """Only count a complete batch matching the offered tool names and argument schemas."""
     if not isinstance(calls, list) or not calls or not tools:
@@ -106,6 +112,10 @@ class Evidence:
     folder_id: str
     key: str
     recorded: set = field(default_factory=set)
+
+    def record_test(self, workspace):
+        """The bounded test validated a reply, beyond the usual worker handshake."""
+        discovery.record_observation(workspace, self.folder_id, self.key, "chat/1", "worker", {"state": "tested"})
 
     def observe_reply(self, reply, tools=None, options=()):
         """A timeout or an empty completion is not evidence of a working chat model."""

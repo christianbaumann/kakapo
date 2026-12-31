@@ -88,6 +88,11 @@ def loaded_for(path):
     return loaded() and _STATE["identity"] is not None and _STATE["identity"] == director_profile.identity(path)
 
 
+def loaded_evidence(folder):
+    """Identity of the worker that actually answered. A fallback worker cannot verify another build."""
+    return _STATE.get("evidence") if loaded_for(folder) else None
+
+
 def weight_bytes(folder: Path) -> int:
     """Account for both the language shards and an optional separate audio tower."""
     weights = sum(f.stat().st_size for f in folder.glob("*.safetensors"))

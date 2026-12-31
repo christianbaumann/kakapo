@@ -65,8 +65,25 @@ test('one catalog, no background downloads and a disabled copy after review', as
   await button('Settings').click()
   await button('Skills & plugins').click()
   const screen = page.locator('#setupsheet .extensions')
+  // Playwright can still click the exposed sliver of an overflow-clipped button.
+  const checkControls = async () => {
+    const clipped = await screen.locator('button, input').evaluateAll((controls) =>
+      controls
+        .filter((control) => {
+          const box = control.getBoundingClientRect()
+          const row = control.parentElement!.getBoundingClientRect()
+          return box.height < 24 || box.top < row.top - 1 || box.bottom > row.bottom + 1
+        })
+        .map((control) => control.textContent || control.getAttribute('aria-label')),
+    )
+    expect(clipped).toEqual([])
+  }
   await expect(screen.getByText('Cinematic storytelling', { exact: true })).toBeVisible()
   await expect(screen.getByText(/speak\/1/).first()).toBeVisible()
+  await checkControls()
+  await page.setViewportSize({ width: 620, height: 660 })
+  await checkControls()
+  await page.setViewportSize({ width: 1320, height: 850 })
   expect(visits).toBe(0)
   await button('Community').click()
   await expect(button('In library')).toHaveCount(1)
@@ -77,6 +94,7 @@ test('one catalog, no background downloads and a disabled copy after review', as
   await expect(button('Review plugin')).toHaveCount(0)
   await button('Review skill').click()
   await expect(screen.locator('pre')).toContainText('Ask about the intro first.')
+  await checkControls()
   await expect(screen.locator('pre img')).toHaveCount(0)
   expect((await library()).some((s) => s.revision === sha256)).toBe(false)
   try {

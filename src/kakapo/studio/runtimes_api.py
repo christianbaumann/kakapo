@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 import threading
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -149,8 +149,7 @@ def _call(fn, *args, **kw):
 def _providers(reg=None):
     """Only bundled manifests may supply executable downloads. Clients send IDs."""
     return {p.id: p for p in (reg or registry.load(workspace=config.workspace())).programs()
-            if p.source == "bundled" and p.variant and p.variant.weights
-            and all(w.files and not w.owner and not w.store for w in p.variant.weights)}
+            if runtime_plugins.program_id(p)}
 
 
 def _consumers(runtime, reg=None):
@@ -176,11 +175,17 @@ def _programs():
                            models=[p.name for p in _consumers(plugin.id, reg) if any(x.exists() for x in setup.owned_paths(p))],
                            bytes=sum(files.on_disk(folders[w.name], w.files) for w in downloads)))
     for key, worker in worker_envs.environments().items():
-        if not _consumers(key, reg) and not worker.folder.exists():
-            continue  # none of its models runs on this computer
-        result.append(dict(id=key, name=worker_envs.NAMES[worker.key], worker=True, version=worker.version,
-                           installed=worker.installed(), present=worker.folder.exists(), paths=[str(worker.folder)],
-                           models=[p.name for p in _consumers(key, reg) if setup.weights_ready(p)], bytes=0))
+        # Offer maintenance only for environments already present or needed by a local model.
+        # Consumer data follows the chosen variant, even when two formats share a model name.
+        consumers = _consumers(key, reg)
+        installed = sorted({p.name for p in consumers if setup.weights_ready(p)})
+        present = worker.folder.exists()
+        if not installed and not present:
+            continue
+        labels = installed or sorted({p.name for p in consumers})
+        result.append(dict(id=key, name=", ".join(labels) or key, worker=True, version=worker.version,
+                           installed=worker.installed(), present=present, paths=[str(worker.folder)],
+                           models=installed, bytes=0))
     return result
 
 
@@ -189,7 +194,10 @@ def _install_program(plugin, stopped, say, progress):
     progress("install")
     try:
         for w in plugin.variant.weights:
-            files.fetch(folders[w.name], w.files, should_stop=stopped, log=say)
+            with setup.making_lock(folders[w.name]):
+                if stopped():
+                    raise rm.Stopped()
+                files.fetch(folders[w.name], w.files, should_stop=stopped, log=say)
     except files.Stopped:
         raise rm.Stopped() from None
     progress("verify")
@@ -273,7 +281,13 @@ def mount(app, make=manager, *, guard=nullcontext, retire=None):
                 if worker:
                     _call(worker.remove)
                 elif plugin:
-                    setup.remove(plugin, weights_only=True)
+                    with ExitStack() as locks:
+                        for path in setup.owned_paths(plugin):
+                            lock = setup.making_lock(path)
+                            if not lock.acquire(blocking=False):
+                                raise HTTPException(409, "Wait for the program setup to finish.")
+                            locks.callback(lock.release)
+                        setup.remove(plugin, weights_only=True)
                     if any(path.exists() for path in setup.owned_paths(plugin)):
                         raise HTTPException(409, "Some runtime files remain. Refresh and try again.")
                 else:

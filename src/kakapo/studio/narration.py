@@ -189,8 +189,8 @@ class Narration:
         if (
             os.path.realpath(before["out"]) != os.path.realpath(os.path.join(engine.root, original["path"]))
             or before["base"] == after["base"]
-            or [r["id"] for r in (before["ref"], *before["more"])] != ids
-            or [r["id"] for r in (after["ref"], *after["more"])] != (list(pair) if pair else ids)
+            or [r["id"] if r else None for r in (before["ref"], *before["more"])] != ids
+            or [r["id"] if r else None for r in (after["ref"], *after["more"])] != (list(pair) if pair else ids)
             or any(before["keyed"][k] != after["keyed"][k] for k in ("text", "lang"))
         ):
             raise TakeChanged
@@ -251,10 +251,10 @@ class Narration:
             "dur": out["dur"],
             "secs": out["secs"],
             "cached": out["cached"],
-            "ref_id": ref["id"],
-            "ref_text": ref["text"],
-            "ref_mood": ref.get("emotion"),
-            "ref_url": url_of(ref["audio"]),
+            "ref_id": ref["id"] if ref else None,
+            "ref_text": ref["text"] if ref else None,
+            "ref_mood": ref.get("emotion") if ref else None,
+            "ref_url": url_of(ref["audio"]) if ref else None,
             "more_refs": [
                 {"id": r["id"], "text": r["text"], "mood": r.get("emotion"), "url": url_of(r["audio"])}
                 for r in out.get("more_refs") or []

@@ -4,6 +4,7 @@
     POST   /api/models/local/inspect       {folder, package?}: what the folder is and whether it can be used here, from its metadata.
                                            Nothing is written, hashed, started or asked of the network. `token` names the
                                            answer for add (15 minutes, this process)
+    POST   /api/models/local/setup         {token, name?, language?, copy_from?}: add and prepare only the reviewed components
     POST   /api/models/local/add           {token, name?, language?}: hashes the files in a job, then lists the model. {id, job};
                                            job null when it was added before and has not changed. The job's result has the
                                            id to use: the earlier one when only the files' times had changed
@@ -31,9 +32,10 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from kakapo.runtime import discovery, external, model_library
+from kakapo.runtime import chat_runtimes, chat_validation, external, local_setup, model_library, program_bundles
 from kakapo.runtime import local_inspect as li
 from kakapo.runtime import setup as su
+from kakapo.runtime.external import built, tested
 from kakapo.settings import WorkspaceSettings
 
 TOKEN_S, TOKENS_MOST = 15 * 60, 50
@@ -62,6 +64,10 @@ class Add(BaseModel):
     language: str | None = Field(None, max_length=3)
 
 
+class Setup(Add):
+    copy_from: str | None = Field(None, min_length=1, max_length=4096)
+
+
 class TranscriptionChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active: bool = Field(strict=True)
@@ -70,16 +76,6 @@ class TranscriptionChoice(BaseModel):
 class Empty(BaseModel):
     """The page sends the same body to each action; a folder means something only to locate."""
     folder: str | None = None
-
-
-def built(p) -> str:
-    """The runtime build a test counts for: a new version of the runtime asks for a new test."""
-    return json.dumps(discovery.runtime_build(p), sort_keys=True, default=str)
-
-
-def tested(p, record) -> bool:
-    was = record.get("tested")
-    return bool(was) and p.variant is not None and was.get("build") == built(p)
 
 
 def state(p, ws) -> dict:
@@ -114,7 +110,8 @@ def sentence(p, ws) -> str:
 def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budget=None):
     """Add the routes to plugins_api's router. reg(): the registry now. in_use(plugin): why it cannot go, or None.
     pool(): the worker pool a test runs in (default: the studio's steps')."""
-    tokens, adding, lock = {}, {}, threading.Lock()
+    tokens, adding = {}, {}
+    token_lock, add_lock = threading.Lock(), threading.Lock()
 
     def workers():
         from kakapo.services import steps
@@ -174,23 +171,26 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
     def describe(f, registry, records, room, *, review, readiness):
         from kakapo import memory
 
-        actions = [] if f.status != "ready" else ["chat"] if f.task == "chat" else ["add"]
+        existing = next((pid for pid, r in same_folder(f, records) if external.status(r)[0] == "ready"), None)
+        key = (f.runtime, f.family, f.folder if f.task == "chat" else existing)
+        if f.status == "ready" and key not in readiness:
+            readiness[key] = local_setup.components(f, ws, registry, existing=existing)
+        plan = readiness.get(key, []) if f.status == "ready" else []
+        reason, next_actions = local_setup.outcome(f, plan, existing)
+        actions = [] if not plan else ["chat"] if f.task == "chat" else ["add"]
         token = None
         if actions and review:
             token = secrets.token_urlsafe(24)
-            with lock:
+            with token_lock:
                 now = time.monotonic()
-                for t in [t for t, (_, until) in tokens.items() if until < now] + list(tokens)[:max(0, len(tokens) - TOKENS_MOST)]:
+                for t in [t for t, (_, until, _) in tokens.items() if until < now] + list(tokens)[:max(0, len(tokens) - TOKENS_MOST + 1)]:
                     tokens.pop(t, None)
-                tokens[token] = (f, now + TOKEN_S)
-        existing = next((pid for pid, r in same_folder(f, records) if external.status(r)[0] == "ready"), None)
-        key = (f.runtime, f.folder if f.task == "chat" else None)
-        if f.status == "ready" and key not in readiness:
-            readiness[key] = li.runtime_ready(f, ws, registry)
+                tokens[token] = (f, now + TOKEN_S, plan)
         return {"token": token, "package": f.package, "filename": f.filename, "status": f.status, "problem": f.problem, "missing": f.missing, "folder": f.folder, "revisions": f.revisions,
                 "name": f.name, "origin": f.origin, "task": f.task, "family": f.family, "runtime": f.runtime, "runtime_name": f.runtime_name,
-                "runtime_ready": f.status == "ready" and readiness.get(key, False), "languages": f.languages,
-                "needs_language": f.needs_language, "bytes": f.bytes,
+                "runtime_ready": bool(plan) and all(c["ready"] for c in plan), "languages": f.languages,
+                "reason": reason, "next_actions": next_actions, "components": plan, "license": str(f.facts.get("licence") or ""),
+                "needs_language": f.needs_language and not existing, "bytes": f.bytes,
                 "hardware": memory.hardware(f.memory_gb, room) if f.memory_gb else None, "actions": actions, "existing": existing}
 
     def registrations():
@@ -216,46 +216,124 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
         require_local(request)
         return describe(look(body.folder, body.package), reg(), registrations(), room_gb(), review=True, readiness={})
 
-    @router.post("/api/models/local/add")
-    def add(body: Add, request: Request):
+    def revalidate(found, approved):
+        registry = reg()
+        try:
+            fresh = li.inspect(found.folder, ws, registry=registry, package=found.package)
+        except li.BadFolder as ex:
+            raise ValueError(str(ex)) from None
+        if (not li.current(found) or fresh.status != "ready" or fresh.files != found.files
+                or fresh.runtime != found.runtime or fresh.family != found.family or fresh.task != found.task
+                or fresh.contract != found.contract or fresh.package != found.package or fresh.facts != found.facts):
+            raise ValueError("The folder changed after it was checked. Choose it again.")
+        existing = next((pid for pid, record in same_folder(found, registrations()) if external.status(record)[0] == "ready"), None)
+        current = local_setup.components(fresh, ws, registry, existing=existing)
+        local_setup.check(approved, current)
+        return current
+
+    def reviewed(token, request):
         require_local(request)
-        with lock:
-            found, until = tokens.get(body.token, (None, 0))
+        with token_lock:
+            found, until, plan = tokens.get(token, (None, 0, []))
         if found is None or until < time.monotonic():
             raise HTTPException(409, "Choose the folder again. This check has expired.")
-        if not found.files or not found.facts:
-            raise HTTPException(400, "Choose this model as a chat model instead.")
-        if not li.current(found):
-            raise HTTPException(409, "The folder changed after it was checked. Choose it again.")
-        language = (body.language or "").strip().lower()
-        if found.needs_language and not li.LANGUAGE.fullmatch(language):
-            raise HTTPException(400, "Choose a language supported by this model.")
-        name = li.clean_name(body.name or "") or found.name
-        with lock:
-            try:
-                for pid, r in same_folder(found, external.records(ws)):
-                    if external.status(r)[0] == "ready":
-                        return {"id": pid, "job": None}
-            except external.InUse as ex:
-                raise HTTPException(409, str(ex)) from None
-            key = (found.real, found.package)
-            if (was := adding.get(key)) and jobs.busy(was["id"]):
-                return was
+        try:
+            revalidate(found, plan)
+        except ValueError as ex:
+            raise HTTPException(409, str(ex)) from None
+        return found, plan
 
-            pid = li.new_id(found.family)
+    def checked_chat(token, request):
+        found, _ = reviewed(token, request)
+        if found.task != "chat" or not local_setup.chat_ready(found):
+            raise HTTPException(409, "Set up this chat model before testing it.")
+        return Path(found.folder)
+
+    router.checked_chat = checked_chat
+
+    def prepare_chat(found, current, progress, stop):
+        if not all(c["ready"] for c in current):
+            progress(.1, "install")
+            chat_runtimes.prepare(found.runtime, stop)
+        if stop():
+            raise su.Stopped
+        if not li.current(found):
+            raise ValueError("The chat model changed. Review it again.")
+        progress(.8, "verify")
+        chat_validation.check(Path(found.folder), found.runtime)
+        if stop():
+            raise su.Stopped
+        return {"folder": found.folder, "runtime": found.runtime}
+
+    def prepare_audio(pid, found, approved, copy_from, progress, stop):
+        from kakapo.services import speak
+
+        current = revalidate(found, approved)
+        plugin = loaded(pid)
+        program = next((c for c in current if c["kind"] == "program" and not c["ready"]), None)
+        if copy_from and program:
+            program_bundles.copy_program(loaded(found.runtime), copy_from, ws, stop, lambda stage: progress(.35, stage))
+        if stop():
+            raise su.Stopped
+
+        if not su.state(plugin, ws, discover=False)["ready"]:
+            su.set_up(plugin, ws, progress=lambda frac, stage: progress(.4 + .6 * frac, stage), should_stop=stop,
+                      run=jobs.run, fetch=jobs.fetch, access=jobs.access, allow_download=bool(program and not copy_from),
+                      allow_env_install=any(c["kind"] == "environment" and not c["ready"] for c in current))
+        if stop():
+            raise su.Stopped
+        refreshed()
+        return {"id": pid, "speech": speak.model_id(plugin) if speak.narrates(plugin) else None, "transcription": found.task == "listening"}
+
+    @router.post("/api/models/local/add")
+    def add(body: Add, request: Request):
+        return start(body, request, prepare=False)
+
+    @router.post("/api/models/local/setup")
+    def setup(body: Setup, request: Request):
+        return start(body, request, prepare=True)
+
+    def start(body, request, *, prepare):
+        found, plan = reviewed(body.token, request)
+        if found.task == "chat" and not prepare:
+            raise HTTPException(400, "Choose this model as a chat model instead.")
+        copy_from = body.copy_from if prepare else None
+        if copy_from and not any(c["copy"] and not c["ready"] for c in plan):
+            raise HTTPException(409, "This setup does not need a program to copy.")
+        language = (body.language or "").strip().lower()
+        name = li.clean_name(body.name or "") or found.name
+        with add_lock:
+            existing = next((pid for pid, r in same_folder(found, registrations()) if external.status(r)[0] == "ready"), None)
+            if existing and not prepare:
+                return {"id": existing, "job": None}
+            if not existing and found.needs_language and not li.LANGUAGE.fullmatch(language):
+                raise HTTPException(400, "Choose a language supported by this model.")
+            key = (found.real, found.package)
+            if (was := adding.get(key)) and jobs.busy(was[0]["id"]):
+                if was[1] != (prepare, copy_from):
+                    raise HTTPException(409, "This model is already being set up.")
+                return was[0]
+            pid = existing or li.new_id(found.family or found.runtime)
 
             def work(progress, stop):
-                files = li.hash_files(found.real, found.files, stop, lambda frac: progress(frac, "hashing"))
-                if not li.current(found):
-                    raise ValueError("The folder changed while it was being checked. Try again.")
-                if stop():
-                    raise su.Stopped
-                kept = li.register(found, files, ws, plugin_id=pid, name=name, language=language)
-                refreshed()
-                return {"id": kept}
+                kept = existing
+                if not kept and found.task != "chat":
+                    files = li.hash_files(found.real, found.files, stop, lambda frac: progress((.3 if prepare else 1) * frac, "hashing"))
+                    if not li.current(found):
+                        raise ValueError("The folder changed while it was being checked. Try again.")
+                    if stop():
+                        raise su.Stopped
+                    kept = li.register(found, files, ws, plugin_id=pid, name=name, language=language)
+                    refreshed()
+                if not prepare:
+                    return {"id": kept}
+                with local_setup.installing(plan, stop):
+                    if found.task == "chat":
+                        return prepare_chat(found, revalidate(found, plan), progress, stop)
+                    return prepare_audio(kept, found, plan, copy_from, progress, stop)
 
             out = {"id": pid, "job": jobs.start_task(pid, name, work)}
-            adding[key] = out
+            adding[key] = out, (prepare, copy_from)
             return out
 
     def rehash(pid, found, where):
@@ -360,7 +438,10 @@ def mount(router, ws, jobs, reg, *, require_local, in_use=None, pool=None, budge
                     if "clone" in spec.voice.modes:
                         item["voice"] = {"refs": [{"audio": str(sample), "text": "The quick brown fox jumps over the lazy dog."}]}
                     else:
-                        item["voice"] = {"preset": spec.voice.default_preset} if spec.voice.default_preset else {}
+                        preset = spec.voice.default_preset
+                        if not preset and len(spec.voice.presets) == 1:
+                            preset = spec.voice.presets[0].id
+                        item["voice"] = {"preset": preset} if preset else {}
                     if op == "convert_voice/1":
                         item["audio"] = str(sample)
                     else:

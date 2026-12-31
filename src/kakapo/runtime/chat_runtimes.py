@@ -39,6 +39,7 @@ class ChatEngine:
     listening: bool = False
     hidden_states: bool = False
     managed_versions: bool = False
+    setup_env: str = ""
 
 
 def _torch_options(cfg, managed, inspect_managed):
@@ -118,7 +119,7 @@ ENGINES = {
     "mlx": ChatEngine(("mlx",), "mlx", ("mlx-lm", "mlx-vlm"), _mlx_options, ("mlx_lm", "xgrammar"), _load_mlx, _answer_mlx,
                       native_tools=True, listening=True, hidden_states=True, managed_versions=True),
     TORCH: ChatEngine(("cuda", "cpu"), "transformers", (TORCH,), _torch_options, ("torch", "transformers", "xgrammar"),
-                      _load_torch, _answer_torch),
+                      _load_torch, _answer_torch, setup_env="pipeline"),
 }
 
 
@@ -277,7 +278,7 @@ def _torch_python():
     from kakapo import models
 
     python = config.listening_python()
-    return Path(python) if os.path.abspath(python) != os.path.abspath(sys.executable) and models.env_complete("pipeline", python) else None
+    return Path(python) if os.path.abspath(python) != os.path.abspath(sys.executable) and models.env_complete(profile(TORCH).setup_env, python) else None
 
 
 def isolated(runtime, folder=None):
@@ -363,7 +364,7 @@ def _prepare_torch(stopped):
             return
         was_there = home.exists()
         try:
-            for command in models.env_commands("pipeline"):
+            for command in models.env_commands(profile(TORCH).setup_env):
                 if stopped():
                     raise setup.Stopped()
                 setup.run_command(command, stopped)

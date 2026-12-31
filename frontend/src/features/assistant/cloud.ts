@@ -20,6 +20,9 @@ interface Active {
   usage: Usage
 }
 export const cloud = shallowRef<Active>()
+export function onThisComputer() {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+}
 let activeTicket = ''
 
 async function post<T>(route: string, ticket = '', body?: object, key?: string): Promise<T> {
