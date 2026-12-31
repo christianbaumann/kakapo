@@ -20,7 +20,7 @@ Video sound effects (including Snowball Fight), **Open in Kakapo** and **Share**
 
 https://github.com/user-attachments/assets/7d147193-59e4-4c69-a667-9112b1a5f204
 
-We used **AI Kakapo with Codex over MCP** to add sound to [Louis Lumière’s 1896 film](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm). Claude helped time the effects. We picked the takes and mixed them. For your own video, a [local vision-language model (VLM)](docs/SOUND_FOR_PICTURE.md#models) can suggest what to play and when.
+We used **AI Kakapo with Codex over MCP** to add sound to [Louis Lumière’s 1896 film](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm). For your own video, a [local vision-language model (VLM)](docs/SOUND_FOR_PICTURE.md#models) or cloud AI agent can suggest what to play and when, the final quality largely depends on AI agent.
 
 **[Open Snowball Fight in Kakapo](https://xiaozealer.github.io/kakapo/snowball/)** · [Download · 59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj) · [See the 15-track timeline](docs/SHOWCASE.md#snowball-fight--sound-for-a-silent-film)
 
@@ -28,11 +28,9 @@ We used **AI Kakapo with Codex over MCP** to add sound to [Louis Lumière’s 18
 
 https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
 
-Mara hears her mother’s voice on the lighthouse radio. Her mother is dead. We cast four voices for a chapter of *The Lighthouse*. **AI Kakapo with Qwen3.5 4B** timed the effects and music around the dialogue.
+We cast four voices for a chapter of *The Lighthouse*. **AI Kakapo with Qwen3.5 4B** timed the effects and music around the dialogue.
 
 **[Open Three Knocks in Kakapo](https://xiaozealer.github.io/kakapo/three-knocks/)** · [Download · 22 MiB](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj) · [See the prompts and 10-track mix](docs/SHOWCASE.md#three-knocks--from-epub-to-audio-drama)
-
-Both projects are **for noncommercial use**. They include effects from a separate [Sony Woosh](https://github.com/SonyResearch/Woosh#license) plugin. Three Knocks uses [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE) for voice design (Apple silicon, noncommercial use only).
 
 ## Start with your own material
 
