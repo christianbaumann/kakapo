@@ -376,7 +376,8 @@ class StudioTest(WorkspaceCase):
         with open(os.path.join(self.ws, "studio/custom/settings.json")) as f:
             self.assertEqual(json.load(f), {"llm_path": str(newer)})
 
-    def test_the_assistant_can_take_a_folder_of_its_own_and_hand_the_conversation_back(self):
+    @mock.patch("kakapo.runtime.chat_discovery.tested", return_value=True)
+    def test_the_assistant_can_take_a_folder_of_its_own_and_hand_the_conversation_back(self, tested):
         first = self.client.get("/api/models").json()["assistant"]
         self.assertEqual((first["current"], first["follows"]), (str(self.folder), True))
         self.assertIsNone(llm_providers.chosen())
@@ -384,6 +385,7 @@ class StudioTest(WorkspaceCase):
         self.assertEqual(self.client.post("/api/model", json={"assistant": f"{self.ws}/nowhere"}).status_code, 400)
         with mock.patch.object(llm_builtin.importlib.util, "find_spec", lambda name: object()):
             m = self.client.post("/api/model", json={"assistant": str(general)}).json()
+            tested.assert_any_call(general, self.engine.root)
             # The chat model keeps script, casting and direction.
             self.assertEqual((m["assistant"]["current"], m["assistant"]["follows"], m["llm"]["current"]),
                              (str(general), False, str(self.folder)))
@@ -406,7 +408,8 @@ class StudioTest(WorkspaceCase):
         self.assertEqual((m["follows"], llm_providers.chosen()), (True, None))
         self.assertIsNone(llm.assistant_completion(SimpleNamespace(policy="personal")))
 
-    def test_reviewer_and_agent_pin_their_own_folders_and_follow_only_when_requested(self):
+    @mock.patch("kakapo.runtime.chat_discovery.tested", return_value=True)
+    def test_reviewer_and_agent_pin_their_own_folders_and_follow_only_when_requested(self, tested):
         from kakapo.studio.conversation.director import Director
 
         other = model_folder(self.ws, "new-director", "separate")
@@ -414,6 +417,8 @@ class StudioTest(WorkspaceCase):
         cfg = dict(assistant=f"folder:{self.folder}", reviewer=str(listener), llm=str(other))
         with mock.patch.object(llm_builtin, "problem", return_value=""):
             info = self.client.post("/api/model", json=cfg).json()
+            tested.assert_any_call(other, self.engine.root)
+            tested.assert_any_call(listener, self.engine.root)
             self.assertFalse(info["assistant"]["follows"])
             self.assertFalse(info["reviewer"]["follows"])
             self.assertTrue(all(not x["audio"] for x in info["reviewer"]["options"]))
@@ -473,7 +478,8 @@ class StudioTest(WorkspaceCase):
         llm.ensure()
         self.assertEqual(model.loads, [self.folder, other])
 
-    def test_the_models_sheet_sets_the_folder_or_says_what_is_wrong(self):
+    @mock.patch("kakapo.runtime.chat_discovery.tested", return_value=True)
+    def test_the_models_sheet_sets_the_folder_or_says_what_is_wrong(self, tested):
         s = self.client.get("/api/setup").json()["llm"]
         self.assertEqual((s["path"], s["dir"]), (str(self.folder), str(Path(self.ws).resolve() / "work/models/chat")))
         r = self.client.post("/api/setup/llm", json={"path": os.path.join(self.ws, "studio")})
@@ -482,6 +488,7 @@ class StudioTest(WorkspaceCase):
         other = model_folder(self.ws, "ep9", "elsewhere")
         with mock.patch.object(llm_builtin.importlib.util, "find_spec", lambda name: object()):
             s = self.client.post("/api/setup/llm", json={"path": str(other)}).json()["llm"]
+            tested.assert_called_once()
         self.assertEqual((s["path"], s["problem"] == "" or "packages" in s["problem"]), (str(other), True))
 
     def test_without_a_model_the_steps_say_what_is_missing(self):

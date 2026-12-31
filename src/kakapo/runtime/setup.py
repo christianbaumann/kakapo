@@ -764,7 +764,11 @@ def fetch_weights(w, folder, should_stop=None, run=run_command):
     Face snapshot, resumed when it was stopped, marked complete with models.DONE_MARK; of a "files" entry: each file by
     its address, checked against its sha256, runtime/files.py)."""
     if w.files:
-        run(models.download_command({"weights": ("files", w.files, lambda: Path(folder))}), should_stop)
+        # The same verified program can also arrive from a local copy or the runtime manager.
+        with making_lock(folder):
+            if should_stop and should_stop():
+                raise Stopped("The set-up was stopped.")
+            run(models.download_command({"weights": ("files", w.files, lambda: Path(folder))}), should_stop)
         return
     if w.source != "huggingface":
         raise SetupError(f"Kakapo cannot fetch weights from {w.source} yet: put them in {folder} and create an empty file named {DONE} there.")
@@ -851,12 +855,14 @@ def _short(ex) -> str:
 
 # ---------------- set up
 def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fetch=None, verify=True, share=None, adopt=None,
-           access=None, report=None, local_folder=None) -> dict:
+           access=None, report=None, local_folder=None, *, allow_env_install=True, allow_download=True) -> dict:
     """Make the picked variant runnable: its environment (from its lock, with the Python it names), its weights, then a
     check that the worker starts and answers describe (protocol 1). Returns {"describe": answer or None, "said": {en, zh},
     "state": state(...)}. This is how every model is installed: the studio's own (the bundled plugins of the Models
     sheet, whose environments and weights are kept where the studio's code reads them) and the plugins a user adds.
 
+    A reviewed local plan may disallow installing an environment or fetching weights. Reusing existing files or
+    linking an existing shared environment remain possible. If reuse fails, ask for another review.
     progress(frac, stage): told as it goes; frac is a rough share of the whole set-up, kept for older callers.
     report(snapshot): told alongside, with runtime/progress.snapshot's dict: measured bytes (and their rate and time left,
     where known) while weights download, else the stage alone with source "unknown". should_stop() -> True stops it (Stopped). run(cmd, should_stop): runs one
@@ -935,6 +941,14 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
             except Exception as ex:
                 raise SetupError(f"{what} of {name} failed: {_short(ex)}") from None
 
+    def require_env_install():
+        if not allow_env_install:
+            raise SetupError("The environment is missing. Review its installation before continuing.")
+
+    def require_download():
+        if not allow_download:
+            raise SetupError("A required download changed. Review the model again.")
+
     # the environment
     made = linked = None
     runtime_to_share = None
@@ -949,6 +963,7 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
         home = Path(env_python(plugin, ws)).parents[1]
         with making_lock(home):
             if not env_ready(plugin, ws):  # else another plugin of the same environment made it meanwhile
+                require_env_install()
                 was_there = home.exists()
                 try:
                     run_all(models.env_commands(v.env), "Making the environment", "making its environment", "installing its packages", 0.02, 0.28)
@@ -962,6 +977,7 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
                         shutil.rmtree(home, ignore_errors=True)
                     raise
     if v.env and not package_ready(plugin):  # an environment made before the plugin's package was split off
+        require_env_install()
         say(0.28, "installing its package")
         run_all(models.package_commands(v.env), "Installing the package", "installing its package", "installing its package", 0.28, 0.3)
     if default_run and not st["environment"]["ready"] and (runtime := runtime_plugins.runtime_id(plugin)):
@@ -971,6 +987,7 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
         # existing installs alone and serialize simultaneous first setups.
         with making_lock(config.runtimes_dir() / runtime):
             if not env_ready(plugin, ws):
+                require_env_install()
                 try:
                     manager = runtime_manager.Manager()
                     say(0.02, "installing its runtime")
@@ -995,10 +1012,13 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
             raise SetupError("uv is needed to set up environments: run scripts/install.sh, or see https://docs.astral.sh/uv/.")
         link.parent.mkdir(parents=True, exist_ok=True)
         shared = shared_env_dir(plugin, ws)  # None: its lock cannot be shared, the environment is made at `link` itself
-        _unlink_env(link)  # half-made by an earlier set-up, or a link to an environment that has gone
         venv = shared or link
         with making_lock(venv):
-            if shared is None or not (venv / DONE).exists():  # else another plugin with the same lock made it: it is used as it is
+            needs_install = shared is None or not (venv / DONE).exists()
+            if needs_install:
+                require_env_install()
+            _unlink_env(link)  # half-made by an earlier set-up, or a link to an environment that has gone
+            if needs_install:
                 if venv.exists():
                     shutil.rmtree(venv)  # half-made by an earlier set-up
                 made = venv
@@ -1024,11 +1044,13 @@ def set_up(plugin, workspace=None, progress=None, should_stop=None, run=None, fe
     came = {}  # weights name -> where its files came from (None: downloaded)
     kept = [w for w in v.weights if w.store]
     if kept and not all(_present(plugin, w, ws) for w in kept):
+        require_download()
         _fetch_kept(plugin, kept, ws, say, check, stop, run, adopt, came)
     todo = [w for w in v.weights if w.source != external.SOURCE and not w.store and not _with_kept(plugin, w) and not _present(plugin, w, ws)]
     total = sum(max(w.size_mb, 0.001) for w in todo) or 1
     done_mb = 0.0
     for w in todo:
+        require_download()
         check()
         existing = _own_path(plugin, w, ws)
         if check_existing and (not w.gated or w.repo in approved) and not _converts(plugin, w) and (existing / DONE).is_file():

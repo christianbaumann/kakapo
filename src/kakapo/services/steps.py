@@ -174,8 +174,15 @@ def choose(step, plugin_id):
     """Name the plugin that answers a step from now on (None or "": the default again)."""
     if step not in STEPS:
         raise ValueError(f"there is no step {step!r}; the steps are {', '.join(STEPS)}")
+    from kakapo.runtime import external
+
     with _lock:
-        WorkspaceSettings(config.workspace()).choose_step(step, plugin_id)
+        workspace = config.workspace()
+        if plugin_id and plugin_id != chosen(step) and (record := external.get(plugin_id, workspace)):
+            plugin = registry().get(plugin_id)
+            if not plugin or not external.tested(plugin, record):
+                raise ValueError("Test this local model in Models before choosing it for a step.")
+        WorkspaceSettings(workspace).choose_step(step, plugin_id)
         _said.clear()
         _last.pop(step, None)
 
@@ -711,7 +718,11 @@ def main(argv=None):
         if step not in STEPS:
             print(f"There is no step {step!r}; the steps are {', '.join(STEPS)}.", file=sys.stderr)
             return 2
-        choose(step, pid or None)
+        try:
+            choose(step, pid or None)
+        except ValueError as exc:
+            print(f"step {step}: {exc}", file=sys.stderr)
+            return 1
         why = not_used(step, pid) if pid else ""
         if why:
             print(f"step {step}: saved, but not used: {why}.", file=sys.stderr)

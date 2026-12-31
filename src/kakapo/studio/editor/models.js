@@ -99,7 +99,7 @@ async function needKinds(kinds, what, resume) {
 async function useReadySpeech(plugin) {
   let m; try { m = await api("/api/models"); } catch (e) { return true; }
   const o = m.speech.options; if (o.some(x => x.id === m.speech.current && x.available)) return true;
-  const ready = o.filter(x => x.available && !x.server), speech = (plugGet(plugin) || {}).speech;
+  const ready = o.filter(x => x.available && !x.server && !x.requires_choice), speech = (plugGet(plugin) || {}).speech;
   const first = ready.find(x => x.id === speech) || ready[0]; if (!first) return false;
   await pickModel("speech", first.id); return true;
 }

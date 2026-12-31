@@ -65,6 +65,13 @@ async function firstRun(
   }))
   if (connected && !models.speech.options.some((o: { id: string }) => o.id === 'drama3'))
     models.speech.options.push({ id: 'drama3', label: 'Fish Audio Drama 3', available: true, server: true })
+  // Even after a successful test, an imported voice stays unselected on first launch.
+  models.speech.options.push({
+    id: 'local.sample',
+    label: 'Imported',
+    available: true,
+    requires_choice: true,
+  })
   await page.route('**/api/models', (route) => route.fulfill({ json: models }))
   await page.route('**/api/narrators', (route) =>
     route.fulfill({

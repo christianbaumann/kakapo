@@ -68,11 +68,14 @@ class Narrating(WorkspaceCase):
         p = speak.find(rg.load(workspace=self.ws), PID)
         self.assertTrue(speak.narrates(p))
         f = speak.facts(p)
+        self.assertIsNone(f["fixed_voice"])
         self.assertEqual([x["id"] for x in f["presets"]][:2], ["af_heart", "af_bella"])
         # one that lists none of its voices is still no narrator
         add_plugin(self.ws, HEAD + '\n[[op]]\ncontract = "speak/1"\nlanguages = ["en"]\nsample_rate = 16000\nbatch = 1\n[op.voice]\nmodes = ["preset"]\n',
                    pid="acme.quiet", name="Acme Quiet", env=False)
-        self.assertFalse(speak.narrates(speak.find(rg.load(workspace=self.ws), "acme.quiet")))
+        quiet = speak.find(rg.load(workspace=self.ws), "acme.quiet")
+        self.assertFalse(speak.narrates(quiet))
+        self.assertIsNone(speak.fixed_voice(quiet))
 
     def test_each_voice_is_given_one_of_its_gender_and_no_two_the_same(self):
         from kakapo.tts.engine import SpeechEngine
@@ -109,6 +112,50 @@ class Narrating(WorkspaceCase):
         e.set_preset(e.speech.find().id, "Emma", "af_bella")
         again = e.synth("Good morning.", "Emma")
         self.assertNotEqual(again["path"], r["path"])  # another voice is another line
+
+
+@unittest.skipUnless(HAVE_WEB, "needs fastapi and httpx")
+class FixedVoice(WorkspaceCase):
+    """An explicitly chosen single preset reads a book in an empty workspace."""
+
+    def test_only_the_selected_single_voice_can_be_used_without_a_bank(self):
+        from fastapi.testclient import TestClient
+
+        from kakapo import config, narrators
+        from kakapo.casting import starter
+        from kakapo.studio import server
+        from kakapo.tts.engine import SpeechEngine
+
+        single = OWN.split("presets = [")[0] + 'presets = [{id = "af_heart"}]\n'
+        add_plugin(self.ws, single, pid=PID, name=NAME)
+        p = speak.find(rg.load(workspace=self.ws), PID)
+        self.assertEqual(speak.fixed_voice(p), PID)
+        self.assertFalse(starter.makes(p))
+        self.assertNotEqual(config.speech_model(), PID)
+        rows = [row for row in narrators.options(rg.load(workspace=self.ws), self.ws) if row["plugin"] == PID]
+        self.assertIsNone(narrators.in_use(rows))
+        self.assertEqual(narrators.in_use(rows, PID)["speech"], PID)
+        engine = SpeechEngine(idle_unload_s=0)
+        self.addCleanup(engine.close)
+        with TestClient(server.create_app(engine, line_checker=None)) as client:
+            self.assertEqual(client.post("/api/model", json={"speech": PID}).status_code, 200)
+            info = client.get("/api/info").json()
+            self.assertEqual((info["voices"], info["facts"]["fixed_voice"]), ([], PID))
+            book = client.post("/api/books", files={"file": ("Rain.md", "# One\n\nThe rain stopped.")}).json()
+            path = f'/api/books/{book["id"]}/chapters/1/one-voice'
+            passage = client.get(path, params={"narrator": PID}).json()["passage"]
+            self.assertEqual([line["voice"] for line in passage], [PID])
+            for invalid in ({"voice": "other"}, {"ref_id": "missing"}, {"support_ref_id": "missing"}):
+                self.assertEqual(client.post("/api/tts", json={**passage[0], **invalid}).status_code, 400)
+            got = client.post("/api/tts", json=passage[0])
+            self.assertEqual(got.status_code, 200, got.text)
+            take = got.json()
+            self.assertIsNone(take["ref_id"])
+            self.assertIsNone(take["ref_url"])
+            record = json.loads(Path(self.ws, take["path"]).with_suffix(".json").read_text())
+            self.assertEqual(record["item"]["voice"], {"preset": "af_heart"})
+            self.assertEqual(client.post("/api/tts", json={**passage[0], "volume": -3}).status_code, 200)
+            self.assertEqual(client.get("/api/info").json()["voices"], [])
 
 
 @unittest.skipUnless(HAVE_WEB, "needs fastapi and httpx")

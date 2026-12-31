@@ -1,6 +1,13 @@
 # From a model folder to a first preview
 
-Agreed design for [issue #34](https://github.com/xiaozealer/kakapo/issues/34). This document describes proposed behavior. The Settings layout fix ships independently.
+Design for [issue #34](https://github.com/xiaozealer/kakapo/issues/34). The implementation covers folder setup, Settings, one-voice reading and verified program reuse. External audio servers still require a compatible provider adapter.
+
+## Implementation notes
+
+- [Local setup](../../src/kakapo/runtime/local_setup.py) derives shared component identities from the selected builds and locks. The scan returns the components on each result for independent inspection. Matching IDs refer to the same setup work. The UI counts those IDs once. A completed registration survives a later installation failure.
+- [Program inventories](../../scripts/program_inventory.py) describe the files that can be imported for a supported build. The [copy operation](../../src/kakapo/runtime/program_bundles.py) checks them against the provider's trusted archive digest. Installed Python packages vary by platform. The review leaves their size unknown when no reliable estimate exists.
+- [Audio selections](../../src/kakapo/runtime/external.py) retain compatible tests from earlier releases. A new external chat selection needs [evidence](../../src/kakapo/runtime/chat_discovery.py) from a bounded test with the selected worker. Cancelling during configuration validation takes effect after the validation process returns.
+- [One-voice reading](../../src/kakapo/studio/book_workflow.py) uses the existing text splitter without calling a language model. A provider can offer one fixed voice when the package explicitly identifies one speaker or the provider exposes a single preset. Saved lines retain their voice ID. When switching to a different model, choose a replacement voice for those lines.
 
 **Success means someone with a compatible local voice can hear a passage from a prose book without visiting Runtimes, installing an external agent or choosing an LLM.** Someone with no compatible files should leave the scan knowing what failed and what to try.
 

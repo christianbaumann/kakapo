@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import LocalServer from './LocalServer.vue'
-import HardwareBadge from './HardwareBadge.vue'
+import LocalSetup from './LocalSetup.vue'
+import type { ImportRequest } from './reveal'
+import { runtimeName } from './runtimes'
 import FolderField from './FolderField.vue'
-import { commands, type LocalModels, type ModelRow, type Role } from './catalog'
+import { commands, type LocalModels, type ModelRow } from './catalog'
 import {
   scanFolder,
   type Scan,
   inspectFolder,
-  addExternal,
+  type ScanReason,
   useLocalJob,
   type Inspection,
 } from './localModels'
@@ -17,21 +19,33 @@ import type { ModelRoles } from './modelRoles'
 import { local as localized } from '../../api/shared'
 
 const props = defineProps<{
-  request?: { repo: string; role?: Role }
+  request?: ImportRequest
   lang: 'en' | 'zh'
   busy: boolean
   selection: ModelRoles
   servers: ModelRow[]
+  requestedAction?: 'server'
 }>()
-const emit = defineEmits<{ connected: [id: string]; show: [id: string] }>()
+const emit = defineEmits<{
+  connected: [id: string]
+  show: [id: string]
+  chatServer: []
+  browse: []
+  runtimes: [id?: string | null]
+  updated: []
+}>()
 const ui = (en: string, zh: string) => (props.lang === 'zh' ? zh : en)
 const local = ref<LocalModels>()
 const target = ref('')
-const role = ref<Role>(props.request?.role ?? 'assistant')
-const path = ref('')
+let selectedRow: HTMLButtonElement | undefined
+let selectedKey: string | undefined
+const review = ref<HTMLElement>()
+const list = ref<HTMLElement>()
+const serverChoices = ref<HTMLDetailsElement>()
+const working = ref(false)
+const path = ref(props.request?.folder ?? '')
 const checking = ref(false)
-const applied = ref(false)
-const { current, fraction, error, fail, follow, cancel } = useLocalJob()
+const { error, fail } = useLocalJob()
 const inspected = ref<Inspection>()
 const results = ref<Scan>()
 const filter = ref('')
@@ -43,8 +57,78 @@ const matches = computed(() =>
       .includes(filter.value.toLowerCase().trim()),
   ),
 )
-const language = ref('')
-const name = ref('')
+const reasons = computed(
+  () =>
+    ({
+      ready: ui('Ready to test', '可测试'),
+      needs_components: ui('Needs setup', '需要安装'),
+      registered: ui('In My models', '已添加'),
+      incomplete: ui('Missing files', '缺少文件'),
+      chat_needs_server: ui('Possible chat models', '可能是对话模型'),
+      unavailable_here: ui('Unavailable here', '当前设备不可用'),
+      unrecognized: ui('Unrecognized', '无法识别'),
+    }) satisfies Record<ScanReason, string>,
+)
+const groups = computed(() => {
+  const byReason = new Map<ScanReason, Inspection[]>()
+  for (const item of matches.value) {
+    const key = item.reason
+    if (!byReason.has(key)) byReason.set(key, [])
+    byReason.get(key)!.push(item)
+  }
+  return (Object.keys(reasons.value) as ScanReason[]).flatMap((reason) => {
+    const rows = byReason.get(reason)
+    if (!rows) return []
+    const needed = new Set(rows.flatMap((m) => m.components.filter((c) => !c.ready).map((c) => c.id)))
+    return [{ reason, rows, needed: needed.size }]
+  })
+})
+const canUse = computed(() =>
+  groups.value.some((g) =>
+    g.rows.some((m) => m.next_actions.includes('review') || m.next_actions.includes('open')),
+  ),
+)
+const offersChat = computed(() => matches.value.some((m) => m.next_actions.includes('chat_server')))
+const label = (m: Inspection) =>
+  [task(m.task), m.runtime_name && runtimeName(m.runtime_name), m.bytes && fileSize(m.bytes)]
+    .filter(Boolean)
+    .join(' · ')
+const keyOf = (m: Inspection) => JSON.stringify([m.folder, m.package, m.filename, m.name])
+async function back() {
+  inspected.value = undefined
+  error.value = ''
+  await nextTick()
+  const row = Array.from(list.value?.querySelectorAll<HTMLElement>('[data-result]') ?? []).find(
+    (candidate) => candidate.dataset.result === selectedKey,
+  )
+  const control = selectedRow?.isConnected ? selectedRow : row?.querySelector('button')
+  ;(control ?? list.value)?.focus()
+}
+async function changed() {
+  emit('updated')
+  const folder = path.value.trim()
+  const last = results.value
+  if (!last || last.models.length < 2) return
+  try {
+    const fresh = await scanFolder(folder)
+    if (!disposed && results.value === last && path.value.trim() === folder) results.value = fresh
+  } catch (reason) {
+    fail(reason)
+  }
+}
+watch(
+  () => props.requestedAction,
+  async (action) => {
+    if (action === 'server') {
+      await nextTick()
+      if (serverChoices.value) {
+        serverChoices.value.open = true
+        serverChoices.value.querySelector('summary')?.focus()
+      }
+    }
+  },
+  { immediate: true },
+)
 const audio = computed(() => local.value?.audio.find((m) => m.id === target.value))
 const cached = computed(() => {
   if (audio.value) return audio.value.paths.map((folder) => ({ label: audio.value!.repo, folder }))
@@ -62,7 +146,7 @@ const cached = computed(() => {
   }))
   return [...chat, ...snapshots].sort((a, b) => a.label.localeCompare(b.label))
 })
-const disabled = computed(() => props.busy || props.selection.saving || checking.value)
+const disabled = computed(() => props.busy || props.selection.saving || checking.value || working.value)
 const offline = computed(() => !!audio.value && !!local.value?.offline)
 const task = (kind: Inspection['task']) =>
   kind
@@ -110,23 +194,22 @@ watch(target, () => {
 })
 watch([target, path], () => {
   error.value = ''
-  applied.value = false
   inspected.value = undefined
   results.value = undefined
   filter.value = ''
 })
-watch(role, () => {
-  applied.value = false
-})
 function onCopyToggle(event: Event) {
   if (!(event.target as HTMLDetailsElement).open) target.value = ''
 }
-async function submit(selected?: Inspection) {
+async function submit(selected?: Inspection, event?: Event) {
+  if (event?.currentTarget instanceof HTMLButtonElement) {
+    selectedRow = event.currentTarget
+    selectedKey = selected && keyOf(selected)
+  }
   const folder = path.value.trim()
   if (!folder || disabled.value || offline.value) return
   checking.value = true
   error.value = ''
-  applied.value = false
   inspected.value = undefined
   try {
     if (audio.value) {
@@ -148,37 +231,8 @@ async function submit(selected?: Inspection) {
         : await inspectFolder(selected?.folder ?? folder, selected?.package ?? undefined)
     if (disposed || path.value.trim() !== folder) return
     inspected.value = result
-    language.value = ''
-    name.value = result.name
-  } catch (err) {
-    fail(err)
-  } finally {
-    checking.value = false
-  }
-}
-async function useFiles() {
-  const info = inspected.value
-  if (!info?.token || disabled.value || info.status !== 'ready') return
-  error.value = ''
-  checking.value = true
-  try {
-    if (info.task === 'chat') {
-      const result = await commands.localChat(info.folder)
-      if (disposed || props.busy || info !== inspected.value) return
-      await props.selection.apply(role.value, result.folder)
-      applied.value = !props.selection.error
-    } else {
-      const result = await follow(
-        await addExternal(
-          info.token,
-          name.value.trim(),
-          info.needs_language ? language.value.trim().toLowerCase() : undefined,
-        ),
-      )
-      if (!result?.id) return
-      await commands.refreshPluginModels()
-      if (!disposed) emit('show', result.id)
-    }
+    await nextTick()
+    review.value?.focus()
   } catch (err) {
     fail(err)
   } finally {
@@ -219,7 +273,7 @@ async function useFiles() {
         @click="submit()"
       >
         {{
-          checking && !current
+          checking
             ? ui('Checking…', '正在检查…')
             : audio
               ? ui('Verify and copy', '验证并复制')
@@ -245,16 +299,10 @@ async function useFiles() {
         }}
       </span>
       <template v-if="results.models.length > 1">
-        <button
-          v-if="inspected"
-          type="button"
-          class="linkbtn"
-          :disabled="disabled"
-          @click="inspected = undefined"
-        >
+        <button v-if="inspected" type="button" class="linkbtn" :disabled="disabled" @click="back">
           {{ ui('Back to results', '返回扫描结果') }} ({{ results.models.length }})
         </button>
-        <template v-else>
+        <div v-show="!inspected" class="scan-results">
           <input
             v-if="results.models.length > 5"
             v-model="filter"
@@ -263,117 +311,148 @@ async function useFiles() {
             :placeholder="ui('Filter results', '筛选结果')"
             :aria-label="ui('Filter results', '筛选结果')"
           />
-          <span class="small" role="status">{{ matches.length }} {{ ui('results', '项结果') }}</span>
-          <div class="matches">
-            <div v-for="m in matches" :key="m.folder + (m.package || m.name)" class="match">
-              <div>
-                <b>{{ m.name }}</b>
-                <span class="hint">{{
-                  [task(m.task), m.runtime_name, m.bytes && fileSize(m.bytes)].filter(Boolean).join(' · ')
-                }}</span>
-                <span class="hint">{{ m.folder }} {{ m.filename }}</span>
-                <span v-if="m.problem" class="small warn">{{ localized(m.problem) }}</span>
-                <span v-else-if="!m.runtime_ready" class="hint">{{
-                  ui('Needs runtime', '需安装运行环境')
-                }}</span>
-              </div>
-              <button v-if="m.existing" type="button" class="linkbtn" @click="emit('show', m.existing)">
-                {{ ui('In My models', '已添加') }}
-              </button>
-              <button
-                v-else-if="m.status !== 'unsupported'"
-                type="button"
-                class="btn"
-                :disabled="disabled"
-                @click="submit(m)"
-              >
-                {{ m.status === 'ready' ? ui('Review', '查看') : ui('Missing files', '缺少文件') }}
-              </button>
-            </div>
+          <div class="summary small" role="status">
+            <span v-if="!matches.length">{{ ui('No matching files', '无匹配文件') }}</span>
+            <span v-for="group in groups" :key="group.reason"
+              >{{ reasons[group.reason] }} · {{ group.rows.length }}</span
+            >
           </div>
-        </template>
+          <template v-if="matches.length && !canUse">
+            <button v-if="offersChat" class="btn" type="button" @click="emit('chatServer')">
+              {{ ui('Connect a local chat server', '连接本机对话服务') }}
+            </button>
+            <button
+              v-else-if="matches.some((m) => m.next_actions.includes('locate'))"
+              class="linkbtn"
+              type="button"
+              @click="
+                submit(
+                  matches.find((m) => m.next_actions.includes('locate')),
+                  $event,
+                )
+              "
+            >
+              {{ ui('Show missing files', '查看缺少的文件') }}
+            </button>
+            <button v-else class="linkbtn" type="button" @click="emit('browse')">
+              {{ ui('Browse compatible models', '浏览兼容模型') }}
+            </button>
+          </template>
+          <div class="matches" ref="list" tabindex="-1">
+            <section v-for="group in groups" :key="group.reason">
+              <div v-if="group.needed" class="hint">
+                {{
+                  ui(
+                    `Required components · ${group.needed}. Shared components install once.`,
+                    `${group.rows.length} 个模型共需 ${group.needed} 个组件，共享组件只安装一次。`,
+                  )
+                }}
+              </div>
+              <div v-for="m in group.rows" :key="keyOf(m)" :data-result="keyOf(m)" class="match">
+                <div>
+                  <b>{{ m.name }}</b>
+                  <span class="hint">{{ label(m) }}</span>
+                  <span v-if="m.problem" class="small warn">{{ localized(m.problem) }}</span>
+                  <details>
+                    <summary class="small">{{ ui('File details', '文件详情') }}</summary>
+                    <span class="hint">{{ m.folder }} {{ m.filename }}</span>
+                  </details>
+                </div>
+                <button
+                  v-if="m.next_actions.includes('setup')"
+                  type="button"
+                  class="btn"
+                  :disabled="disabled"
+                  @click="submit(m, $event)"
+                >
+                  {{
+                    m.reason === 'needs_components'
+                      ? ui('Review setup', '查看安装项')
+                      : ui('Review', '查看')
+                  }}
+                </button>
+                <button
+                  v-else-if="m.existing"
+                  type="button"
+                  class="linkbtn"
+                  @click="emit('show', m.existing)"
+                >
+                  {{ ui('In My models', '已添加') }}
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="linkbtn"
+                  :disabled="disabled"
+                  @click="submit(m, $event)"
+                >
+                  {{ m.reason === 'incomplete' ? ui('Missing files', '缺少文件') : ui('Details', '详情') }}
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
       </template>
     </template>
-    <section v-if="inspected" class="review">
+    <section v-if="inspected" class="review" ref="review" tabindex="-1">
       <b>{{ inspected.name }}</b>
-      <span v-if="inspected.task" class="hint"
-        >{{ task(inspected.task) }} · {{ inspected.runtime_name }} · {{ fileSize(inspected.bytes) }}</span
-      >
+      <span v-if="inspected.task" class="hint">{{ label(inspected) }}</span>
       <span v-if="inspected.problem" class="small warn">{{ localized(inspected.problem) }}</span>
       <span v-if="inspected.missing.length" class="small">{{ inspected.missing.join(', ') }}</span>
       <span class="hint">{{ inspected.folder }} {{ inspected.filename }}</span>
+      <LocalSetup
+        v-if="inspected.next_actions.includes('setup')"
+        :info="inspected"
+        :lang="lang"
+        :busy="busy"
+        :role="request?.role"
+        :selection="selection"
+        @show="emit('show', $event)"
+        @updated="changed"
+        @working="working = $event"
+        @recheck="submit(inspected)"
+        @runtimes="emit('runtimes', $event)"
+      />
       <button
-        v-if="inspected.existing"
+        v-else-if="inspected.existing"
         type="button"
         class="linkbtn"
         @click="emit('show', inspected.existing)"
       >
         {{ ui('Show in My models', '在我的模型中查看') }}
       </button>
-      <template v-else-if="inspected.status === 'ready'">
-        <HardwareBadge :hardware="inspected.hardware" />
-        <span v-if="!inspected.runtime_ready" class="hint">{{
-          ui('Runtime setup requires a separate download.', '运行环境需单独下载。')
-        }}</span>
-        <label v-if="inspected.task === 'chat'" class="small"
-          >{{ ui('Use for', '用于') }}
-          <select v-model="role" class="field" :disabled="disabled">
-            <option v-for="(label, id) in selection.names" :key="id" :value="id">{{ label }}</option>
-          </select></label
-        >
-        <template v-else>
-          <label class="small"
-            >{{ ui('Library name', '模型名称')
-            }}<input class="field" v-model="name" maxlength="80" :disabled="disabled"
-          /></label>
-          <label v-if="inspected.needs_language" class="small"
-            >{{ ui('Language code', '语言代码')
-            }}<input class="field" v-model="language" placeholder="en" maxlength="3" :disabled="disabled"
-          /></label>
-          <span class="hint">{{
-            ui(
-              'Kakapo will check the files without copying them. Test the model in My models before using it.',
-              'Kakapo 会检查文件且不复制。使用前请在“我的模型”中测试。',
-            )
-          }}</span>
-        </template>
-        <template v-if="current">
-          <span class="hint" role="status">{{ ui('Checking files…', '正在核对文件…') }}</span>
-          <progress :value="fraction" max="1" :aria-label="ui('Checking files', '核对文件')" /><button
-            type="button"
-            class="linkbtn"
-            @click="cancel"
-          >
-            {{ ui('Cancel', '取消') }}
-          </button>
-        </template>
-        <button
-          v-else
-          type="button"
-          class="btn primary"
-          :disabled="
-            disabled ||
-            (inspected.needs_language && !/^[a-z]{2,3}$/i.test(language.trim())) ||
-            (inspected.task !== 'chat' && !name.trim())
-          "
-          @click="useFiles"
-        >
-          {{
-            checking
-              ? ui('Checking…', '正在检查…')
-              : inspected.task === 'chat'
-                ? ui('Use this folder', '使用此目录')
-                : ui('Add to library', '添加到我的模型')
-          }}
-        </button>
-      </template>
+      <button
+        v-else-if="inspected.next_actions.includes('chat_server')"
+        type="button"
+        class="btn"
+        @click="emit('chatServer')"
+      >
+        {{ ui('Connect a local chat server', '连接本机对话服务') }}
+      </button>
+      <button
+        v-else-if="inspected.next_actions.includes('rescan')"
+        type="button"
+        class="btn"
+        :disabled="disabled"
+        @click="submit()"
+      >
+        {{ ui('Rescan after adding missing files', '补齐文件后重新扫描') }}
+      </button>
+      <button
+        v-if="inspected.next_actions.includes('browse')"
+        type="button"
+        class="btn"
+        @click="emit('browse')"
+      >
+        {{ ui('Browse compatible models', '浏览兼容模型') }}
+      </button>
     </section>
     <span v-if="error" class="small warn" role="alert">{{ error }}</span>
-    <span v-else-if="applied" class="small ok" role="status">{{
-      ui('Using this folder.', '已使用此目录。')
-    }}</span>
-    <details v-if="servers.length">
+    <details ref="serverChoices">
       <summary class="small">{{ ui('Connect a local server', '连接本机服务器') }}</summary>
+      <button class="linkbtn" type="button" @click="emit('chatServer')">
+        {{ ui('Use a local chat server…', '使用本机对话服务…') }}
+      </button>
       <section
         v-for="s in servers"
         :key="s.id"
@@ -447,6 +526,16 @@ async function useFiles() {
   flex: 1 1 210px;
   min-width: 0;
 }
+.scan-results {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.summary {
+  display: flex;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+}
 .matches {
   max-height: 38vh;
   overflow: auto;
@@ -483,7 +572,7 @@ details[open] > summary {
   padding: 12px;
   background: var(--insp);
 }
-.import-local label .field {
+.import-local :deep(label .field) {
   display: block;
   width: 100%;
   margin-top: 4px;

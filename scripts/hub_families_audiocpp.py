@@ -276,6 +276,11 @@ def all_rows(spec: dict, lic: dict) -> list:
             row["instruct"] = bool(option(spec, "instruct")) or "style_control" in flat
             row["speed"] = bool(option(spec, "speed"))
             row["ref_text"] = bool(option(spec, "reference_text")) or "reference_text" in flat
+            # Only plain TTS may be checked for a single built-in voice. Local inspection
+            # still requires a positive speaker count from the package itself.
+            if (tasks == {"tts"} and "tts" in caps and not set(speech) & {"speaker_reference", "multi_speaker", "voice_design"}
+                    and not voices and not row["ref_text"] and not row["instruct"] and not any("voice" in n or "speaker" in n for n in names)):
+                row["check_speakers"] = True
             for route in (r for r in SPEAK_ROUTES if r in routes and "tts" in tasks and row["clone"]):  # it sings in the voice of a clip
                 after.append((kind, f"{spec['family']}_{route}", {**row, "name": f"{row['name']} ({route.replace('_', ' ')})",
                                                                 "family": spec["family"], "task": "tts", "route": route, "sings": True,
@@ -369,11 +374,12 @@ def table(specs: Path, md: str, version: str) -> str:
              "# safe tuning settings from them when asked (runtime/runtime_settings.py), so they are not copied here.",
              'runtime = "audio.cpp"', f'version = "{version}"', 'specs = "audio.cpp/model_specs"', 'specs_in = "program"', "",
              "[local_gguf]", 'architecture = "audiocpp"', 'family_key = "audiocpp.model_spec.family"',
+             'embedded_files = "audiocpp.embedded_files"',
              # LiquidAI's original GGUF architectures, checked from Q8_0 file headers.
              'alternative_architectures = { lfm2_audio = "lfm2", lfm3_audio = "lfm3" }',
              'non_runtime_files = ["LICENSE", "NOTICE", "README.md", "UPSTREAM.md", "SHA256SUMS"]', ""]
     keys = ("name", "ref", "family", "package", "repo", "gated", "files", "folder", "path", "session", "precision", "task", "route",
-            "prompt_as", "length", "langs", "lang_codes", "clone", "ref_text", "instruct", "speed", "voices", "default_voice", "words",
+            "prompt_as", "length", "langs", "lang_codes", "clone", "ref_text", "instruct", "speed", "check_speakers", "voices", "default_voice", "words",
             "lyrics", "sings", "pitch_as", "pitch_integer", "pitch_min", "pitch_max",
             "least_s", "most_s", "voice_langs", "voice_genders", "voice_accents", "options", "status", "licence", "commercial", "upstream")
     pkeys = ("name", "ref", "package", "repo", "gated", "files", "folder", "path", "session", "precision", "own_licence")

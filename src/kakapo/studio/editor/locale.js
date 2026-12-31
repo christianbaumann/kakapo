@@ -29,6 +29,8 @@ const tand = a => a.length < 2 ? a.join("") : tj(a.slice(0, -1)) + t(" and ") + 
 // where they hold names or numbers ({1}, {2}: the groups); any other message is shown as it is
 const srv = (re, key) => [new RegExp("^" + re + "$", "s"), key];
 const SRV = [
+  srv("Chapter (\\d+) already has lines with their own voices\\. One voice only reads a chapter without lines\\.", "Chapter {1} already has lines with their own voices. One voice only reads a chapter without lines."),
+  srv("The voice (.+) is not in this voice bank\\. Choose another narrator\\.", "The voice {1} is not in this voice bank. Choose another narrator."),
   srv("Listen for (.+)\\. The emotion model leaned toward (.+)\\.", "Listen for {1}. The emotion model leaned toward {2}."),
   srv("Check the review request field (.+)\\.", "Check the review request field {1}."),
   srv("This workflow cannot check (.+)\\.", "This workflow cannot check {1}."),
@@ -101,6 +103,8 @@ const SRV = [
 ];
 // the server's own messages, word for word (errors, job stages and messages, model descriptions): translated when known
 const SERVER_TEXT = new Set([
+  "Reading with one voice does not cast or direct.", "splitting into lines for one voice",
+  "This speech model only speaks in its own voice. Choose that voice or another speech model.",
   "This take is no longer on the clip.", "Keep at least one take on the clip.", "No other take can play within this clip’s trim.",
   "The converted vocal is nearly silent. Try another reference or conversion model.",
   "No clear audio in the source vocal. Choose another preview start or a different clip.",

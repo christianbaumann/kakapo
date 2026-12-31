@@ -24,7 +24,7 @@ import Models from './features/models/Models.vue'
 import ModelSearch from './features/models/ModelSearch.vue'
 import { catalog, hub, type Resume } from './features/models/catalog'
 import NarratorSetup from './features/models/NarratorSetup.vue'
-import { revealModel } from './features/models/reveal'
+import { revealModel, revealRole } from './features/models/reveal'
 import { narrationTargets, reviewed, resolved } from './features/production/inbox'
 import { syncStrip } from './features/production/workspace'
 
@@ -100,8 +100,10 @@ export const surfaces = {
   resetModels() {
     clear(get('setuplist'))
     revealModel('')
+    revealRole()
   },
   revealModel,
+  revealRole,
   hub() {
     draw(get('hubknown'), h(ModelSearch, { view: hub() }))
   },

@@ -21,7 +21,8 @@ def make_studio(tmp_path):
                              bank_name="tests", pace={"gap_same": .2, "gap_change": .45},
                              speech=SimpleNamespace(facts=lambda: {"speed": True}))
     runner = SimpleNamespace(uses=lambda *a, **kw: False)
-    workflow = SimpleNamespace(engine=engine, shelf=shelf, plans=SimpleNamespace(store=shelf.chapters.store), runner=runner)
+    workflow = SimpleNamespace(engine=engine, shelf=shelf, plans=SimpleNamespace(store=shelf.chapters.store), runner=runner,
+                               voices=lambda: list(engine.bank), narrator=lambda: engine.narrator())
     app = SimpleNamespace(workflow=workflow, url_of=lambda p: "/audio?path=" + str(p),
                           context=dict(book=bid, chapter=1, line=2, workspace="script", lang="en"))
     for n in (1, 2):

@@ -58,7 +58,7 @@ def makes(p) -> bool:
     """Whether a plugin can make the starter voices here: it designs(), or it narrates in voices of its own."""
     from kakapo.services import speak
 
-    return designs(p) or (speak.narrates(p) and speak.own_voices(p.manifest.op(speak.OP)))
+    return designs(p) or (speak.narrates(p) and speak.own_voices(p.manifest.op(speak.OP)) and not speak.fixed_voice(p))
 
 
 def _order(p):

@@ -130,7 +130,7 @@ async function loadSample() {  // the sample chapter belongs to the audiobook's 
   }
   showTitle();
 }
-const voiceName = v => v === "NARRATOR" ? t("Narrator") : v;
+const voiceName = v => v === "NARRATOR" ? t("Narrator") : v && v === fixedVoice() ? INFO.facts.name : v;
 function voiceMeta(v) {
   return (v.name === INFO.narrator && v.name !== "NARRATOR" ? t("narrator") + " · " : "")
     + (v.designed ? `${t("designed")}${v.designed.flag && v.designed.flag.length ? " (" + t("check it") + ")" : ""} · ${tn(v.refs, "1 clip", "{n} clips")}${v.designed.title ? " · " + v.designed.title : v.designed.extra ? " · " + t("shared extra") : ""}`

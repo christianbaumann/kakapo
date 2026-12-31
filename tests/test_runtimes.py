@@ -897,6 +897,12 @@ class AudioCppRuntime(unittest.TestCase):
         self.assertEqual((row["path"], row["folder"], row["voices"], row["default_voice"], row["lang_codes"], row["clone"]),
                          ("X-GGUF/x.gguf", "X-GGUF", ["af_a", "zm_b"], "af_a", {"en": "en-us"}, False))
         self.assertEqual(row["voice_langs"]["z"], "zh")
+        fixed = {**spec, "options": {"request": [{"name": "speed"}]}, "capabilities": {"tts": ["long_form"]}}
+        self.assertTrue(gen.rows(fixed, {})["speak"]["check_speakers"])
+        for metadata in ({}, {"tts": ["long_form", "multi_speaker"]}, {"tts": ["long_form", "voice_design"]}):
+            self.assertNotIn("check_speakers", gen.rows({**fixed, "capabilities": metadata}, {})["speak"])
+        for selector in ("voice_id", "speaker", "voice_samples"):
+            self.assertNotIn("check_speakers", gen.rows({**fixed, "options": {"request": [{"name": selector}]}}, {})["speak"])
         video = {**spec, "tasks": ["sfx"], "options": {"request": [{"name": "duration_sec"}, {"name": "num_frames"}]}}
         self.assertEqual(gen.rows(video, {}), {})  # one that makes pictures is not the studio's
         several = {**spec, "packages": [{"id": "x_q8", "default": True, "files": ["X-GGUF/x-q8.gguf", "X-GGUF/codec.gguf", "X-GGUF/cfg.json"]},
@@ -1163,6 +1169,21 @@ class AudioCppWorker(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"espeakng_loader": None}):
             self.assertEqual(w.espeak(tmp), {})
         self.assertIn("espeakng-loader==", (rg.BUNDLED / AC / "locks" / "all.txt").read_text())
+
+    def test_espeak_paths_are_passed_only_to_sessions_that_declare_them(self):
+        w, x, tmp, weights = self.load("piper_tts", "speak/1")
+        folder = tmp / "program" / "audio.cpp" / "model_specs"
+        folder.mkdir()
+        fields = [{"name": key, "type": "path"} for key in ("espeak_library_path", "espeak_data_path")]
+        (folder / "piper_tts.json").write_text(json.dumps({"options": {"session": fields}}))
+        env = {"AUDIOCPP_ESPEAK_LIBRARY": "/runtime/voice library", "AUDIOCPP_ESPEAK_DATA": "/runtime/espeak-ng-data"}
+        with mock.patch.dict(os.environ, env):
+            x.load(weights, "", str(tmp), {}, lambda f=None, s=None: None)
+        argv = json.loads(self.log.read_text().splitlines()[0])["argv"]
+        self.assertEqual([argv[i + 1] for i, arg in enumerate(argv) if arg == "--session-option"],
+                         ["piper_tts.espeak_library_path=/runtime/voice library", "piper_tts.espeak_data_path=/runtime/espeak-ng-data"])
+        self.assertEqual(w.espeak_session(None, env), {})
+        self.assertEqual(w.espeak_session({"options": {"session": fields[:1]}}, env), {"piper_tts.espeak_library_path": "/runtime/voice library"})
 
     def test_a_server_that_stops_as_it_starts_says_why(self):
         w, x, tmp, weights = self.load("kokoro_tts", "speak/1", mode="die")

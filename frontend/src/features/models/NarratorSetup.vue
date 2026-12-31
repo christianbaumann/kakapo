@@ -18,7 +18,11 @@ const accepted = ref(false)
 const busy = ref(false)
 const choice = computed(() => view.value?.options.find((o) => o.plugin === picked.value))
 const downloads = computed(
-  () => choice.value?.way === 'download' && !choice.value.ready && !choice.value.setting_up,
+  () =>
+    choice.value?.way === 'download' &&
+    !choice.value.needs_test &&
+    !choice.value.ready &&
+    !choice.value.setting_up,
 )
 const size = (mb: number) =>
   mb >= 100 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`
@@ -89,6 +93,7 @@ const action = computed(() => {
   const o = choice.value
   if (!o) return ui('Choose a narrator', '选择旁白模型')
   if (o.setting_up) return ui('Show progress', '查看进度')
+  if (o.needs_test) return ui('Test in Models…', '在模型中测试…')
   if (o.ready) return tr('Use for narration')
   if (o.way === 'server') return ui('Connect…', '连接…')
   return o.download_mb ? ui('Download and use', '下载并使用') : ui('Set up and use', '安装并使用')
@@ -112,6 +117,11 @@ function skip() {
 async function go() {
   const o = choice.value
   if (!o || busy.value || (downloads.value && !accepted.value)) return
+  if (o.needs_test) {
+    dialog.value?.close()
+    await api.showPlugin(o.plugin)
+    return
+  }
   if (o.ready) {
     busy.value = true
     error.value = ''

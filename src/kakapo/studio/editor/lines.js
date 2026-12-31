@@ -77,7 +77,7 @@ function render() {
   if (!L.length) {
     studioUI.clearActions();
     box.dataset.mode = ""; box.dataset.n = "0";
-    box.innerHTML = !INFO.voices.length ? emptyState("person", t("This voice bank is empty"),
+    box.innerHTML = !INFO.voices.length && !(MODE === "book" && fixedVoice()) ? emptyState("person", t("This voice bank is empty"),
         starterCan() ? t("Make three starter voices to begin with, record yourself reading for half a minute, or add recordings you have. Or load a bank that was saved to a file.")
           : t("Record yourself reading for half a minute, or add recordings you have. Or load a bank that was saved to a file."),
         (starterCan() ? `<button class="btn primary" onclick="starterVoices()">${ic("sparkles")}${t("Make Starter Voices…")}</button>` : "")

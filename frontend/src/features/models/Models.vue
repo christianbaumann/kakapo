@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cloud, onThisComputer } from '../assistant/cloud'
 import { namePrefixes } from '../../api/names'
 import SettingsNavigation from './SettingsNavigation.vue'
 import Extensions from './Extensions.vue'
@@ -9,12 +10,14 @@ import ChatHub from './ChatHub.vue'
 import LocalImport from './LocalImport.vue'
 import { useModelStorage, fileSize } from './modelStorage'
 import Runtimes from './Runtimes.vue'
+import { runtimeFocus } from './runtimeManager'
 import type { Role } from './catalog'
 import { ref, computed, nextTick, reactive, watch } from 'vue'
 import {
   RefreshCw,
   CloudDownload,
   HardDrive,
+  Server,
   ChevronDown,
   Plus,
   ChevronLeft,
@@ -54,8 +57,35 @@ const props = defineProps<{ view: ReturnType<typeof catalog>; lang: 'en' | 'zh' 
 const hub = ref<InstanceType<typeof ChatHub>>()
 const ui = (en: string, zh: string) => (props.lang === 'zh' ? zh : en)
 const adding = ref(false)
+const requestedAction = ref<'server'>()
+function showServerConnections() {
+  showAdd(true, true)
+  requestedAction.value = 'server'
+}
+function showRuntime(id?: string | null) {
+  runtimeFocus.value = id ? { runtime: id } : null
+  section.value = 'runtimes'
+}
+function showSpeechModels() {
+  showAdd(false)
+  section.value = 'library'
+}
+function openCloudChat() {
+  if (options.dirty.value || options.saving.value || selection.saving) return
+  const sheet = document.querySelector<HTMLDialogElement>('#setupsheet[open]')
+  if (!sheet) return
+  sheet.close()
+  window.dispatchEvent(new CustomEvent('studio:assistant', { detail: { cloud: true } }))
+}
+function showChatServer() {
+  selection.error = ''
+  selection.connecting = true
+  section.value = 'ai'
+  void nextTick(() => document.querySelector<HTMLInputElement>('#setupsheet .chat-server input')?.focus())
+}
 function showAdd(add: boolean, local = false) {
   localImportRequest.value = undefined
+  requestedAction.value = undefined
   adding.value = add
   if (add) connected.value = ''
   discover.value = false
@@ -110,12 +140,15 @@ watch(localImportRequest, async (request) => {
   adding.value = true
   cleanup.value = discover.value = false
   query.value = ''
+  requestedAction.value = undefined
   importSession.value++
   importing.value = true
   await nextTick()
-  focusRow(library.value?.querySelector<HTMLElement>('.import-local'))
+  if (!request.repo) library.value?.querySelector<HTMLInputElement>('.import-local .picker input')?.focus()
+  else focusRow(library.value?.querySelector<HTMLElement>('.import-local'))
 })
 function togglePanel(panel: 'importing' | 'discover') {
+  requestedAction.value = undefined
   importing.value = panel === 'importing' && !importing.value
   discover.value = panel === 'discover' && !discover.value
 }
@@ -128,6 +161,7 @@ const storage = useModelStorage(
 )
 function refresh() {
   storage.notice = ''
+  void storage.refresh()
   void selection.refresh()
   void api.refreshPluginModels()
 }
@@ -160,7 +194,7 @@ function reveal(id: string, folder?: string) {
 const settings = ref<InstanceType<typeof ModelOptions>>()
 // A link can arrive while the library is already open with a restrictive filter.
 watch(revealedModel, (id) => {
-  if (id) {
+  if (id && section.value !== 'defaults') {
     showAdd(!props.view.groups.some((g) => g.rows.some((r) => r.id === id && onDisk(r))))
   }
 })
@@ -203,6 +237,14 @@ function runtimeChanged(uses?: 'chat' | 'plugins') {
   void selection.refresh()
 }
 const options = useModelOptions(() => selection.data)
+// openSetup(task, 'defaults', plugin) may arrive before profiles do.
+watch([revealedModel, options.profiles, settings], ([id]) => {
+  if (!id || section.value !== 'defaults' || options.dirty.value) return
+  const row = props.view.groups.flatMap((g) => g.rows).find((r) => r.id === id)
+  if (!settings.value?.modelKey(id, row?.folder)) return
+  revealedModel.value = ''
+  reveal(id, row?.folder)
+})
 const normalize = (text: string) => text.toLowerCase().replace(/[\s._-]/g, '')
 const term = computed(() => normalize(query.value))
 function matches(...fields: string[]) {
@@ -331,7 +373,18 @@ function sizeLabel(row: Row) {
   <SettingsNavigation :adding="adding" @home="showAdd(false)" :lang="lang" :dirty="options.dirty.value" />
   <Extensions v-if="section === 'extensions'" :lang="lang" />
   <GeneralSettings v-if="section === 'general'" :lang="lang" />
+  <button class="linkbtn speech-models" v-if="section === 'speech'" type="button" @click="showSpeechModels">
+    {{ ui('Add or test a voice model…', '添加或测试语音模型…') }}
+  </button>
   <div v-show="section === 'ai'">
+    <p class="hint">
+      {{
+        ui(
+          'AI Kakapo is built in. Chat with a local model or server. For automatic casting and direction across a book, choose a local Director.',
+          'Kakapo 已内置 AI 助手。对话可使用本机模型或服务。若要自动为整本书选角和指导表演，请选择本地导演模型。',
+        )
+      }}
+    </p>
     <AssistantModel
       :selection="selection"
       :options="options"
@@ -340,7 +393,28 @@ function sizeLabel(row: Row) {
       @find="find"
       @tune="reveal"
     />
-    <button class="linkbtn tune" @click="find('assistant')">{{ words.findChat }}…</button>
+    <div class="assistant-sources">
+      <button class="linkbtn" @click="find('assistant')">{{ words.findChat }}…</button>
+      <button
+        v-if="onThisComputer()"
+        class="linkbtn"
+        :disabled="options.dirty.value || options.saving.value || selection.saving"
+        type="button"
+        @click="openCloudChat"
+      >
+        {{ cloud ? ui('Open cloud chat', '打开云端对话') : ui('Use cloud model…', '使用云端模型…') }}
+      </button>
+      <span class="hint" v-if="onThisComputer()">
+        {{
+          options.dirty.value
+            ? ui('Save or discard your model settings first.', '请先保存或撤销模型设置。')
+            : ui(
+                'Cloud access applies to one chat in a personal project. Your local choices stay in place.',
+                '云端模型仅用于个人项目中的单次对话，不更改本地设置。',
+              )
+        }}
+      </span>
+    </div>
     <label v-if="selection.data?.translation" class="translation small">
       <input
         type="checkbox"
@@ -362,10 +436,29 @@ function sizeLabel(row: Row) {
     <Runtimes v-if="section === 'runtimes'" :lang="lang" @changed="runtimeChanged" />
   </KeepAlive>
   <div v-show="section === 'defaults'">
+    <button type="button" class="linkbtn back-to-models" @click="section = 'library'">
+      <ChevronLeft :size="15" />{{ ui('My models', '我的模型') }}
+    </button>
+    <p class="hint">
+      {{
+        ui(
+          'Adjust how each model runs. Save defaults or override them for a project.',
+          '调整每个模型的运行参数，可保存默认值或为单个项目单独设置。',
+        )
+      }}
+    </p>
     <ModelOptions ref="settings" :lang="lang" :busy="view.busy || selection.saving" :options="options" />
   </div>
   <div v-show="section === 'library'">
     <div ref="library" class="library" :class="{ downloaded: !adding }">
+      <button
+        v-if="options.dirty.value"
+        class="linkbtn resume-draft"
+        type="button"
+        @click="section = 'defaults'"
+      >
+        {{ ui('Continue editing', '继续编辑') }} · {{ options.profile.value?.name }}
+      </button>
       <div class="overview">
         <template v-if="!adding">
           <span class="small" v-if="storage.report"
@@ -377,6 +470,9 @@ function sizeLabel(row: Row) {
           <span v-else />
           <button class="linkbtn" @click="showAdd(true, true)">
             <HardDrive :size="15" />{{ ui('Scan a folder', '扫描模型目录') }}
+          </button>
+          <button class="linkbtn" @click="showServerConnections">
+            <Server :size="15" />{{ ui('Connect a server', '连接服务器') }}
           </button>
           <button class="btn primary" @click="showAdd(true)">
             <Plus :size="15" />{{ ui('Add model', '添加模型') }}
@@ -405,7 +501,7 @@ function sizeLabel(row: Row) {
           </button>
         </template>
       </div>
-      <div class="model-search">
+      <div v-if="!adding || !importing" class="model-search">
         <input
           type="search"
           v-model="query"
@@ -431,12 +527,17 @@ function sizeLabel(row: Row) {
         v-if="adding && importing"
         :key="importSession"
         :request="localImportRequest"
+        :requested-action="requestedAction"
+        @updated="refresh"
         :lang="lang"
         :busy="view.busy || storage.locked || !!hub?.disabled"
         :selection="selection"
         :servers="servers"
         @connected="serverConnected"
         @show="showModel"
+        @chat-server="showChatServer"
+        @runtimes="showRuntime"
+        @browse="showAdd(true)"
       />
       <div v-show="(adding && discover) || hub?.running" class="discover-panel">
         <ChatHub
@@ -506,7 +607,7 @@ function sizeLabel(row: Row) {
               <button
                 v-if="settings?.modelKey(model.id)"
                 type="button"
-                :disabled="view.busy"
+                :disabled="view.busy || options.dirty.value || options.saving.value"
                 class="linkbtn tune"
                 @click="reveal(model.id)"
               >
@@ -571,7 +672,7 @@ function sizeLabel(row: Row) {
               <button
                 v-if="settings?.modelKey(chosen(u).id, chosen(u).folder)"
                 type="button"
-                :disabled="view.busy"
+                :disabled="view.busy || options.dirty.value || options.saving.value"
                 class="linkbtn tune"
                 @click="reveal(chosen(u).id, chosen(u).folder)"
               >
@@ -644,6 +745,23 @@ function sizeLabel(row: Row) {
   </div>
 </template>
 <style scoped>
+.assistant-sources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+  margin: 10px 0 17px;
+}
+.assistant-sources .hint {
+  flex-basis: 100%;
+}
+.speech-models,
+.resume-draft,
+.back-to-models {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
 .tune {
   font-size: 12px;
   margin-top: 4px;

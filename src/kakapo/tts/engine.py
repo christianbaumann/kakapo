@@ -268,10 +268,11 @@ class SpeechEngine(VoiceBank):
         if pitch is not None:
             raise ValueError(f"{self.model_name} has no pitch input: describe the line in words (a mood or the director's word) instead")
         r = self.synth(text, voice, ref_id=ref_id, job=job, **kw)
-        base = self.usual(voice, r["ref"]["id"], language(text, kw.get("lang")))
         got = measure(r["path"])["level"]
-        gain = round(min(GAIN_RANGE[1], max(GAIN_RANGE[0], base["level"] + volume - got)), 1)
+        # A fixed voice has no reference clip to calibrate. Adjust the unmodified line itself.
+        base = self.usual(voice, r["ref"]["id"], language(text, kw.get("lang")))["level"] if r["ref"] else got
+        gain = round(min(GAIN_RANGE[1], max(GAIN_RANGE[0], base + volume - got)), 1)
         r = self.synth(text, voice, ref_id=ref_id, job=job, gain_db=gain, **kw)
         now = measure(r["path"])["level"] if gain else got
-        return {**r, "reached": {"pitch": None, "volume": round(now - base["level"], 1), "energy": 0.0, "via": "gain", "tries": 1,
+        return {**r, "reached": {"pitch": None, "volume": round(now - base, 1), "energy": 0.0, "via": "gain", "tries": 1,
                                  "pitch_target": None, "volume_target": volume, "mood_strength": None}}

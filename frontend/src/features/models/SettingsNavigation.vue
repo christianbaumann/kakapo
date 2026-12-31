@@ -1,14 +1,6 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
-import {
-  Settings2,
-  MessagesSquare,
-  AudioLines,
-  SlidersHorizontal,
-  Library,
-  Boxes,
-  Puzzle,
-} from '@lucide/vue'
+import { computed, nextTick, watch } from 'vue'
+import { Settings2, MessagesSquare, AudioLines, Library, Boxes, Puzzle } from '@lucide/vue'
 import { settingsSection as section, type SettingsSection } from './preferences'
 import { tr } from '../../api/shared'
 const props = defineProps<{ lang: 'en' | 'zh'; dirty: boolean; adding: boolean }>()
@@ -17,32 +9,47 @@ const sections = computed(
   () =>
     ({
       general: [Settings2, ui('General', '通用')],
-      ai: [MessagesSquare, ui('AI models', 'AI 模型')],
-      speech: [AudioLines, ui('Speech', '语音合成')],
-      defaults: [SlidersHorizontal, ui('Model defaults', '模型默认值')],
       library: [Library, ui('My models', '我的模型')],
+      ai: [MessagesSquare, ui('AI assistant', 'AI 助手')],
+      speech: [AudioLines, ui('Speech', '语音合成')],
       extensions: [Puzzle, ui('Skills & plugins', '技能与插件')],
       runtimes: [Boxes, ui('Runtimes', '运行时')],
-    }) as const satisfies Record<SettingsSection, readonly [unknown, string]>,
+    }) as const satisfies Record<Exclude<SettingsSection, 'defaults'>, readonly [unknown, string]>,
 )
+let libraryScroll = 0
 watch(
   () => props.adding,
   (adding) => {
+    libraryScroll = 0
     document.getElementById('setupsheet')!.dataset.adding = String(adding)
     document.getElementById('setupbody')!.scrollTop = 0
   },
   { immediate: true },
 )
+// Legacy 'defaults' links open the editor inside My models, with one mounted draft.
+const active = computed(() => (section.value === 'defaults' ? 'library' : section.value))
+const heading = computed(() => {
+  if (section.value === 'defaults') return ui('Presets & tuning', '预设与参数')
+  if (section.value === 'library' && props.adding) return ui('Add model', '添加模型')
+  return sections.value[active.value][1]
+})
 const emit = defineEmits<{ home: [] }>()
 // Legacy speech controls remain mounted so editor refreshes never lose their bindings.
 watch(
   section,
-  (current) => {
+  (current, previous) => {
     document.getElementById('speech-settings-panel')!.hidden = current !== 'speech'
     document.getElementById('setupsheet')!.dataset.section = current
-    document.getElementById('setupbody')!.scrollTop = 0
+    const body = document.getElementById('setupbody')!
+    if (previous === 'library') libraryScroll = body.scrollTop
+    body.scrollTop = 0
+    if (current === 'library' && libraryScroll) {
+      void nextTick(() => {
+        if (section.value === current) body.scrollTop = libraryScroll
+      })
+    }
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 function navigate(id: SettingsSection) {
   if (section.value === id && id === 'library') emit('home')
@@ -52,20 +59,22 @@ function navigate(id: SettingsSection) {
 <template>
   <Teleport to="#settings-nav">
     <nav :aria-label="tr('Settings')">
-      <button
-        v-for="([icon, title], id) in sections"
-        :key="id"
-        :aria-current="section === id ? 'page' : undefined"
-        :data-section="id"
-        @click="navigate(id)"
-      >
-        <component :is="icon" :size="16" aria-hidden="true" />{{ title
-        }}<span v-if="dirty && id === 'defaults'" :title="ui('Unsaved changes', '更改未保存')">•</span>
-      </button>
+      <template v-for="([icon, title], id) in sections" :key="id">
+        <span v-if="id === 'runtimes'" class="advanced-label">{{ ui('Advanced', '高级') }}</span>
+        <button :aria-current="active === id ? 'page' : undefined" :data-section="id" @click="navigate(id)">
+          <component :is="icon" :size="16" aria-hidden="true" />{{ title
+          }}<span
+            v-if="dirty && id === 'library'"
+            aria-hidden="true"
+            :title="ui('Unsaved changes', '更改未保存')"
+            >•</span
+          >
+        </button>
+      </template>
     </nav>
   </Teleport>
   <h2 aria-live="polite">
-    {{ section === 'library' && adding ? ui('Add model', '添加模型') : sections[section][1] }}
+    {{ heading }}
   </h2>
 </template>
 <style scoped>
@@ -85,6 +94,13 @@ button {
   color: var(--label);
   font: inherit;
 }
+.advanced-label {
+  font-size: 11px;
+  color: var(--secondary);
+  border-top: 1px solid var(--sep);
+  margin-top: 10px;
+  padding: 12px 10px 4px;
+}
 button:hover {
   background: var(--hover);
 }
@@ -101,6 +117,14 @@ h2 {
   nav {
     display: flex;
     overflow-x: auto;
+  }
+  .advanced-label {
+    margin: 0 0 0 4px;
+    border-top: 0;
+    border-left: 1px solid var(--sep);
+    padding: 0 0 0 10px;
+    align-self: center;
+    white-space: nowrap;
   }
   button {
     white-space: nowrap;

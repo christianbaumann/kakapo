@@ -72,7 +72,7 @@ async function split() {  // true when the text was split
 // ---- starter voices (casting/starter.py): a bank with no voice gets three synthetic ones, designed from descriptions by
 // a speech model set up here, so a newcomer hears a line without recording anyone. INFO.starter: {ready, model, need}
 const starterCan = () => !!((INFO.starter || {}).ready || (INFO.starter || {}).need);
-const starterLang = () => { const x = ($("src") || {}).value || ""; return x.trim() ? (/[\u3400-\u9fff]/.test(x) ? "zh" : "en") : LANG === "zh" ? "zh" : "en"; };
+const starterLang = () => { const x = (MODE === "book" ? BOOKCH?.text : ($("src") || {}).value) || ""; return x.trim() ? (/[\u3400-\u9fff]/.test(x) ? "zh" : "en") : LANG === "zh" ? "zh" : "en"; };
 async function starterVoices(check) {  // true when the bank has voices afterwards
   if (INFO.voices.length) return true;
   const s = INFO.starter || {}, title = t("This voice bank has no voices yet");
