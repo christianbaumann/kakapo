@@ -1,60 +1,156 @@
 ![Kakapo · Bring your own LLM and audio models to create, edit and mix with AI Kakapo. “Clean up the dialogue, add rain and fade in the music.”](docs/media/readme/banner-en.svg)
 
-<p align="center"><strong>Describe an edit in your own words. Listen to the preview before you apply it to the timeline.</strong></p>
+<p align="center"><strong><a href="https://github.com/xiaozealer/kakapo/releases/latest">Download Kakapo</a></strong> · <a href="#quick-start">Quick start</a> · <a href="#share-a-project">Share a project</a> · <a href="#studio-tour">Studio tour</a> · <a href="#audio-gallery">Audio samples</a> · <a href="docs/USAGE.md">Guide</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README_zh-CN.md">中文</a></p>
 
-<p align="center">
-<a href="#trailer"><img width="32%" src="docs/media/readme/trailer.svg" alt="Trailer · 1:28"></a> <a href="#studio-tour"><img width="32%" src="docs/media/readme/tour.svg" alt="Full studio tour · 10:17"></a> <a href="#audio-gallery"><img width="32%" src="docs/media/readme/gallery.svg" alt="Audio gallery · 6 examples"></a>
-</p>
+Kakapo is an open-source audio studio. Bring your own LLM and audio models to edit a podcast, direct an audiobook or add sound to video. Describe the edit, listen to a preview and adjust individual clips on the timeline.
+
+## What did a snowball fight sound like in 1896?
+
+**Turn on sound.** [Louis Lumière’s film](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm) was silent. Listen for the bicycle at **0:13**.
+
+https://github.com/user-attachments/assets/7d147193-59e4-4c69-a667-9112b1a5f204
+
+**[Watch and open Snowball Fight in Kakapo ↗](https://xiaozealer.github.io/kakapo/snowball/)** · [Download project · 59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj)
+
+Mute **Metal and wheels** and replay the fall. You’ll still hear the rider hit the snow. Solo **Bicycle** to hear the tire slip, the pedal scrape and the spokes wind down.
+
+<details>
+<summary><strong>Inside the mix · 15 tracks, 252 clips</strong></summary>
+
+![Snowball Fight paused at 13.1 seconds with the bicycle sounds and metal impacts on separate tracks.](docs/media/readme/snowball-studio.jpg)
+
+We directed the timing, chose takes and adjusted the mix. Kakapo rendered the effects from a saved cue sheet with a separate [Sony Woosh](https://github.com/SonyResearch/Woosh#license) plugin. The project includes the finished sounds. Generating a fresh take can give a different result.
+
+[How to reuse a cue sheet](docs/SOUND_FOR_PICTURE.md#recreate-a-directed-mix) · [How an agent can review effects](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply)
+
+</details>
+
+## Quick start
+
+[Get the desktop app](https://github.com/xiaozealer/kakapo/releases/latest) for Apple silicon, Windows 11 or Linux. The native Windows and Linux builds are experimental and include Python. Editing the included audio requires no GPU, model download or API key. [Installation and verification](docs/USAGE.md#packaged-previews)
+
+**On v0.6.1?** Start with **Three Knocks** or **Last Train Home**. Download the file and choose **Projects → + → New Project → Open Project File**. Snowball needs a build with video support. **Open in Kakapo** needs a desktop build with project links. Both features are newer than v0.6.1.
+
+### Try the scene
+
+| Project | First edit |
+| --- | --- |
+| [Snowball Fight · 0:44](https://xiaozealer.github.io/kakapo/snowball/) · [59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj) | Scrub to the bicycle fall and move the metal impact a few frames. |
+| [Three Knocks · 0:56](https://xiaozealer.github.io/kakapo/three-knocks/) · [22 MiB](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj) | Solo **Door** at 0:32. Each knock layers a strike, a hollow tap and the wood ringing out. |
+| [Last Train Home · 0:16](docs/media/last-train.vsproj) | Solo the footsteps, then bring back the score. |
+
+Snowball Fight and Three Knocks are for noncommercial use. Both include [Sony Woosh](https://github.com/SonyResearch/Woosh#license) effects. Three Knocks also uses [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE) for voice design.
+
+<details>
+<summary><strong>Run from source on macOS or Linux</strong></summary>
+
+On Linux, install the system tools first.
+
+| Ubuntu or Debian | Fedora |
+| --- | --- |
+| `sudo apt-get update && sudo apt-get install git curl build-essential` | `sudo dnf install git curl tar procps-ng gcc gcc-c++ make` |
+
+Run these commands on Apple silicon or Linux with an NVIDIA GPU.
+
+```bash
+git clone https://github.com/xiaozealer/kakapo.git
+cd kakapo
+KAKAPO_APP=none bash scripts/install.sh
+bash scripts/launch.sh start
+```
+
+Open [localhost:8770](http://localhost:8770). You can skip the speech model during setup. [Requirements](docs/USAGE.md#requirements) · [Setup and updates](docs/USAGE.md#setup)
+
+</details>
+
+## Add sound to your own video
+
+1. Drop a video onto the timeline. Choose **Add sound effects** and select up to 90 seconds.
+2. Try “Follow the footsteps across the room. Let the door click shut, then leave the room quiet.” Use a local vision model, approve cloud analysis for this preview, or enter a **Timed cue** yourself.
+3. Choose a compatible local effects model. Compare **Original**, **Effects only** and **Preview mix** against the picture.
+4. Apply the preview, drag clips to adjust timing and export an MP4 or an audio mix.
+
+[Video setup and permissions](docs/SOUND_FOR_PICTURE.md) · [Direct the scene with Claude Code or Codex](docs/SOUND_FOR_PICTURE.md#directing-with-an-external-agent)
+
+## More ways to use Kakapo
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/media/readme/mic.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#ai-kakapo">AI Kakapo</a></strong><br>Reads the open timeline. Ask for an edit and audition it before applying.</td>
-<td width="50%" valign="top"><img src="docs/media/readme/fx.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#build-on-the-studio">Skills and plugins</a></strong><br>Share editing instructions as Markdown. Add effects and model integrations with plugins.</td>
+<td width="50%" valign="top"><a href="docs/PROJECTS.md#field-notes"><img src="docs/media/readme/podcast.jpg" width="100%" alt="Edit a podcast"></a><br><strong><a href="docs/PROJECTS.md#field-notes">Edit a podcast</a></strong><br>“Cut the false start. Keep the welcome and the question.”</td>
+<td width="50%" valign="top"><a href="docs/USAGE.md#design-a-voice"><img src="docs/media/readme/voice-design.jpg" width="100%" alt="Design a voice"></a><br><strong><a href="docs/USAGE.md#design-a-voice">Design a voice</a></strong><br>“A lighthouse keeper in his sixties. Low, weathered, slow to answer.”</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/media/readme/pod.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#mcp-server">MCP server</a></strong><br>Let Claude Code or another agent generate audio or propose an edit to a selected clip.</td>
-<td width="50%" valign="top"><img src="docs/media/readme/sound.svg" width="24" height="24" align="middle" alt=""> &nbsp;<strong><a href="#bring-your-own-audio-model">Bring your own models</a></strong><br>Choose an LLM for the agent and separate models for speech, music and effects.</td>
+<td width="50%" valign="top"><a href="docs/ASSISTANT.md#generating-music-with-a-local-model"><img src="docs/media/readme/vocal.jpg" width="100%" alt="Write a song"></a><br><strong><a href="docs/ASSISTANT.md#generating-music-with-a-local-model">Write a song</a></strong><br>“Turn these four lines into a late-night soul track with a warm lead vocal.”</td>
+<td width="50%" valign="top"><a href="docs/PROJECTS.md#change-the-singer"><img src="docs/media/readme/conversion.jpg" width="100%" alt="Change the singer"></a><br><strong><a href="docs/PROJECTS.md#change-the-singer">Change the singer</a></strong><br>Separate the vocal, switch to an authorized voice and keep the backing.</td>
 </tr>
 </table>
 
-<p align="center"><a href="#quick-start"><strong>Install Kakapo</strong></a> · <a href="#audio-gallery">Audio gallery</a> · <a href="docs/USAGE.md">Guide</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README_zh-CN.md">中文</a></p>
+### Three Knocks
 
-**[Snowball Fight · Open in Kakapo ↗](https://xiaozealer.github.io/kakapo/snowball/)** &nbsp; · &nbsp; [Download the project (59 MiB)](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj)
+In this chapter of *The Lighthouse*, Mara hears her mother through the radio at **0:16**. At **0:50**, listen to where the same voice comes from.
 
-Play the 1896 silent film with its new soundtrack. Around 0:12, mute **Metal and wheels** and listen to the cyclist fall again. All 252 clips are editable across 15 tracks. No models needed for playback. Use a build with project links, or open the downloaded file in a video-capable build. [Sony Woosh](https://github.com/SonyResearch/Woosh#license) effects are for noncommercial use.
+**[Listen and open the 10-track project ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** · [Download all 46 clips as a project](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
 
-## Trailer
-
-Turn on sound in each player. GitHub starts videos muted.
-
-https://github.com/user-attachments/assets/57fd45c9-b19a-45d9-952a-fe3d5f088064
-
-## The Lighthouse · From EPUB to audio drama
-
-**Three Knocks** · Chapter 2 · Full stereo mix · 0:56
-
-**[Three Knocks · Open in Kakapo ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** &nbsp; · &nbsp; [Download the project (22 MiB)](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
-
-Solo **Door** at 0:32 to hear the three layers behind each knock. The project includes all 46 clips across 10 tracks. No models needed for playback. Noncommercial use only.
+<details>
+<summary><strong>Watch the scene and see the prompts</strong></summary>
 
 https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
 
-At **0:16**, Mother speaks through the radio. At **0:32**, the music cuts out. Three knocks. At **0:50**, listen to where her voice comes from.
+Kakapo split the EPUB into lines for four voices. We directed the performances, asked AI Kakapo to place effects against the dialogue, then asked for one more change.
 
-### AI Kakapo
-
-Kakapo split the EPUB into lines for four voices. After directing the cast, we asked AI Kakapo to place wind, a radio switch, static, knocks and footsteps against the dialogue. Then we asked for one more edit.
-
-> “Generate 32 seconds of instrumental music for the beginning of this chapter. Low pulsing cello and an unsettling sustained bass drone, psychological horror, no melody, no vocals. Leave the ending without music. Keep the existing effects.”
+> Generate 32 seconds of instrumental music for the beginning of this chapter. Low pulsing cello and an unsettling sustained bass drone, psychological horror, no melody, no vocals. Leave the ending without music. Keep the existing effects.
 
 [![AI Kakapo shows the timing of five effects and a follow-up request for a cello score beside the chapter script and multitrack timeline.](docs/media/readme/lighthouse-ai.jpg)](docs/media/readme/lighthouse-ai.jpg)
 
 The five effects shown here used a separate Sony Woosh plugin marked for noncommercial use. Kakapo does not include that plugin.
 
-<details>
-<summary>Read the chat up close · Five timed effects and a 32-second score</summary>
-
 <a href="docs/media/readme/lighthouse-cues.jpg"><img width="49%" src="docs/media/readme/lighthouse-cues.jpg" alt="Request and preview five sound effects"></a> <a href="docs/media/readme/lighthouse-score.jpg"><img width="49%" src="docs/media/readme/lighthouse-score.jpg" alt="Applied effects and follow-up score request"></a>
+
+</details>
+
+For your own book, import an EPUB, PDF or text file. Review speakers and delivery line by line. Use [Scene plan](docs/ASSISTANT.md#produce-scenes-from-a-book) to carry ambience between lines and place effects at specific moments.
+
+## AI Kakapo
+
+Select a recording, open **AI Kakapo** and try “Cut the false start. Keep the welcome and the question.” Listen to the join before applying it. [Try a dialogue cleanup with rain and a music fade](docs/USAGE.md#try-the-edit-in-the-readme-banner).
+
+| How you want to work | Where to start |
+| --- | --- |
+| Run locally | [Choose a local LLM or chat server](docs/ASSISTANT_MODELS.md#choose-local-models-by-role). You can choose separate models for chat, direction and review. |
+| Use an API key | In a personal project, choose **AI Kakapo → Use cloud model** for an [OpenAI or Anthropic conversation](docs/ASSISTANT.md#start-a-cloud-chat). The provider receives the chat and relevant text. Sending video frames requires separate approval. |
+| Use Claude Code or Codex | [Connect through MCP](docs/ASSISTANT.md#connecting-an-outside-agent-mcp). Use `mcp-audio` to generate sounds or `mcp --context` to propose changes for review in Studio. |
+| Build your own client | Use the [local conversation API](docs/ASSISTANT.md#local-conversation-api) to follow a run, inspect a proposal and request a preview. |
+
+**Agent access** is optional. A trusted MCP client with a temporary key can inspect video frames. You can separately share the saved cue sheet and up to 12 seconds per request of newly rendered effects. The agent can [propose revisions](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply). You decide what to render and apply.
+
+## Bring your own models
+
+- **Already have weights?** Use **Models → Scan a folder** to [reuse compatible files](docs/MODELS.md#reuse-a-model-you-already-have) from ComfyUI, audio.cpp or Hugging Face.
+- **Trying a new model?** Use **Models → Add model → Search Hugging Face**. Check the runtime, download size and [memory estimate](docs/MODELS.md). Swap the effects model without changing the narrator or music model.
+- **Running on NVIDIA?** [Check Windows and Linux support](docs/MODELS.md#windows-and-linux) or [connect a local speech server](docs/MODELS.md#local-speech-server). MLX models require Apple silicon.
+
+## Skills and plugins
+
+Open **Settings → Skills & plugins → Community** to browse the [catalog](docs/COMMUNITY.md#community-registry).
+
+| Share a skill | Build a plugin |
+| --- | --- |
+| Teach the agent how to approach a task. For example, keep the room tone across dialogue cuts. [Write or import Markdown](docs/ASSISTANT.md#share-a-skill), review it, enable it and type `/` in chat. | Add an effect, a model or a workflow that the agent can use. [Build a podcast filter](docs/PLUGINS.md#podcast-rescue) or [connect a new model](docs/PLUGINS.md#quick-start). Review third-party code before running it. |
+
+## Share a project
+
+**Send a file.** Choose **⋯ (Project actions) → Save Project File → Only the takes in use**. Send the `.vsproj` file. The recipient chooses **Projects → + → New Project → Open Project File** to get an editable copy.
+
+**Make a link.** Host the file at a public HTTPS address with a path ending in `.vsproj` (up to 512 MiB). In a build with project links, choose **Projects → + → New Project → Open Project Link**. Paste the address and choose **Copy Kakapo link**. The recipient checks the source and chooses **Download and open**. No agent key is needed.
+
+**Check before sharing.** Kakapo doesn’t upload the project for you. Anyone with the link can download it. Even a trimmed clip can include the full source recording, prompts and notes. [Sharing guide](docs/PROJECT_LINKS.md)
+
+## Trailer
+
+<details>
+<summary><strong>Watch the original trailer · 1:28</strong></summary>
+
+https://github.com/user-attachments/assets/57fd45c9-b19a-45d9-952a-fe3d5f088064
 
 </details>
 
@@ -85,7 +181,7 @@ https://github.com/user-attachments/assets/89251cc8-f95d-47e0-a7f7-bc9803f80966
 
 ## Audio gallery
 
-Open a sample and unmute the player. For the full audio drama, [listen to Three Knocks](#the-lighthouse--from-epub-to-audio-drama).
+Expand a sample and turn on sound.
 
 <details>
 <summary><strong>Voice direction · Original vs. directed</strong></summary>
@@ -138,98 +234,9 @@ https://github.com/user-attachments/assets/00a88f06-bb94-4a50-a78c-8cd6d9e7cca9
 
 </details>
 
-## Quick start
+## Guides and community
 
-[Download a desktop installer](https://github.com/xiaozealer/kakapo/releases) for macOS, Windows or Linux. The experimental Windows and Linux apps run natively and include Python. You can edit audio without a GPU. See the [installation guide](docs/USAGE.md#packaged-previews) for first launch and download verification.
-
-**Which version do I need?** Use v0.6.0 or later for model library scanning, shareable skills, scene planning and optional cloud chat. If you have v0.5.5 or earlier, install the new desktop app manually once to get [in-app updates](docs/design/DESKTOP_UPDATES.md). See [feature availability](docs/USAGE.md#feature-availability) for setup steps by version.
-
-To build from source instead, you need a Mac with Apple silicon, or x86-64 Linux with an NVIDIA GPU. Linux support is experimental. [Requirements](docs/USAGE.md#requirements)
-
-On Linux, install the system tools first:
-
-| Ubuntu or Debian | Fedora |
-| --- | --- |
-| `sudo apt-get update && sudo apt-get install git curl build-essential` | `sudo dnf install git curl tar procps-ng gcc gcc-c++ make` |
-
-Then, on any platform:
-
-```bash
-git clone https://github.com/xiaozealer/kakapo.git
-cd kakapo
-KAKAPO_APP=none bash scripts/install.sh
-bash scripts/launch.sh start
-```
-
-Open [localhost:8770](http://localhost:8770). The base install downloads about 2 GB on a Mac or 6 GB on Linux. Compare the speech models available on your computer by download size and estimated memory use, or skip the download and try the editor first. [Setup options and updates](docs/USAGE.md#setup)
-
-Already have models? Choose **Models → Scan a folder** to [reuse compatible weights in your ComfyUI, audio.cpp or Hugging Face library](docs/MODELS.md#reuse-a-model-you-already-have). For Drama 3 on NVIDIA, [connect your local SGLang-Omni server](docs/MODELS.md#local-speech-server).
-
-### Try the scene
-
-**No models yet?** Open [Last Train Home](docs/media/last-train.vsproj) via **Projects → + → New Project → Open Project File**. Solo the footsteps, bring the music back and compare the mix. [Editing guide](docs/USAGE.md#projects-and-the-timeline)
-
-**Have a project link?** Choose **Projects → + → New Project → Open Project Link** and review the source before downloading. [How to share a project](docs/PROJECT_LINKS.md)
-
-## What you can do
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="docs/PROJECTS.md#field-notes"><img src="docs/media/readme/podcast.jpg" width="100%" alt="Edit a podcast"></a><br><strong><a href="docs/PROJECTS.md#field-notes">Edit a podcast</a></strong><br>“Cut the false start. Keep the welcome and the question.”</td>
-<td width="50%" valign="top"><a href="docs/USAGE.md#design-a-voice"><img src="docs/media/readme/voice-design.jpg" width="100%" alt="Design a voice"></a><br><strong><a href="docs/USAGE.md#design-a-voice">Design a voice</a></strong><br>“A lighthouse keeper in his sixties. Low, weathered, slow to answer.”</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="docs/ASSISTANT.md#generating-music-with-a-local-model"><img src="docs/media/readme/vocal.jpg" width="100%" alt="Write a song"></a><br><strong><a href="docs/ASSISTANT.md#generating-music-with-a-local-model">Write a song</a></strong><br>“Turn these four lines into a late-night soul track with a warm lead vocal.”</td>
-<td width="50%" valign="top"><a href="docs/PROJECTS.md#change-the-singer"><img src="docs/media/readme/conversion.jpg" width="100%" alt="Change the singer"></a><br><strong><a href="docs/PROJECTS.md#change-the-singer">Change the singer</a></strong><br>Separate the vocal, switch to an authorized voice and keep the backing.</td>
-</tr>
-</table>
-
-**Direct a scene.** Open **Scene plan** in a saved chapter. Try “Keep the rain going through the argument. Save the thunder for the pause after the last line.” Edit the cues, compare the first preview with a reviewed revision, then [continue with more chapters](docs/ASSISTANT.md#produce-scenes-from-a-book).
-
-## Bring your own audio model
-
-**Models → Add model → Search Hugging Face.** Choose a task, paste a model ID and check compatibility. Swap the music model without changing the narrator. [Compare runtimes and memory](docs/MODELS.md).
-
-Runtimes such as Transformers, Diffusers and audio.cpp each load many kinds of model. Windows and Linux are offered the same built-in models, and those not fully tested on your system are marked **Experimental**. Large models are slow without an NVIDIA GPU. Models built on Apple's MLX need a Mac. [What runs where](docs/MODELS.md#windows-and-linux)
-
-For the LLM, [use a local model folder or chat server](docs/ASSISTANT_MODELS.md#choose-local-models-by-role). To leave room for other apps, [lower the model memory budget](docs/MODELS.md#reserving-memory-for-other-applications).
-
-Choose each [role](docs/ASSISTANT_MODELS.md#choose-local-models-by-role) independently. A new architecture can use a [plugin](docs/PLUGINS.md#quick-start).
-
-| AI agent | Director | Reviewer |
-| --- | --- | --- |
-| Reads the timeline and calls tools | Splits scripts, casts and directs | Checks previews with a compatible adapter |
-
-**Optional cloud chat.** Use your own OpenAI or Anthropic API key for [one conversation](docs/ASSISTANT.md#start-a-cloud-chat). [Direct passage](docs/ASSISTANT.md#direct-a-passage-with-the-chat-model) adds voice suggestions and scene drafts for selected lines. [Check what text goes to the provider](docs/USAGE.md#feature-availability). Audio rendering stays local.
-
-## Build on the studio
-
-Open **Settings → Skills & plugins → Community** to browse the [public catalog](docs/COMMUNITY.md#community-registry).
-
-- **Skills** teach AI Kakapo how to approach a task. [Create or import a Markdown skill](docs/ASSISTANT.md#share-a-skill), review and enable it, then type `/` in chat to select it.
-- **Plugins** add tools. AI Kakapo can discover eligible actions from your request. Some plugins require their name, for example “Use [Nightfall](docs/COMMUNITY.md#nightfall) to add eight seconds of rain at 0:12.”
-
-```bash
-./.venv/bin/kakapo plugins new me.rescue --op enhance/1 --backend cpu
-```
-
-Build [Podcast Rescue](docs/PLUGINS.md#podcast-rescue) in your own repo. Add a filter, a menu action and a [skill](docs/PLUGINS.md#teach-ai-kakapo). Review plugin code before running it. Nightfall and the Chimes template require separate local copies.
-
-## Add sound to a video
-
-Drop a video onto the timeline and choose **Add sound effects**. Try “Follow the footsteps across the room and let the door click shut.” Preview the effects against the picture, adjust individual clips and export an MP4. [Set up a vision model, enter cues by hand or connect an MCP agent](docs/SOUND_FOR_PICTURE.md).
-
-## MCP server
-
-Connect Claude Code or another MCP client. [Setup and permissions →](docs/ASSISTANT.md#connecting-an-outside-agent-mcp)
-
-| Goal | Server | Example |
-| --- | --- | --- |
-| Generate local audio | `mcp-audio` | “List ready models and make a bell sound.” |
-| Propose a clip edit | `mcp --context …` | “Fade out this clip.” Review it in Studio. |
-| Manage a project | `mcp` | Run edits and export mixes. Trusted clients only. |
-
-[User guide](docs/USAGE.md) · [AI Kakapo](docs/ASSISTANT.md) · [iPhone](docs/IPHONE.md) · [SDK](sdk/README.md) · [Community](docs/COMMUNITY.md) · [Architecture](docs/ARCHITECTURE.md)
+[User guide](docs/USAGE.md) · [AI Kakapo](docs/ASSISTANT.md) · [iPhone](docs/IPHONE.md) · [Plugin SDK](sdk/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Share your mix on r/kakapoai](https://www.reddit.com/r/kakapoai/)
 
 Voice design with Breeze TTS 2 requires Apple silicon and is limited to noncommercial use.
 

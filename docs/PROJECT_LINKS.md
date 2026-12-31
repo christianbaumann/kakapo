@@ -12,10 +12,15 @@ https://raw.githubusercontent.com/xiaozealer/kakapo/main/docs/media/last-train.v
 
 ## Share your own work
 
-1. Save a project file. Even **Only the takes in use** can include full source recordings behind trimmed clips, prompts and notes. Check the recording permissions, model licences and any private material in the file.
-2. Host the resulting `.vsproj` file somewhere you trust. Use a direct public HTTPS download on port 443, up to 512 MiB. Kakapo does not upload files for you.
-3. Paste the address in **Open Project Link…** and choose **Copy Kakapo link**. Anyone with the link can see the original address, including its query string. Keep private credentials out of the URL.
-4. On a web page, use the Kakapo link behind an **Open in Kakapo** button. Include the original HTTPS file link for anyone without an app handler. A raw AppImage may have no registered handler. If the system drops a long link, paste it into Studio. For networks requiring a proxy, download the file in your browser and choose **Open Project File**.
+Choose **⋯ (Project actions) → Save Project File**. Even **Only the takes in use** can include full source recordings behind trimmed clips, prompts and notes. Check recording permissions, model licences and any private material before sending a copy.
+
+**To send a file**, give the recipient the `.vsproj` directly. They can use **Projects → + → New Project → Open Project File**. This also works in v0.6.1.
+
+**To make a link**, use a build with project links. No external agent access or temporary key is needed.
+
+1. Host the resulting `.vsproj` file somewhere you trust. Use a direct public HTTPS download on port 443, up to 512 MiB. Kakapo does not upload files for you.
+2. Choose **Projects → + → New Project → Open Project Link…**, paste the address and choose **Copy Kakapo link**. Anyone with the link can see the original address, including its query string. Keep private credentials out of the URL.
+3. On a web page, use the Kakapo link behind an **Open in Kakapo** button. Include the original HTTPS file link for anyone without an app handler. A raw AppImage may have no registered handler. If the system drops a long link, paste it into Studio. For networks requiring a proxy, download the file in your browser and choose **Open Project File**.
 
 An example button and fallback for a share page follow.
 
