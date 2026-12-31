@@ -1,27 +1,48 @@
-![Kakapo · Bring your own LLM and audio models to create, edit and mix with AI Kakapo. “Clean up the dialogue, add rain and fade in the music.”](docs/media/readme/banner-en.svg)
+![Kakapo · Open-source audio studio. Bring your own LLM and audio models. Snowball Fight and Three Knocks.](docs/media/readme/banner-en.svg)
 
-<p align="center"><strong><a href="https://github.com/xiaozealer/kakapo/releases/latest">Download Kakapo</a></strong> · <a href="#quick-start">Quick start</a> · <a href="#share-a-project">Share a project</a> · <a href="#studio-tour">Studio tour</a> · <a href="#audio-gallery">Audio samples</a> · <a href="docs/USAGE.md">Guide</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README_zh-CN.md">中文</a></p>
+<p align="center"><strong><a href="https://github.com/xiaozealer/kakapo/releases/latest">Download Kakapo</a></strong> · <a href="https://xiaozealer.github.io/kakapo/">Demos</a> · <a href="#quick-start">Quick start</a> · <a href="#share-a-project">Share a project</a> · <a href="#studio-tour">Studio tour</a> · <a href="#audio-gallery">Audio samples</a> · <a href="docs/USAGE.md">Guide</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README_zh-CN.md">中文</a></p>
 
 Kakapo is an open-source audio studio. Bring your own LLM and audio models to edit a podcast, direct an audiobook or add sound to video. Describe the edit, listen to a preview and adjust individual clips on the timeline.
 
-## What did a snowball fight sound like in 1896?
+## Snowball Fight · Sound for a silent film
 
-**Turn on sound.** [Louis Lumière’s film](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm) was silent. Listen for the bicycle at **0:13**.
+We used **AI Kakapo** to give [Louis Lumière’s 1896 silent film](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm) a soundtrack. **Codex connected to Kakapo via MCP** and worked with Claude to time the sounds to the action. You can also try a [local vision-language model (VLM)](docs/SOUND_FOR_PICTURE.md#models) with your own video.
 
 https://github.com/user-attachments/assets/7d147193-59e4-4c69-a667-9112b1a5f204
 
 **[Watch and open Snowball Fight in Kakapo ↗](https://xiaozealer.github.io/kakapo/snowball/)** · [Download project · 59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj)
-
-Mute **Metal and wheels** and replay the fall. You’ll still hear the rider hit the snow. Solo **Bicycle** to hear the tire slip, the pedal scrape and the spokes wind down.
 
 <details>
 <summary><strong>Inside the mix · 15 tracks, 252 clips</strong></summary>
 
 ![Snowball Fight paused at 13.1 seconds with the bicycle sounds and metal impacts on separate tracks.](docs/media/readme/snowball-studio.jpg)
 
-We directed the timing, chose takes and adjusted the mix. Kakapo rendered the effects from a saved cue sheet with a separate [Sony Woosh](https://github.com/SonyResearch/Woosh#license) plugin. The project includes the finished sounds. Generating a fresh take can give a different result.
+Kakapo rendered the effects locally from a saved cue sheet with a separate [Sony Woosh](https://github.com/SonyResearch/Woosh#license) plugin. We chose takes and adjusted the mix. The project includes the finished audio.
 
 [How to reuse a cue sheet](docs/SOUND_FOR_PICTURE.md#recreate-a-directed-mix) · [How an agent can review effects](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply)
+
+</details>
+
+## Three Knocks · From EPUB to audio drama
+
+Mara hears her mother’s voice on the lighthouse radio. Her mother is dead. We turned a chapter of *The Lighthouse* into a four-voice audio drama with **AI Kakapo and Qwen3.5 4B** timing the effects and score around the dialogue.
+
+https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
+
+**[Listen and open the 10-track project ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** · [Download all 46 clips as a project](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
+
+<details>
+<summary><strong>Production notes and prompts · 10 tracks, 46 clips</strong></summary>
+
+Kakapo split the EPUB into lines for four voices. We directed the performances, asked AI Kakapo to place effects against the dialogue, then asked for one more change.
+
+> Generate 32 seconds of instrumental music for the beginning of this chapter. Low pulsing cello and an unsettling sustained bass drone, psychological horror, no melody, no vocals. Leave the ending without music. Keep the existing effects.
+
+[![AI Kakapo shows the timing of five effects and a follow-up request for a cello score beside the chapter script and multitrack timeline.](docs/media/readme/lighthouse-ai.jpg)](docs/media/readme/lighthouse-ai.jpg)
+
+The five effects shown here used a separate Sony Woosh plugin marked for noncommercial use. Kakapo does not include that plugin.
+
+<a href="docs/media/readme/lighthouse-cues.jpg"><img width="49%" src="docs/media/readme/lighthouse-cues.jpg" alt="Request and preview five sound effects"></a> <a href="docs/media/readme/lighthouse-score.jpg"><img width="49%" src="docs/media/readme/lighthouse-score.jpg" alt="Applied effects and follow-up score request"></a>
 
 </details>
 
@@ -33,11 +54,11 @@ We directed the timing, chose takes and adjusted the mix. Kakapo rendered the ef
 
 ### Try the scene
 
-| Project | First edit |
+| Project | Tracks |
 | --- | --- |
-| [Snowball Fight · 0:44](https://xiaozealer.github.io/kakapo/snowball/) · [59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj) | Scrub to the bicycle fall and move the metal impact a few frames. |
-| [Three Knocks · 0:56](https://xiaozealer.github.io/kakapo/three-knocks/) · [22 MiB](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj) | Solo **Door** at 0:32. Each knock layers a strike, a hollow tap and the wood ringing out. |
-| [Last Train Home · 0:16](docs/media/last-train.vsproj) | Solo the footsteps, then bring back the score. |
+| [Snowball Fight · 0:44](https://xiaozealer.github.io/kakapo/snowball/) · [59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj) | 15 |
+| [Three Knocks · 0:56](https://xiaozealer.github.io/kakapo/three-knocks/) · [22 MiB](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj) | 10 |
+| [Last Train Home · 0:16](docs/media/last-train.vsproj) | 4 |
 
 Snowball Fight and Three Knocks are for noncommercial use. Both include [Sony Woosh](https://github.com/SonyResearch/Woosh#license) effects. Three Knocks also uses [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE) for voice design.
 
@@ -85,34 +106,13 @@ Open [localhost:8770](http://localhost:8770). You can skip the speech model duri
 </tr>
 </table>
 
-### Three Knocks
-
-In this chapter of *The Lighthouse*, Mara hears her mother through the radio at **0:16**. At **0:50**, listen to where the same voice comes from.
-
-**[Listen and open the 10-track project ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** · [Download all 46 clips as a project](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
-
-<details>
-<summary><strong>Watch the scene and see the prompts</strong></summary>
-
-https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
-
-Kakapo split the EPUB into lines for four voices. We directed the performances, asked AI Kakapo to place effects against the dialogue, then asked for one more change.
-
-> Generate 32 seconds of instrumental music for the beginning of this chapter. Low pulsing cello and an unsettling sustained bass drone, psychological horror, no melody, no vocals. Leave the ending without music. Keep the existing effects.
-
-[![AI Kakapo shows the timing of five effects and a follow-up request for a cello score beside the chapter script and multitrack timeline.](docs/media/readme/lighthouse-ai.jpg)](docs/media/readme/lighthouse-ai.jpg)
-
-The five effects shown here used a separate Sony Woosh plugin marked for noncommercial use. Kakapo does not include that plugin.
-
-<a href="docs/media/readme/lighthouse-cues.jpg"><img width="49%" src="docs/media/readme/lighthouse-cues.jpg" alt="Request and preview five sound effects"></a> <a href="docs/media/readme/lighthouse-score.jpg"><img width="49%" src="docs/media/readme/lighthouse-score.jpg" alt="Applied effects and follow-up score request"></a>
-
-</details>
+### Make an audiobook
 
 For your own book, import an EPUB, PDF or text file. Review speakers and delivery line by line. Use [Scene plan](docs/ASSISTANT.md#produce-scenes-from-a-book) to carry ambience between lines and place effects at specific moments.
 
 ## AI Kakapo
 
-Select a recording, open **AI Kakapo** and try “Cut the false start. Keep the welcome and the question.” Listen to the join before applying it. [Try a dialogue cleanup with rain and a music fade](docs/USAGE.md#try-the-edit-in-the-readme-banner).
+Select a recording, open **AI Kakapo** and try “Cut the false start. Keep the welcome and the question.” [Try a dialogue cleanup with rain and a music fade](docs/USAGE.md#edit-dialogue-with-ai-kakapo).
 
 | How you want to work | Where to start |
 | --- | --- |
@@ -139,9 +139,9 @@ Open **Settings → Skills & plugins → Community** to browse the [catalog](doc
 
 ## Share a project
 
-**Send a file.** Choose **⋯ (Project actions) → Save Project File → Only the takes in use**. Send the `.vsproj` file. The recipient chooses **Projects → + → New Project → Open Project File** to get an editable copy.
+Choose **Share → Save .vsproj** on the timeline. The editable copy includes the takes in use by default. You can include alternate takes and send the file directly.
 
-**Make a link.** Host the file at a public HTTPS address with a path ending in `.vsproj` (up to 512 MiB). In a build with project links, choose **Projects → + → New Project → Open Project Link**. Paste the address and choose **Copy Kakapo link**. The recipient checks the source and chooses **Download and open**. No agent key is needed.
+For a browser link, host the file yourself and paste its direct public HTTPS address into **Share**. Choose **Copy link**. The address must end in `.vsproj` with no query parameters. The download limit is 512 MiB. Recipients can review the source in their browser, choose **Open in Kakapo** and confirm the download in Studio.
 
 **Check before sharing.** Kakapo doesn’t upload the project for you. Anyone with the link can download it. Even a trimmed clip can include the full source recording, prompts and notes. [Sharing guide](docs/PROJECT_LINKS.md)
 
@@ -186,7 +186,7 @@ Expand a sample and turn on sound.
 <details>
 <summary><strong>Voice direction · Original vs. directed</strong></summary>
 
-Elias says “Turn that thing off!” Then Mara says “But you’re dead.” Listen for how their delivery changes.
+Elias says “Turn that thing off!” Then Mara says “But you’re dead.”
 
 **Before · Original takes**
 

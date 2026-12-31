@@ -1,6 +1,6 @@
 # Open a shared project
 
-In a build with project links, choose **Projects → + → New Project → Open Project Link…**. Paste a direct HTTPS address or a Kakapo link and choose **Review link**. Check the filename and host before choosing **Download and open**. Cancel leaves your project in place.
+In a build with project links, choose **Projects → + → New Project → Open Project Link…**. Paste a direct HTTPS file address, a browser share link or a Kakapo app link and choose **Review link**. Check the filename and host before choosing **Download and open**. Cancel leaves your project in place.
 
 To try it with the bundled example, copy this address.
 
@@ -8,21 +8,20 @@ To try it with the bundled example, copy this address.
 https://raw.githubusercontent.com/xiaozealer/kakapo/main/docs/media/last-train.vsproj
 ```
 
-**Last Train Home** opens with four editable tracks. Solo one track, then move a sound and play the scene again. The saved takes work without downloading a model.
+**Last Train Home** opens with four editable tracks. The saved takes work without downloading a model.
 
 ## Share your own work
 
-Choose **⋯ (Project actions) → Save Project File**. Even **Only the takes in use** can include full source recordings behind trimmed clips, prompts and notes. Check recording permissions, model licences and any private material before sending a copy.
+1. Choose **Share** on the timeline. Check the track, clip and take counts, estimated media size and whether the project includes video. Choose **Include alternate takes** if the recipient needs them.
+2. Choose **Save .vsproj**. Check permissions and licences before sharing. Even the default copy can include complete recordings behind trimmed clips, source media, prompts and notes.
+3. Send the file directly, or host it yourself at a direct public HTTPS address ending in `.vsproj` on port 443. Links support downloads up to 512 MiB. Use the raw file address (on GitHub, choose **Raw**). Avoid sign-in pages, credentials, query parameters and temporary links.
+4. Paste the file address into **Share** and choose **Copy link**. Send that browser link to the recipient. Kakapo does not upload or test your file. Anyone with the link can see the file address and download the project.
 
-**To send a file**, give the recipient the `.vsproj` directly. They can use **Projects → + → New Project → Open Project File**. This also works in v0.6.1.
+[Example browser link for Three Knocks](https://xiaozealer.github.io/kakapo/open/#url=https%3A%2F%2Fxiaozealer.github.io%2Fkakapo%2Fthree-knocks%2FThree-Knocks.vsproj)
 
-**To make a link**, use a build with project links. No external agent access or temporary key is needed.
+The static page reads the address from the URL fragment in the browser. It shows the host and path and waits for **Open in Kakapo**. No agent key is needed. If your system has no app handler, paste the browser link into **Open Project Link**. You can also download the file yourself and use **Projects → + → New Project → Open Project File**. This works for audio projects on v0.6.1.
 
-1. Host the resulting `.vsproj` file somewhere you trust. Use a direct public HTTPS download on port 443, up to 512 MiB. Kakapo does not upload files for you.
-2. Choose **Projects → + → New Project → Open Project Link…**, paste the address and choose **Copy Kakapo link**. Anyone with the link can see the original address, including its query string. Keep private credentials out of the URL.
-3. On a web page, use the Kakapo link behind an **Open in Kakapo** button. Include the original HTTPS file link for anyone without an app handler. A raw AppImage may have no registered handler. If the system drops a long link, paste it into Studio. For networks requiring a proxy, download the file in your browser and choose **Open Project File**.
-
-An example button and fallback for a share page follow.
+For a custom site, you can also use a direct app link with a download fallback.
 
 ```html
 <a href="kakapo://open?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaozealer%2Fkakapo%2Fmain%2Fdocs%2Fmedia%2Flast-train.vsproj">Open in Kakapo</a>

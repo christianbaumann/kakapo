@@ -1,27 +1,48 @@
-![Kakapo · 接入你的大语言模型和音频模型，用 AI Kakapo 创作、剪辑和混音。「去掉对白里的杂音，加上雨声，让背景音乐淡入。」](docs/media/readme/banner-zh.svg)
+![Kakapo · 开源音频工作室。接入你的大语言模型和音频模型，制作《打雪仗》和《三声敲门声》这样的作品。](docs/media/readme/banner-zh.svg)
 
-<p align="center"><strong><a href="https://github.com/xiaozealer/kakapo/releases/latest">下载 Kakapo</a></strong> · <a href="#快速开始">快速开始</a> · <a href="#分享项目">分享项目</a> · <a href="#工作室演示">工作室演示</a> · <a href="#音频试听">音频试听</a> · <a href="docs/USAGE.md">使用指南</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README.md">English</a></p>
+<p align="center"><strong><a href="https://github.com/xiaozealer/kakapo/releases/latest">下载 Kakapo</a></strong> · <a href="https://xiaozealer.github.io/kakapo/">示例项目</a> · <a href="#快速开始">快速开始</a> · <a href="#分享项目">分享项目</a> · <a href="#工作室演示">工作室演示</a> · <a href="#音频试听">音频试听</a> · <a href="docs/USAGE.md">使用指南</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README.md">English</a></p>
 
 Kakapo 是一款开源音频工作室。接入自己的大语言模型和音频模型，就可以剪播客、制作有声书或给视频配音效。用日常语言说出想怎么改，先试听，再到多轨时间线上微调每个片段。
 
-## 1896 年的一场雪仗，听起来是什么样？
+## 打雪仗 · 给默片配音效
 
-**记得打开声音。** [路易·卢米埃尔拍的这部短片](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm)原本是默片。听听 **0:13** 左右，自行车倒地的一瞬间。
+我们用 **AI Kakapo** 给[路易·卢米埃尔 1896 年的默片](https://commons.wikimedia.org/wiki/File:Bataille_de_neige_(1896).webm)配了音效。**Codex 通过 MCP 连接 Kakapo**，和 Claude 一起根据画面安排音效。你也可以用[本地视觉语言模型（VLM）](docs/SOUND_FOR_PICTURE.md#models)分析自己的视频。
 
 https://github.com/user-attachments/assets/7d147193-59e4-4c69-a667-9112b1a5f204
 
 **[观看《打雪仗》并在 Kakapo 中打开 ↗](https://xiaozealer.github.io/kakapo/snowball/)** · [下载项目 · 59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj)
 
-把 **Metal and wheels** 音轨静音，再放一遍，还是能听见骑车人摔进雪里的声音。单独播放 **Bicycle** 音轨，听听轮胎打滑、脚踏板擦地和车轮逐渐停转的声音。
-
 <details>
-<summary><strong>拆开听这段混音 · 15 条音轨，252 个片段</strong></summary>
+<summary><strong>混音工程 · 15 条音轨，252 个片段</strong></summary>
 
 ![画面停在 13.1 秒，自行车和金属撞击声分别位于两条音轨上。](docs/media/readme/snowball-studio.jpg)
 
-我们确定了每个声音出现的时机，挑选了素材并调整混音。Kakapo 用单独安装的 [Sony Woosh](https://github.com/SonyResearch/Woosh#license) 插件，按保存的音效表渲染音效。项目中已经包含成品音频，重新生成的效果可能会有不同。
+我们挑选素材并调整了混音。Kakapo 按保存的音效表，用单独安装的 [Sony Woosh](https://github.com/SonyResearch/Woosh#license) 插件在本地生成音效。项目包含成品音频。
 
 [复用音效表](docs/SOUND_FOR_PICTURE.md#recreate-a-directed-mix) · [让智能体检查音效](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply)
+
+</details>
+
+## 三声敲门声 · 从 EPUB 到广播剧
+
+玛拉在灯塔的收音机里听见了母亲的声音。可母亲早已去世。我们把《灯塔》中的一章改编成四人广播剧，用 **AI Kakapo 和 Qwen3.5 4B** 根据对白安排音效和配乐。
+
+https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
+
+**[试听并打开 10 轨项目 ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** · [下载包含 46 个片段的项目](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
+
+<details>
+<summary><strong>制作过程和提示词 · 10 条音轨，46 个片段</strong></summary>
+
+Kakapo 将 EPUB 拆成四个角色的台词。我们指导了每句台词的表演，让 AI Kakapo 配合对白安排音效，然后又提了一个要求。
+
+> 给本章开头生成 32 秒的纯音乐。低沉、律动的大提琴，配上令人不安的持续低音，营造心理恐怖的氛围。不要旋律，不要人声。结尾不加音乐，保留已有的音效。
+
+[![AI Kakapo 对话展示五个音效的时间点和追加大提琴配乐的要求，旁边是剧本和多轨时间线。](docs/media/readme/lighthouse-ai.jpg)](docs/media/readme/lighthouse-ai.jpg)
+
+截图中的五个音效由单独安装的 Sony Woosh 插件生成。该插件仅限非商业用途，未随 Kakapo 一起提供。
+
+<a href="docs/media/readme/lighthouse-cues.jpg"><img width="49%" src="docs/media/readme/lighthouse-cues.jpg" alt="请求并预览五处音效"></a> <a href="docs/media/readme/lighthouse-score.jpg"><img width="49%" src="docs/media/readme/lighthouse-score.jpg" alt="已应用的音效与配乐要求"></a>
 
 </details>
 
@@ -33,11 +54,11 @@ https://github.com/user-attachments/assets/7d147193-59e4-4c69-a667-9112b1a5f204
 
 ### 试着混一段
 
-| 项目 | 可以先试试 |
+| 项目 | 音轨 |
 | --- | --- |
-| [打雪仗 · 0:44](https://xiaozealer.github.io/kakapo/snowball/) · [59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj) | 拖到自行车倒地的位置，把金属撞击声往后挪几帧。 |
-| [三声敲门声 · 0:56](https://xiaozealer.github.io/kakapo/three-knocks/) · [22 MiB](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj) | 在 0:32 单听 **Door** 音轨。每次敲门都叠了三层声音，分别是撞击声、空心敲击声和木门的余响。 |
-| [末班车 · 0:16](docs/media/last-train-zh.vsproj) | 先单听脚步声，再把配乐加回来。 |
+| [打雪仗 · 0:44](https://xiaozealer.github.io/kakapo/snowball/) · [59 MiB](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj) | 15 |
+| [三声敲门声 · 0:56](https://xiaozealer.github.io/kakapo/three-knocks/) · [22 MiB](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj) | 10 |
+| [末班车 · 0:16](docs/media/last-train-zh.vsproj) | 4 |
 
 《打雪仗》和《三声敲门声》仅供非商业使用。两者都包含 [Sony Woosh](https://github.com/SonyResearch/Woosh#license) 生成的音效。《三声敲门声》还使用了 [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE) 设计音色。
 
@@ -85,34 +106,13 @@ bash scripts/launch.sh start
 </tr>
 </table>
 
-### 三声敲门声
-
-在《灯塔》这一章里，玛拉在 **0:16** 从收音机里听见母亲的声音。到了 **0:50**，再听听同一个声音是从哪里传来的。
-
-**[试听并打开 10 轨项目 ↗](https://xiaozealer.github.io/kakapo/three-knocks/)** · [下载包含 46 个片段的项目](https://xiaozealer.github.io/kakapo/three-knocks/Three-Knocks.vsproj)
-
-<details>
-<summary><strong>观看演示，查看对话和提示词</strong></summary>
-
-https://github.com/user-attachments/assets/33a80265-9109-496d-a4da-618d7f07f49d
-
-Kakapo 将 EPUB 拆成四个角色的台词。我们指导了每句台词的表演，让 AI Kakapo 配合对白安排音效，然后又提了一个要求。
-
-> 给本章开头生成 32 秒的纯音乐。低沉、律动的大提琴，配上令人不安的持续低音，营造心理恐怖的氛围。不要旋律，不要人声。结尾不加音乐，保留已有的音效。
-
-[![AI Kakapo 对话展示五个音效的时间点和追加大提琴配乐的要求，旁边是剧本和多轨时间线。](docs/media/readme/lighthouse-ai.jpg)](docs/media/readme/lighthouse-ai.jpg)
-
-截图中的五个音效由单独安装的 Sony Woosh 插件生成。该插件仅限非商业用途，未随 Kakapo 一起提供。
-
-<a href="docs/media/readme/lighthouse-cues.jpg"><img width="49%" src="docs/media/readme/lighthouse-cues.jpg" alt="请求并预览五处音效"></a> <a href="docs/media/readme/lighthouse-score.jpg"><img width="49%" src="docs/media/readme/lighthouse-score.jpg" alt="已应用的音效与配乐要求"></a>
-
-</details>
+### 制作有声书
 
 制作自己的有声书时，可以导入 EPUB、PDF 或文本文件，逐句检查说话人和语气。通过[场景计划](docs/ASSISTANT.md#produce-scenes-from-a-book)，让环境声贯穿多句对白，在关键时刻加入音效。
 
 ## AI Kakapo
 
-选中一段录音，打开 **AI Kakapo**，试试说“剪掉开头说错的那句，保留开场白和提问。”先听听衔接是否自然，再应用修改。[试试给对白降噪、加雨声，让配乐淡入](docs/USAGE.md#try-the-edit-in-the-readme-banner)。
+选中一段录音，打开 **AI Kakapo**，试试说“剪掉开头说错的那句，保留开场白和提问。”[试试给对白降噪、加雨声，让配乐淡入](docs/USAGE.md#edit-dialogue-with-ai-kakapo)。
 
 | 使用方式 | 从哪里开始 |
 | --- | --- |
@@ -139,9 +139,9 @@ Kakapo 将 EPUB 拆成四个角色的台词。我们指导了每句台词的表�
 
 ## 分享项目
 
-**发送文件。** 选择 **⋯（项目操作）→ 保存项目文件 → 只保留在用的版本**，把 `.vsproj` 文件发给对方。对方选择 **项目 → + → 新建项目 → 打开项目文件**，就能得到一份可以继续编辑的副本。
+在时间线上点击 **分享 → 保存 .vsproj**。默认只保留在用的版本，也可勾选其他版本。可以直接发送这份可编辑的文件。
 
-**生成链接。** 先自行上传项目，取得路径以 `.vsproj` 结尾的公开 HTTPS 下载直链，文件不超过 512 MiB。在支持项目链接的版本中，选择 **项目 → + → 新建项目 → 打开项目链接**，粘贴直链，点击 **复制 Kakapo 链接**。对方核对来源后选择 **下载并打开** 即可，无需智能体密钥。
+要分享链接，先把文件放在自己选择的托管服务上，把公开的 HTTPS 下载直链粘贴到 **分享** 中，点击 **复制链接**。直链须以 `.vsproj` 结尾，不含查询参数，文件不超过 512 MiB。对方可以在浏览器中核对来源，点击 **Open in Kakapo**，再确认下载。
 
 **分享前请检查内容。** Kakapo 不会替你上传项目。任何拿到链接的人都能下载文件。即使剪短了片段，文件里也可能有完整的原始录音、提示词和备注。[分享指南](docs/PROJECT_LINKS.md)
 
@@ -186,7 +186,7 @@ https://github.com/user-attachments/assets/89251cc8-f95d-47e0-a7f7-bc9803f80966
 <details>
 <summary><strong>表演指导 · 原声与指导后对比</strong></summary>
 
-伊莱亚斯先说“把那东西关掉！”，玛拉接着说“可你已经死了。”听听两人的语气有什么变化。
+伊莱亚斯先说“把那东西关掉！”，玛拉接着说“可你已经死了。”
 
 **指导前 · 原声**
 

@@ -155,7 +155,7 @@ Import a video and choose **Add sound effects**. Start with up to 90 seconds. Us
 
 Cloud vision requires separate approval for each preview and sends sampled frames and text to the selected provider. A temporary MCP grant can share frames with a trusted agent. Sharing saved cue sheets and sharing newly generated effects are separate options. Both start off.
 
-### Try the edit in the README banner
+### Edit dialogue with AI Kakapo
 
 Select a dialogue clip. Open **AI Kakapo** and ask “Clean up the dialogue, add rain and fade in the music.” If your model handles one action at a time, try these requests in order.
 
