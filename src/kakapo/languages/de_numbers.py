@@ -32,8 +32,13 @@ _DETERMINERS = _ARTICLES | set("der die das den dem des am im zum zur vom beim j
 _COUNTING_WORD = re.compile(r"mal|jährig(?:e[rsnm]?)?")
 _COUNTED = re.compile(rf"(.+?)({_COUNTING_WORD.pattern})")
 _SIGNS = {"€": "Euro", "$": "Dollar", "£": "Pfund"}
-# a sign written before its amount, which is said after it
-_SIGN_FIRST = re.compile(r"(?<!\d)(?<!\d )([€$£])[ \t]*([-−+]?\d+(?:[.,]\d+)*(?:[ \t]+(?:Million(?:en)?|Milliarden?)\b)?)")
+_DIGITS = r"\d+(?:[.,]\d+)*"
+# a sign written before its amount, which is said after it; "€5-10" is a range, not minus ten
+_SIGN_FIRST = re.compile(rf"([€$£])[ \t]*([-−+]?{_DIGITS})(?:([ \t]*)[-–]\3(?:\1[ \t]*)?({_DIGITS}))?"
+                         r"((?:[ \t]+(?:Million(?:en)?|Milliarden?)\b)?)")
+_AMOUNT_BEFORE = re.compile(r"(?:\d|illion(?:en)?|illiarden?)[ \t]*$")  # the sign after it belongs to it
+# the dash of "5 € - 10 €": the same currency on both sides, spaced on both sides or on neither
+_DASHED = re.compile(rf"(?<=\d)([ \t]*(€|\$|£|Euro\b|Dollar\b|Pfund\b))([ \t]*)[-–]\3(?={_DIGITS}[ \t]*\2)")
 _SMALL_COINS = {"euro": {"cent"}, "dollar": {"cent"}, "pfund": {"pence", "penny"}}  # currency -> its hundredths
 _DATE_MONTH = "monat"  # marks the month of a written date, which may be read as a number or a name
 _ORDINAL_DIGITS = "ordpunkt"  # marks written digits that may be read as an ordinal: "3.", or "23" before a month
@@ -112,7 +117,13 @@ def _written(text):
         day, month = int(m[1]), int(m[2])
         return f" {day}{_ORDINAL_DIGITS} {month}{_DATE_MONTH if 1 <= month <= 12 else _ORDINAL_DIGITS} {m[3] or ''} "
 
-    text = _SIGN_FIRST.sub(lambda m: f" {m[2]} {_SIGNS[m[1]]} ", text or "")
+    def sign_last(m):
+        if _AMOUNT_BEFORE.search(m.string[: m.start()]):
+            return m[0]
+        amount = f"{m[2]} bis {m[4]}" if m[4] else m[2]
+        return f" {amount}{m[5]} {_SIGNS[m[1]]} "
+
+    text = _SIGN_FIRST.sub(sign_last, _DASHED.sub(r"\1 bis ", text or ""))
     text = re.sub("[€$£]", lambda m: f" {_SIGNS[m[0]]} ", text)
     text = _DATE.sub(date, text)
     text = _RANGE.sub(r"\1 bis \3", _DECIMAL_COMMA.sub(".", _THOUSANDS_POINT.sub("", text)))
@@ -183,6 +194,8 @@ def _amounts(tokens):
     def coins(i, named=False):
         """The hundredths said at i, or None. Without "Cent" after them they have two digits ("1 Euro, 1 Stunde" loses
         its comma), and neither a day nor the next amount is one."""
+        if word(i) == "ein" and word(i + 1) in _SMALL_COINS[currency]:
+            return 1
         if i < len(tokens) and _is_fraction(tokens[i]) and len(tokens[i].value) <= 2:
             after = word(i + 1)
             if named or after in _SMALL_COINS[currency] or (
@@ -212,10 +225,21 @@ def _amounts(tokens):
         whole, _, fraction = value.partition(".")
         fraction = f"{cents:02d}" if cents is not None else fraction.ljust(2, "0") if fraction else ""
         if currency == "euro" and whole == "0" and fraction not in ("", "00"):
-            out += [_Token(token.word, str(int(fraction)), "card"), _Token("cent", "cent")]
+            out += [_Token(str(int(fraction)), str(int(fraction)), "card"), _Token("cent", "cent")]
         else:
             amount = whole if fraction in ("", "00") else f"{whole}.{fraction}"
-            out += [_Token(token.word, amount, "card"), _Token(currency, currency)]
+            out += [_Token(amount, amount, "card"), _Token(currency, currency)]  # "1,00" is a written 1
+    return _once_in_a_range(out)
+
+
+def _once_in_a_range(tokens):
+    """"fünf Euro bis zehn Euro" as "5 bis 10 euro"."""
+    out = list(tokens)
+    for i in range(len(tokens) - 5, -1, -1):
+        first, currency, to, second, again = tokens[i : i + 5]
+        numbers = (first.value[:1].isdigit() or first.word == "ein") and second.value[:1].isdigit()
+        if numbers and currency.word in _SMALL_COINS and to.word == "bis" and again.word == currency.word:
+            del out[i + 1]
     return out
 
 

@@ -244,6 +244,21 @@ def test_studio_review_seeks_in_a_long_german_take_without_comparing_every_prefi
     ("5 €. 23.05. kam er", "fünf Euro. Dreiundzwanzigster fünfter kam er"),
     ("5 € 3 Stunden", "fünf Euro drei Stunden"),
     ("US$ 5", "US 5 Dollar"),
+    ("€5-10", "fünf bis zehn Euro"),
+    ("€ 5 - € 10", "fünf bis zehn Euro"),
+    ("$5-$10", "fünf bis zehn Dollar"),
+    ("$5–$10", "fünf Dollar bis zehn Dollar"),
+    ("5 € - 10 €", "fünf bis zehn Euro"),
+    ("5€-10€", "fünf Euro bis zehn Euro"),
+    ("5 Euro - 10 Euro", "fünf bis zehn Euro"),
+    ("€1,50-2", "ein Euro fünfzig bis zwei Euro"),
+    ("5 Millionen € 2023", "fünf Millionen Euro 2023"),
+    ("eine Million $ 5 Jahre lang", "eine Million Dollar fünf Jahre lang"),
+    ("1,00 €", "ein Euro"),
+    ("1,01 €", "ein Euro ein Cent"),
+    ("1,01 €", "ein Euro und ein Cent"),
+    ("19,01 €", "neunzehn Euro ein Cent"),
+    ("0,01 €", "ein Cent"),
     ("-€5", "minus fünf Euro"),
 ])
 def test_written_and_spoken_german_counts_and_amounts_are_the_same(written, spoken):
@@ -276,6 +291,15 @@ def test_written_and_spoken_german_counts_and_amounts_are_the_same(written, spok
     ("0,50 $", "fünfzig Euro"),
     ("3,20 £", "drei Pfund zwanzig Cent"),
     ("-5 €", "fünf Euro"),
+    ("€5-10", "fünf bis elf Euro"),
+    ("€5-10", "fünf zehn Euro"),
+    ("$5-$10", "fünf bis zehn Euro"),
+    ("5 € - 10 $", "fünf bis zehn Euro"),
+    ("5 € -10 €", "fünf bis zehn Euro"),
+    ("1,00 €", "ein Dollar"),
+    ("1,01 €", "ein Euro"),
+    ("1,01 €", "ein Euro ein Dollar"),
+    ("5 € bis 10 €", "fünf bis zehn"),
 ])
 def test_a_wrong_german_count_amount_or_currency_is_still_an_error(written, spoken):
     ref, heard, _ = comparison(written, spoken, "de")
