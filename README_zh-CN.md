@@ -121,7 +121,7 @@ bash scripts/launch.sh start
 | 使用 Claude Code 或 Codex | [通过 MCP 连接](docs/ASSISTANT.md#connecting-an-outside-agent-mcp)。用 `mcp-audio` 生成声音，或用 `mcp --context` 向工作室提交剪辑建议，供你审核。 |
 | 自己开发客户端 | 通过[本地对话 API](docs/ASSISTANT.md#local-conversation-api) 跟踪任务、查看提案并请求预览。 |
 
-**智能体访问权限**可按需开启。持有临时密钥的受信任 MCP 客户端可以查看视频画面。你还可以分别允许它读取已保存的音效表，或每次试听最多 12 秒新渲染的音效。智能体可以[提出修改](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply)，是否渲染和应用由你决定。
+MCP 智能体首次请求查看视频时，你可以在工作室中允许或拒绝。你还可以选择共享已保存的音效表或新生成的音效片段，让智能体[提出修改](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply)。随时点击 **停止共享** 即可撤销权限。本地分析视频无需授权 MCP。
 
 ## 接入自己的模型
 

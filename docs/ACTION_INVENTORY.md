@@ -184,8 +184,8 @@ direct tool.sound_for_picture tool.video_sound | Propose synchronized video soun
 manual | Edit the video brief, range, cue or provider before preview | PictureTools.method PictureTools.model.brief PictureTools.model.cue PictureTools.model.effectsModel PictureTools.model.end PictureTools.model.instant PictureTools.model.start PictureTools.modal.close
 manual | Read a local cue sheet for the selected video | PictureTools.readSheet
 manual | Approve one cloud analysis for this video range and brief with the current provider | PictureTools.model.accepted
-manual | Authorize or revoke sharing this picture with an external agent and copy its temporary key | PictureTools.show.share PictureTools.share PictureTools.copy PictureTools.model.includeCues
-manual | Let the external agent review excerpts and measurements from its own newly rendered effects | PictureTools.model.includeAudio
+manual | Review an external agent’s video request, optionally include saved cues, or stop sharing | MediaAccess.decide MediaAccess.model.includeCues
+manual | Let the external agent review excerpts and measurements from its own newly rendered effects | MediaAccess.model.includeAudio
 manual | Navigate the timeline to an applied sound cue | Timeline.api.jump
 direct tool.list_add_clip_actions ui.open_add_clip_menu | Add clip menu | #pjaddbtn
 direct tool.list_project_actions ui.open_project_actions | Project menu | #pjmore

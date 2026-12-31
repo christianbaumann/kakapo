@@ -144,21 +144,24 @@ def mount(router, service, resolve, stage):
             raise HTTPException(422, "Send one sound proposal.")
         # Do not put the bearer secret into the inbox or any Studio history.
         proposal = Proposal.model_validate(body.model_dump(exclude={"grant"}))
-        review = Review(body.message, body.steps[0]) if grant.include_audio else None
+        # On-demand clients may ask to listen after rendering. Keep the weak proposal link
+        # for this session only. lookup() still checks explicit audio consent on every read.
+        review = Review(body.message, body.steps[0]) if grant.include_audio or grant.client else None
         return submit(proposal, resolved, grant, review)
 
     def lookup(body, request):
         resolved, grant = scope(body, request)
         with service.video_access.lock:
             review = grant.reviews.get(body.proposal)
-        if not grant.include_audio:
-            raise HTTPException(403, "Enable generated audio sharing before submitting a sound proposal.")
         if review is None:
             raise HTTPException(404, "No such proposal under this grant.")
         if review.step["revision"] != preview.fingerprint(resolved[1]):
             raise HTTPException(409, "The saved project changed. Request a new preview.")
         if review.rendered and not service.turns.awaiting_apply(project_call(_draft, review.rendered)):
             raise HTTPException(409, "The preview is no longer pending.")
+        # Only a usable preview should prompt the user for additional media access.
+        if not grant.include_audio:
+            raise HTTPException(403, "Enable generated audio sharing before submitting a sound proposal.")
         return resolved, grant, review
 
     @router.post("/video/listen")

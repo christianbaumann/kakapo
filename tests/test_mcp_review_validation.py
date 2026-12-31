@@ -191,7 +191,7 @@ def test_revision_forwards_only_the_given_edits(fake):
     (dict(critique=" ", remove=["b"]), "critique must not be empty"),
     (dict(critique="x" * 801, remove=["b"]), "critique is limited to 800"),
     (dict(proposal="../a", remove=["b"]), "proposal must be the ID"),
-    (dict(remove=["b"], token="x"), "audio review enabled"),
+    (dict(remove=["b"], token="x"), "Give proposal and critique"),
 ])
 def test_revision_reasons(fake, args, reason):
     studio, server = fake
@@ -336,7 +336,8 @@ def test_real_reasons_reach_the_agent(desk, picture, live, monkeypatch):
         result = revise(server, proposal=key, **edits)
         assert result["isError"] and reason in text(result), (edits, text(result))
     monkeypatch.setenv("KAKAPO_VIDEO_GRANT", "expired")
-    assert "share the video again" in text(propose(CUE))
+    ordinary = propose(CUE)  # a proposal needs no access, and never asks for it
+    assert not ordinary["isError"] and "reviewable" not in json.loads(text(ordinary))
 
 
 def test_real_revision_adds_removes_and_changes(desk, picture, live):

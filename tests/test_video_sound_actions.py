@@ -45,7 +45,9 @@ def test_scope_and_evidence(desk, picture, monkeypatch):
     base = f"/api/projects/{desk.p.id}/video/consent"
     server = Server(Local(desk), picture)
     monkeypatch.delenv("KAKAPO_VIDEO_GRANT", raising=False)
-    assert "studio_look" not in listing(server)
+    monkeypatch.setattr("kakapo.mcp_actions.ACCESS_S", 0)  # nobody answers the request
+    assert "studio_look" in listing(server)
+    assert "pending" not in desk.client.get(base).json()
     assert "studio_sound_for_picture" in listing(server)
     assert "studio_video_sound" in listing(server)
     assert call(server, "studio_look")["isError"]

@@ -121,7 +121,7 @@ Select a recording, open **AI Kakapo** and try “Cut the false start. Keep the 
 | Use Claude Code or Codex | [Connect through MCP](docs/ASSISTANT.md#connecting-an-outside-agent-mcp). Use `mcp-audio` to generate sounds or `mcp --context` to propose changes for review in Studio. |
 | Build your own client | Use the [local conversation API](docs/ASSISTANT.md#local-conversation-api) to follow a run, inspect a proposal and request a preview. |
 
-**Agent access** is optional. A trusted MCP client with a temporary key can inspect video frames. You can separately share the saved cue sheet and up to 12 seconds per request of newly rendered effects. The agent can [propose revisions](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply). You decide what to render and apply.
+When an MCP agent first asks to see the video, approve or decline in Studio. You can also share saved cues or short clips of newly generated effects so the agent can [propose revisions](docs/SOUND_FOR_PICTURE.md#let-an-agent-check-its-work-before-apply). Choose **Stop sharing** at any time. Local video analysis needs no MCP permission.
 
 ## Bring your own models
 

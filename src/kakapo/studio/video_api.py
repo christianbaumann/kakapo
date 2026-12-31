@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import secrets
 import tempfile
-import time
-from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock, Timer
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
@@ -14,99 +13,34 @@ from pydantic import Field, StrictBool
 
 from kakapo import cancellation, marking
 from kakapo.exports import safe_title
-from kakapo.project.model import ProjectError
 from kakapo.runtime import policy
 
 from .conversation import _local_only, preview, skills, video_sound
 from .conversation.actions_api import Discovery
 from .conversation.planning import Args
 from .requests import project_call, while_connected
+from .video_access import Access
 
-LIFETIME = 15 * 60
 DOWNLOAD_S = 5 * 60  # how long a finished film waits for its download, or to be resumed
 
 
 class Share(Args):
     picture: str = Field(min_length=1, max_length=160)
-    allow: bool
+    allow: StrictBool
+    request_id: str | None = Field(default=None, min_length=1, max_length=120)
     include_cues: StrictBool = False
     include_audio: StrictBool = False
+
+
+class AccessRequest(Discovery):
+    client: str = Field(min_length=43, max_length=120, pattern=r"^[A-Za-z0-9_-]+$", repr=False)
+    scope: Literal["frames", "cues", "audio"]
+    request_id: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class Sample(Discovery):
     grant: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_-]+$")
     times_s: list[float] = Field(default_factory=list, max_length=24)
-
-
-@dataclass
-class Grant:
-    picture: str
-    expires: float
-    include_cues: bool = False
-    include_audio: bool = False
-    reviews: dict = field(default_factory=dict, repr=False)
-    secret: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
-    frames: dict[str, float] = field(default_factory=dict)
-
-
-class Access:
-    """One revocable bearer grant per project. Never saved to disk or sent to the model."""
-
-    def __init__(self):
-        self.lock = Lock()
-        self.active = {}
-
-    def _get(self, project):
-        now = time.monotonic()
-        self.active = {pid: g for pid, g in self.active.items() if g.expires > now}
-        grant = self.active.get(project.id)
-        if grant and (project.reference or {}).get("artifact") != grant.picture:
-            self.active.pop(project.id)
-            return None
-        return grant
-
-    def share(self, project, choice=None):
-        with self.lock:
-            grant = self._get(project)
-            if choice:
-                if choice.picture != video_sound.reference(project)["artifact"]:
-                    raise ProjectError("The selected video changed.")
-                if choice.allow:
-                    grant = Grant(choice.picture, time.monotonic() + LIFETIME, include_cues=choice.include_cues,
-                                  include_audio=choice.include_audio)
-                    self.active[project.id] = grant
-                    return dict(allow=True, include_cues=grant.include_cues, include_audio=grant.include_audio,
-                                grant=grant.secret, expires_in=LIFETIME)
-                self.active.pop(project.id, None)
-                grant = None
-            return dict(allow=bool(grant), include_cues=bool(grant and grant.include_cues),
-                        include_audio=bool(grant and grant.include_audio),
-                        expires_in=max(0, int(grant.expires - time.monotonic())) if grant else 0)
-
-    def authorize(self, project, secret, frames=(), *, cues=False):
-        with self.lock:
-            grant = self._get(project)
-            if not grant or not secrets.compare_digest(secret, grant.secret):
-                raise HTTPException(403, "Authorize this client for the selected video in Studio.")
-            if cues and not grant.include_cues:
-                raise HTTPException(403, "Cue sharing requires separate permission in Studio.")
-            if len(grant.frames) + len(frames) > 4096:
-                raise HTTPException(429, "Review the frame sharing budget in Studio and renew access.")
-            for item in frames:
-                grant.frames[item["id"]] = item["at_s"]
-            return grant
-
-    def verify_frame(self, project, frame, *, cue=None):
-        with self.lock:
-            grant = self._get(project)
-            if not grant or frame not in grant.frames:
-                raise ProjectError("Review the cited frame with the current video grant.")
-            if cue and cue["basis"] == "visible":
-                t = grant.frames[frame]
-                tolerance = cue.get("within_s", 0.)
-                if not cue["at_s"] - tolerance <= t <= cue.get("end_s", cue["at_s"]) + tolerance:
-                    raise ProjectError("The cited frame is outside the cue's timing window.")
-
 
 
 class _Film(FileResponse):
@@ -197,7 +131,12 @@ def mount(app, service):
         return dict(video_vision.status(project), cloud=video_vision.cloud_limits(), picture=ref["artifact"], revision=preview.fingerprint(project), effects=effects)
 
     @router.get(base + "/consent")
-    def sharing(pid: str):
+    def sharing(pid: str, request: Request, response: Response):
+        _local_only(request, "Review access on the computer running Kakapo.")
+        response.headers["Cache-Control"] = "no-store"
+        # Studio checks only while the video timeline is open. Don't read a project from disk when idle.
+        if not access.tracking(pid):
+            return access.status(None)
         return access.share(load(pid))
 
     @router.post(base + "/consent")
@@ -206,17 +145,25 @@ def mount(app, service):
         response.headers["Cache-Control"] = "no-store"
         return project_call(access.share, load(pid), choice)
 
-    @router.post("/api/actions/video/look")
-    def inspect(body: Sample, request: Request, response: Response):
-        from kakapo.project import video
-
+    def timeline(body, request, response):
         _local_only(request, "Only a local authorized client can inspect the video.")
         response.headers["Cache-Control"] = "no-store"
         ctx = body.context.editor()
         if (not body.external or ctx.get("workspace") != "timeline" or not ctx.get("project")
                 or any(ctx.get(k) for k in ("clip", "voice", "book", "chapter", "direct"))):
             raise HTTPException(403, "Select the video timeline with no clip selected.")
-        project = load(ctx["project"])
+        return load(ctx["project"])
+
+    @router.post("/api/actions/video/access")
+    def ask(body: AccessRequest, request: Request, response: Response):
+        project = timeline(body, request, response)
+        return project_call(access.ask, project, body)
+
+    @router.post("/api/actions/video/look")
+    def inspect(body: Sample, request: Request, response: Response):
+        from kakapo.project import video
+
+        project = timeline(body, request, response)
         access.authorize(project, body.grant)
         ref = project_call(video_sound.reference, project)
         duration = ref["duration_s"]
