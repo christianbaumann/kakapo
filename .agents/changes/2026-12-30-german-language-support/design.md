@@ -13,7 +13,7 @@ Related:
 - [Delivery rule](../../../.claude/rules/delivery-workflow.md) (fork only)
 - [CONTRIBUTING](../../../.github/CONTRIBUTING.md), [ARCHITECTURE](../../../docs/ARCHITECTURE.md), [VERIFIED](../../../docs/VERIFIED.md)
 - Model cards: [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2), [CosyVoice3](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512)
-- [Gap research](research.md), task files [tasks/](tasks/) (01-09: history of the prototype)
+- [Gap research](research.md), task files [tasks/](tasks/) (10-15; 01-09 are the prototype's history)
 
 ## Never in an upstream PR
 
@@ -54,17 +54,23 @@ Prototype built and tested, not yet in this structure.
 
 ## PR series
 
+One task file, one branch, one PR.
+
+| Task / PR | Content | Takes from prototype | Built on |
+|---|---|---|---|
+| [10](tasks/10-language-pack.md) | language pack, splitting, headings, `detect()` | 01 02 03 | - |
+| [11](tasks/11-speech-check-numbers.md) | speech check: numbers, dates | 05 | 10 |
+| [12](tasks/12-voxcpm2-speaks-german.md) | VoxCPM2 speaks `de`, measurements | 06 07 | - |
+| [13](tasks/13-detection-live.md) | untagged German resolves to `de` | 03 | 10 |
+| [14](tasks/14-book-language-selector.md) | book language, selector, usage docs | 04 09 | 10 |
+| [15](tasks/15-voice-design.md) | voice design, starter voices (waits for listening) | 08 | 14 |
+
 ```text
-PR1 language pack, splitting, headings, detect()     01 02 03
- └ PR2 speech check: numbers, dates                  05
-    └ PR3 VoxCPM2 speaks de + measurements           06 07
-       └ PR4 detection live + selector + usage docs  03 04 09
-          └ PR5 voice design + starter voices        08     (waits for listening)
+build     10, 12  ->  11, 13, 14  ->  15
+open PRs  10 -> 11 -> 12 -> 13 -> 14 -> 15
 ```
 
-Right column: prototype tasks whose code the PR takes.
-
-PR3 comes before PR4: detected German asks for a `de` speech model.
+The PR order is stricter than the build order: 12 follows 11, its error rates rely on the number comparison; 13 and 14 follow 12, detected German asks for a `de` speech model.
 
 ## Language pack
 
@@ -72,7 +78,8 @@ PR3 comes before PR4: detected German asks for a `de` speech model.
 src/kakapo/languages/
   __init__.py   registry: code -> pack
   de.py         abbreviations, ordinal nouns, pronouns, first person,
-                headings, detection words, number normaliser
+                headings, detection words
+  de_numbers.py number normaliser
 
 pack ──> script.Rules (built-ins + pack) <── book script_options
 ```
@@ -110,25 +117,25 @@ Behaviour found while building, to keep:
 
 ### Series of small PRs
 
-- **Decision:** Five PRs, one open at a time; the next one is prepared stacked on it.
+- **Decision:** Six PRs, one open at a time; the next one is prepared stacked on it.
 - **Reason:** The maintainer likes small PRs. Feedback on one PR changes one branch.
-- **Trade-offs:** Slower to the full feature. Rejected: one stage 1 PR; all five open at once. The fork rule "one stage = one PR" becomes "one PR per slice".
+- **Trade-offs:** Slower to the full feature. Rejected: one stage 1 PR; all five open at once. The fork rule is one task = one branch = one PR.
 
 ### Rebuild the branches, do not replay commits
 
-- **Decision:** New branches from `upstream/main`; copy the tested code into them. The stage branch stays as source until PR5 is merged.
+- **Decision:** New branches from `upstream/main`; copy the tested code into them. The stage branch stays as source until PR 15 is merged.
 - **Reason:** The 25 commits hold fixes to code that the pack refactor moves.
 - **Trade-offs:** Prototype history is lost upstream. Each PR needs its own tests and checks. Rejected: cherry-pick.
 
 ### One Python module per language
 
 - **Decision:** A pack in `src/kakapo/languages/` feeds `script.Rules` and the other consumers. German is the first. English and Chinese stay where they are.
-- **Reason:** Maintainer asks for easy extension, built on the existing rules. A new language is mostly one file.
+- **Reason:** Maintainer asks for easy extension, built on the existing rules. A new language is mostly one or two files; numbers are separate so that tasks 10 and 11 do not collide.
 - **Trade-offs:** Two styles until en/zh move. Rejected: data files (TOML), number rules need code; moving en/zh, large change to shared code.
 
 ### German split rules only for German text
 
-- **Decision:** Pack rules apply to text in that language. `detect()` ships in PR1 for this, but `resolve()` uses it only from PR4.
+- **Decision:** Pack rules apply to text in that language. `detect()` ships in PR 10 for this, but `resolve()` uses it only from PR 13.
 - **Reason:** Global rules joined sentences in other languages (`in room 12. April was there.`); every new language would add such effects.
 - **Trade-offs:** Short unclear German text gets no German rules. Rejected: global built-ins, as in the prototype.
 
@@ -146,15 +153,15 @@ Behaviour found while building, to keep:
 
 ### VoxCPM2 is the German speech model
 
-- **Decision:** VoxCPM2 stays default and declares `de`. PR3 gives the CosyVoice3 figures, marked "no preference, unverified" unless the author compares by ear.
+- **Decision:** VoxCPM2 stays default and declares `de`. PR 12 gives the CosyVoice3 figures, marked "no preference, unverified" unless the author compares by ear.
 - **Reason:** VoxCPM2 is Apache-2.0, runs on both backends and passed listening.
 - **Trade-offs:** The planned comparison by ear is now optional. CosyVoice3: Mac only, licence question open. NVIDIA not checked.
 
 ### Voice design waits for listening
 
-- **Decision:** PR5 opens only after the author accepts the designed voices.
+- **Decision:** PR 15 opens only after the author accepts the designed voices.
 - **Reason:** German descriptions measured worse than English: 9 of 39 takes outside the pitch limits, English 1 of 39.
-- **Trade-offs:** PR5 can lag. Rejected: ship as "unverified".
+- **Trade-offs:** PR 15 can lag. Rejected: ship as "unverified".
 
 ### Features without German
 
@@ -176,6 +183,6 @@ Behaviour found while building, to keep:
 
 ## Open points
 
-- Listening: designed voices (blocks PR5); CosyVoice3 comparison (optional)
+- Listening: designed voices (blocks PR 15); CosyVoice3 comparison (optional)
 - Manual: language selector under own chapter; a real German ebook to audio; "Design a Voice" with VoxCPM2 in German
 - Follow-ups: `1. Kapitel` headings; `ca.`, `bzw.`, `7:45 Uhr` still flagged by the check; `tts/degree.py` reads German direction words as English; Kokoro's German fallback includes Chinese voices; one stray `«` turns later dialogue into narration (older bug)

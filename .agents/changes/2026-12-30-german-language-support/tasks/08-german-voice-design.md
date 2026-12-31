@@ -1,5 +1,6 @@
 ---
 id: 08
+status: superseded
 dependencies:
 - 06
 ---
