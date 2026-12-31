@@ -61,6 +61,12 @@ class View(unittest.TestCase):
                 c = sel.choose("speak/1", ["lang:de", "voice:clone"], reg.plugins(), "personal", backend, platform, 64.0, {"openbmb.voxcpm2"})
                 self.assertEqual(c.plugin.id, "openbmb.voxcpm2")
 
+    def test_the_steps_default_keeps_a_german_line_on_voxcpm2_when_every_model_is_installed(self):
+        reg = rg.load(backend="mlx", platform="darwin-arm64", installed=False)
+        c = sel.choose("speak/1", ["lang:de", "voice:clone"], reg.plugins(), "personal", "mlx", "darwin-arm64", 64.0,
+                       {p.id for p in reg.plugins()}, default="openbmb.voxcpm2")
+        self.assertEqual(c.plugin.id, "openbmb.voxcpm2")
+
     def test_a_plugin_that_does_not_run_here(self):
         cuda = rg.load(backend="cuda", installed=False)
         self.assertIsNone(cap.view(cuda, {"speak": "funaudiollm.cosyvoice3"})["speak"]["memory_gb"])

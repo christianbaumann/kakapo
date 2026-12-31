@@ -1,10 +1,10 @@
 # Fun-CosyVoice3 0.5B (FunAudioLLM, Alibaba) as a speak/1 plugin, run in MLX on Apple silicon with the mlx-community
 # 8-bit weights through mlx-audio-plus 0.1.8. Made from sdk/template; nothing in the studio's own code knows about it.
 # Run for real on 2026-12-05 (M3 Max): the conformance kit passed with the model loaded, and three lines were heard
-# back word for word by Qwen3-ASR. Not judged by ear, and its set-up (environment and downloads) has not been run.
+# back word for word by Qwen3-ASR. Not judged by ear. Its set-up (environment and downloads) ran on 2026-12-30 (M4 Max).
 #
-# Licence facts: Apache-2.0 is what the project's own survey of model licences recorded for CosyVoice3; the model
-# card itself was not read when this was written, so they are not verified (verified = false).
+# Licence facts (docs/LICENCE_FACTS.md, read 2026-12-06): the model card says Apache-2.0, the repository has no LICENSE
+# file, and the card says "for academic purposes only". Whether that restricts use is open, so verified = false.
 
 [plugin]
 id = "funaudiollm.cosyvoice3"

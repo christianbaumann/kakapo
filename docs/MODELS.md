@@ -121,7 +121,7 @@ both kinds of machine; each offers the build that runs there.
 
 | Id | Model | Needed for | Download | Memory | Licence |
 |---|---|---|---|---|---|
-| `voxcpm2` | [VoxCPM2](https://github.com/OpenBMB/VoxCPM), MLX ([weights](https://huggingface.co/mlx-community/VoxCPM2-bf16)) | speaking lines (the default on smaller Macs and NVIDIA), using the Director’s wording; Chinese, English and German ([German as measured](VERIFIED.md#voxcpm2-in-german-2026-12-30)). Mood control is limited | 5.0 GB | ~8 GB* | Apache-2.0 |
+| `voxcpm2` | [VoxCPM2](https://github.com/OpenBMB/VoxCPM), MLX ([weights](https://huggingface.co/mlx-community/VoxCPM2-bf16)) | speaking lines (the default on smaller Macs and NVIDIA), using the Director’s wording; Chinese, English and German ([German as measured](VERIFIED.md#voxcpm2-in-german-2026-12-30); Drama 3, the default on a Mac with 48 GB or more, does not list German). Mood control is limited | 5.0 GB | ~8 GB* | Apache-2.0 |
 | `drama3` | [Fish Audio Drama 3](https://huggingface.co/fishaudio/drama-3), MLX ([weights](https://huggingface.co/zealerx/drama-3-mlx-4bit): 4-bit experts, 8-bit dense layers and audio tower) | speaking lines (the default on a Mac with 48 GB or more), with the director's words as a style prefix and sounds as point tags; Chinese, English and many other languages | 22.7 GB | 24 GB, 28.8 GB peak | Fish Audio Community License |
 | `indextts-2.0` | [IndexTTS 2.0](https://github.com/index-tts/index-tts), MLX ([weights](https://huggingface.co/zealerx/IndexTTS-2-mlx)) | speaking lines, copying the delivery of the director's clip | 6.0 GB | 6.4–7.7 GB | bilibili Model Use License |
 | `dots-edit` | [dots.tts.edit](https://github.com/studio-dots-ai/dots.tts), MLX ([weights](https://huggingface.co/zealerx/dots.tts.edit-mlx)) | editing recordings from a note | 5.2 GB | 6.2 GB, 10.2 GB peak | Apache-2.0 |
@@ -167,7 +167,7 @@ with `recognition`, Chinese books' lines are also checked). Add the others for t
 
 Three more bundled plugins have no short id and are set up from their row under Models or with
 `kakapo plugins setup <id>`: CosyVoice3 0.5B (`funaudiollm.cosyvoice3`, Mac, 2.3 GB at most), which speaks in
-projects; DeepFilterNet 3 (`rikorose.deepfilternet3`, Mac, an 8 MB download, on the CPU), which takes noise and hum out
+projects ([German as measured](VERIFIED.md#cosyvoice3-in-german-2026-12-30)); DeepFilterNet 3 (`rikorose.deepfilternet3`, Mac, an 8 MB download, on the CPU), which takes noise and hum out
 of a recording for **Clean Up a Recording** and leaves a strong room echo mostly as it is (MIT or Apache-2.0); and
 Speech service (HTTP) (`generic.http-speech`), which downloads nothing and needs your own service and key.
 Every model is a plugin; `kakapo plugins list` shows them all ([PLUGINS.md](PLUGINS.md)).

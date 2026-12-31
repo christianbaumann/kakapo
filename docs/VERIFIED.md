@@ -111,8 +111,9 @@ seeds each. A voice whose clip is in another language was not checked.
   `spoken_words.comparison` does for `de`): 1.4% for Kafka, 12.7% for numbers and abbreviations, 0% for dialogue.
   Per voice and seed 3.0–7.9%. These count correct readings that the comparison does not match (`ca.` read as
   "circa", `bzw.` as "beziehungsweise", `7:45` in words, "ungeheuren"); with those four accepted it is 30 of 996
-  words (3.0%), 1.0% for Kafka and 6.9% for numbers and abbreviations. Repeated differences: `z. B.` and `Goethestr.` garbled, `3. Stock` heard as "drei" or
-  "dritte Stock", `Uhr` missing after `7:45` in five of six takes. The male voice also said an extra "Punkte" before the third line in two
+  words (3.0%), 1.0% for Kafka and 6.9% for numbers and abbreviations. Repeated differences: `z. B.` and `Goethestr.`
+  garbled, `Uhr` missing after `7:45` in five of six takes. In one take `3. Stock` was heard as "Eichte Stock"; the
+  comparison does not count "drei Stock" for it. The male voice also said an extra "Punkte" before the third line in two
   of three seeds. The recogniser's own mistakes are in these figures.
 - **Volume.** RMS level over the 39 lines of a voice, standard deviation: female 1.7 dB, male 2.4 dB. The same voices
   speaking an English translation of the text: 1.5 dB and 2.4 dB. Within one run of the 13 German lines, loudest and
@@ -120,10 +121,56 @@ seeds each. A voice whose clip is in another language was not checked.
   to was 0.2 dB (female) and 1.2 dB (male) from the mean of the lines.
 - **Direction words.** One German sentence, four seeds, level and length against no words. English `angry, loud` was
   louder (+1.8 and +5.0 dB); `sad, quiet` and `whisper` were quieter (−0.7 to −2.5 dB). German `wütend, laut`,
-  `traurig, leise`, `flüsternd` and `schnell, hastig` showed no such change, so there is no German degree vocabulary.
-  Acoustic measures only, on a small sample with large differences between seeds. Neither language's words for speed
-  changed the length much. The recogniser heard none of the direction words spoken. The Director writes its words in
-  the line's language, so for German lines expect them to have little effect.
+  `traurig, leise`, `flüsternd` and `schnell, hastig` showed no such pattern: the female voice stayed within 0.6 dB of
+  no words, and the male voice was 1.3–1.6 dB louder with each of the four, `flüsternd` included. English
+  `fast, hurried` shortened the takes a little (by up to 8%); German `schnell, hastig` made the female takes about 15%
+  longer (2.7 s against 2.3 s) and left the male ones about the same. Acoustic measures only, on a small sample with
+  large differences between seeds. The recogniser heard none of the direction words spoken. The Director writes its
+  words in the line's language, so for German lines expect them to have little effect.
+- **Strength.** These takes gave the model the words as written. There is no German degree vocabulary, and Studio
+  (`tts/degree.py`) applies its English rules to German words: at the default strength of 0.8, `wütend, laut` is sent
+  as `slightly wütend, laut`. German words changed that way were not measured.
+
+## CosyVoice3 in German (2026-12-30)
+
+On the same M4 Max, `mlx-community/Fun-CosyVoice3-0.5B-2512-8bit` (with `mlx-community/S3TokenizerV3`) spoke the same
+text through the plugin's worker, cloning the same two reference clips (which VoxCPM2 designed) with their words, with the
+same seeds, recogniser and measures. Its set-up from the lock needed no fix.
+
+**No preference between the two models for German: unverified. Nobody has listened to this CosyVoice3 audio.**
+CosyVoice3 runs on Apple silicon only.
+
+| Words heard wrong | VoxCPM2 | CosyVoice3 |
+| --- | --- | --- |
+| all 13 lines | 5.3% (52 of 990) | 7.9% (78 of 990) |
+| Kafka / numbers and abbreviations / dialogue | 1.4% / 12.7% / 0% | 0.8% / 20.3% / 1.7% |
+| with the four readings above accepted | 3.0% (30 of 996) | 5.0% (50 of 996) |
+| also accepting `z. B.`, `usw.` and `19,90 Euro` read out in full | 3.0% (30 of 997) | 1.1% (11 of 1012) |
+
+- **Recognition.** CosyVoice3 read `19,90 Euro` as "neunzehn Euro neunzig", `z. B.` as "zum Beispiel" and `usw.` as
+  "und so weiter", which the comparison does not match; the last row accepts these for both models. Repeated differences
+  left: `Goethestr.` garbled. Single cases: `3. Stock` heard as "achter Stock", "sieben Mars" for `7:45`, "so weiter"
+  missing at the end of one take, an extra word in two dialogue takes.
+- **Length.** The 13 German lines took 83 s (female) and 88 s (male); VoxCPM2 took 69 s and 72 s.
+- **Volume.** RMS level over the 39 lines of a voice, standard deviation: female 1.9 dB, male 1.8 dB (VoxCPM2 1.7 and
+  2.4). The English translation: 1.2 dB and 1.3 dB. Within one run of the German lines, loudest and quietest were
+  4.5–7.4 dB apart. The model's vocoder limits its output to 0.99 of full scale (`audio_limit`), and 18 of the 78 German
+  line files reach that limit. The mean of the three German sentences a volume target is relative to was 2.0 dB (female)
+  and 0.5 dB (male) above the mean of the lines.
+- **Direction words** go to the model's instruct mode as an English sentence around the words. Against no words (which
+  uses another mode, zero-shot, so the mode is part of each difference), female / male voice:
+
+  | Words | Level (dB) | Words | Level (dB) |
+  | --- | --- | --- | --- |
+  | `angry, loud` | +5.5 / +3.7 | `wütend, laut` | +4.0 / +2.3 |
+  | `sad, quiet` | +0.8 / −1.4 | `traurig, leise` | −0.1 / −0.6 |
+  | `whisper` | +4.5 / +2.8 | `flüsternd` | +0.8 / −0.8 |
+  | `fast, hurried` | +5.2 / +2.7 | `schnell, hastig` | +4.6 / +2.2 |
+
+  A directed line was also longer (3.5–5.0 s against 3.0–3.3 s), except `fast, hurried` (2.8 s). `whisper` did not get
+  quieter. The recogniser heard none of the direction words spoken. Acoustic measures only, four seeds. Female and male
+  directed takes are not independent: their lengths are identical per seed, likely because instruct mode omits the
+  clip's words, so the two columns are not two samples.
 
 ## Historical Director model checks
 
