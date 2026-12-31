@@ -1,6 +1,6 @@
 ---
 id: 11
-status: in-progress
+status: done
 dependencies:
 - 10
 ---
@@ -23,7 +23,7 @@ dependencies:
 * [x] Use it in Studio Review (also the seek position) and in the listening test's error rate
 * [x] Carry over the tests
 
-* [-] `3mal`, `20-mal`, `3-jährig` and currency amounts compare equal to the spoken words
+* [x] `3mal`, `20-mal`, `3-jährig` and currency amounts compare equal to the spoken words
 
 ## Verification
 
@@ -42,3 +42,5 @@ dependencies:
 * Deviations: hook is `units` in `de.py`; new `languages.pack(lang)`; "minus" handling and separated adjacent numbers beyond the prototype
 * Limits: listed in the commit message
 * Manual: real German audio with a real recogniser
+* Added `737214c`, `ffca052` (multiples, currency), pushed; use the limit list of `ffca052` for the PR
+* In Studio Review a wrong currency sign passes (`5 €` heard as `5 $`), as on `upstream/main`

@@ -35,7 +35,7 @@ dependencies:
 ## Notes
 
 * Branch `task/2026-12-30-german-language-support-12` (stacked on 11), pushed
-* Verified: capability, engine, lock and degree tests on both backends; figures recomputed from `listening/` with the branch's comparison (VoxCPM2 5.3 %, CosyVoice3 7.9 %); second agent
+* Verified: capability, engine, lock and degree tests on both backends; figures recomputed from `listening/` with the branch's comparison (VoxCPM2 5.3 %, CosyVoice3 6.7 %); second agent
 * Deviation: built on task 11
 * For the PR: VoxCPM2 is picked on `mlx` only if it is the sole speech model or the step default (CosyVoice3 ranks first otherwise); Drama 3, default narrator on 48 GB+ Macs, lists no German; `tts/degree.py` adds English degree words to German direction words
 * Not checked: NVIDIA, model runs
