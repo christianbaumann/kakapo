@@ -121,6 +121,7 @@ test('the first run compares narrators, with nothing chosen and each fit in word
   await expect(dialog.locator('[data-narrator="test.large"]')).toContainText('22.7 GB download')
   await expect(dialog.locator('[data-narrator="fishaudio.drama3"]')).not.toContainText(' GB')
   await expect(dialog.locator('.sh-foot .primary')).toBeDisabled()
+  expect(calls.switches).toEqual([])
   expect(calls.setups).toEqual([])
 })
 

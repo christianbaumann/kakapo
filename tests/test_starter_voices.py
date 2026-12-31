@@ -373,7 +373,8 @@ class PageTest(unittest.TestCase):
         self.assertIn('if (j.state !== "done") { SETUP.queue = []; SETUP.resume = null; return; }', PAGE)  # a failed set-up starts nothing
         self.assertIn("if (!(await speechReady(still)) || !still()) return;", PAGE)
         self.assertIn('if (still()) chooseNarrator({still, run: genAll});', PAGE)
-        self.assertIn("const ready = o.filter(x => x.available && !x.server)", PAGE)  # a model that is here speaks, never a server nobody chose
+        # A ready server, imported model or fixed voice still needs an explicit choice.
+        self.assertIn("x.available && !x.server && !x.requires_choice", PAGE)
 
     def test_an_empty_bank_offers_starter_voices_where_the_user_is(self):
         self.assertIn("if (!INFO.voices.length && !(await starterVoices())) return false;", PAGE)  # Split, and so Generate All
