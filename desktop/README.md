@@ -16,6 +16,10 @@ The Windows preview runs Studio directly on Windows. It leaves your existing WSL
 2. Open the preview with a local Windows workspace. Choose **New Project** → **Open Project File…** and select the exported file.
 3. Check the tracks and play back the imported copy. Keep the original library separate. The archive carries project audio and edits, so you can test playback without downloading models.
 
+## Project links
+
+The Windows installer and the `.deb` open `kakapo://open?url=…` links, where the address is an HTTPS `.vsproj` file encoded with `encodeURIComponent`. The app checks the link and hands it to the open editor, which asks before it contacts the host. It never downloads anything by itself. If no workspace is open, choose **Open Studio** first. The AppImage does not register links. The rules are in [share.ts](src/main/share.ts), with shared cases in [share_links.json](../tests/share_links.json).
+
 ## Updates
 
 The installed Windows app and the `.deb` can update themselves from **Help → Check for Updates…**, the start window or Studio's settings. Kakapo looks for a new version once a day, which contacts GitHub. You can turn that off, and preview versions are only offered if you include them. Nothing is downloaded or installed until you choose it. Kakapo restarts only when Studio has saved and nothing is running. Linux asks for your password.

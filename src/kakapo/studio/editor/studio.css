@@ -1116,3 +1116,7 @@ html.macapp.glass #toast { border-radius: 18px; }
 .vr .vr-foot { border-top:1px solid var(--sep); padding-top:12px; margin:12px 0 0; }
 .vr [data-vr=status]:empty { display:none; }
 @container (max-width:360px) { .vr .vr-seg button {padding-inline:4px} .vr .vr-wave {height:68px} }
+#pjlink [hidden] { display: none !important; }
+#pjlink .sh-foot { flex-wrap: wrap; }
+#pjlink-status:empty { display: none; }
+#pjlink-review p { margin: 12px 0 0; }

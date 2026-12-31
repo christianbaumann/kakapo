@@ -44,6 +44,7 @@ direct tool.timeline_project | Rename open project | #pjname #pjs-rename
 guided tool.delete_project | Delete project | #pj-del #pjs-del
 guided tool.save_project_archive | Save project archive | #pj-save #savego
 guided tool.open_project_file | Open project archive from disk | #openprojbtn #openprojfile
+manual | Review and consent to a public project download or copy a project link | #pjlink-open #pjlink-next #pjlink-copy #pjlink-cancel #pjlink-go
 direct ui.new_chapter | Create personal chapter | #new-own Library.action.new-own
 direct ui.open_personal_chapter | Open personal chapter | #tab-own Library.editor.own
 direct ui.open_sample_chapter | Open samples | #tab-sample

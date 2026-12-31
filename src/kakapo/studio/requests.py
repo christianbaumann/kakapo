@@ -1,9 +1,13 @@
 """Common HTTP conventions for Studio routes accepting open-ended project data."""
+import asyncio
 import json
+from threading import Event
 
 from fastapi import HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
+from kakapo import cancellation
 from kakapo.project.model import ProjectError, ProjectNotFound
 
 
@@ -30,3 +34,28 @@ def project_call(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except ProjectError as ex:
         raise HTTPException(404 if isinstance(ex, ProjectNotFound) else 400, str(ex)) from None
+
+
+async def while_connected(request, work, *args):
+    """work(*args) in a worker thread, stopped (kakapo.cancellation) when the client goes away."""
+    stop = Event()
+
+    async def watch():
+        # Not request.is_disconnected(): behind an http middleware it never sees the client go.
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        stop.set()
+
+    def run():
+        with cancellation.using(stop):
+            return work(*args)
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await run_in_threadpool(run)
+    except cancellation.Stopped:
+        raise HTTPException(499, "The request was stopped.") from None  # nobody is left to read it
+    finally:
+        stop.set()  # the studio may be stopping with the work still going
+        watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)

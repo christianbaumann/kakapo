@@ -19,6 +19,10 @@
 
 <p align="center"><a href="#快速开始"><strong>安装 Kakapo</strong></a> · <a href="#音频试听">音频试听</a> · <a href="docs/USAGE.md">使用指南</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README.md">English</a></p>
 
+**[打雪仗 · 在 Kakapo 中打开 ↗](https://xiaozealer.github.io/kakapo/snowball/)** &nbsp; · &nbsp; [下载项目（59 MiB）](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj)
+
+听听这部 1896 年的默片配上音效后的效果。在 0:12 左右把 **Metal and wheels** 音轨静音，再听一次骑车人摔倒的声音。15 条音轨中的 252 个片段都能编辑，播放无需下载模型。请使用支持项目链接的版本，或在支持视频的版本中打开下载的文件。[Sony Woosh](https://github.com/SonyResearch/Woosh#license) 生成的音效仅供非商业使用。
+
 ## 预告片
 
 GitHub 默认静音。请点击播放器中的扬声器图标开启声音。
@@ -160,6 +164,8 @@ bash scripts/launch.sh start
 ### 试着混一段
 
 **还没下载模型？** 在**项目 → + → 新建项目 → 打开项目文件**中选择[末班车](docs/media/last-train-zh.vsproj)。先单听脚步声，再加入音乐，对比混音效果。[剪辑指南](docs/USAGE.md#projects-and-the-timeline)
+
+**收到项目链接？** 在**项目 → + → 新建项目 → 打开项目链接**中粘贴链接，下载前先核对来源。[分享项目指南](docs/PROJECT_LINKS.md)
 
 ## 你想做什么？
 

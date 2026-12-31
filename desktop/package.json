@@ -17,6 +17,14 @@
     "appId": "org.kakapo.studio.preview",
     "productName": "Kakapo Preview",
     "afterPack": "./bundle.cjs",
+    "protocols": [
+      {
+        "name": "Kakapo project",
+        "schemes": [
+          "kakapo"
+        ]
+      }
+    ],
     "files": [
       "out/**/*"
     ],
@@ -25,7 +33,8 @@
       "icon": "../docs/media/icon.png"
     },
     "nsis": {
-      "runAfterFinish": false
+      "runAfterFinish": false,
+      "include": "url-scheme.nsh"
     },
     "linux": {
       "target": [

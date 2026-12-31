@@ -71,6 +71,11 @@ bridge.onStatus(({ busy, error, previous, defaultWorkspace, updates }) => {
   if (busy) get('hint').textContent = t('Connecting to your local audio editor.', '正在连接本地音频编辑器。')
   else showMode()
 })
+bridge.onShared(name => {
+  get('shared').hidden = !name
+  get('sharedText').textContent = t('Open Studio to review this shared project. Nothing has been downloaded.', '打开工作室即可查看此共享项目。尚未下载任何内容。')
+  get('sharedName').textContent = name
+})
 fields.onsubmit = event => {
   event.preventDefault()
   bridge.start({ mode: mode.value, ...Object.fromEntries(new FormData(fields)) })

@@ -19,6 +19,10 @@
 
 <p align="center"><a href="#quick-start"><strong>Install Kakapo</strong></a> · <a href="#audio-gallery">Audio gallery</a> · <a href="docs/USAGE.md">Guide</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README_zh-CN.md">中文</a></p>
 
+**[Snowball Fight · Open in Kakapo ↗](https://xiaozealer.github.io/kakapo/snowball/)** &nbsp; · &nbsp; [Download the project (59 MiB)](https://xiaozealer.github.io/kakapo/snowball/Snowball.vsproj)
+
+Play the 1896 silent film with its new soundtrack. Around 0:12, mute **Metal and wheels** and listen to the cyclist fall again. All 252 clips are editable across 15 tracks. No models needed for playback. Use a build with project links, or open the downloaded file in a video-capable build. [Sony Woosh](https://github.com/SonyResearch/Woosh#license) effects are for noncommercial use.
+
 ## Trailer
 
 Turn on sound in each player. GitHub starts videos muted.
@@ -160,6 +164,8 @@ Already have models? Choose **Models → Scan a folder** to [reuse compatible we
 ### Try the scene
 
 **No models yet?** Open [Last Train Home](docs/media/last-train.vsproj) via **Projects → + → New Project → Open Project File**. Solo the footsteps, bring the music back and compare the mix. [Editing guide](docs/USAGE.md#projects-and-the-timeline)
+
+**Have a project link?** Choose **Projects → + → New Project → Open Project Link** and review the source before downloading. [How to share a project](docs/PROJECT_LINKS.md)
 
 ## What you can do
 

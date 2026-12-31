@@ -1,18 +1,16 @@
 """Project-scoped picture access. A text or audio request never grants access to frames."""
 from __future__ import annotations
 
-import asyncio
 import secrets
 import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Event, Lock, Timer
+from threading import Lock, Timer
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import Field, StrictBool
-from starlette.concurrency import run_in_threadpool
 
 from kakapo import cancellation, marking
 from kakapo.exports import safe_title
@@ -22,7 +20,7 @@ from kakapo.runtime import policy
 from .conversation import _local_only, preview, skills, video_sound
 from .conversation.actions_api import Discovery
 from .conversation.planning import Args
-from .requests import project_call
+from .requests import project_call, while_connected
 
 LIFETIME = 15 * 60
 DOWNLOAD_S = 5 * 60  # how long a finished film waits for its download, or to be resumed
@@ -109,30 +107,6 @@ class Access:
                 if not cue["at_s"] - tolerance <= t <= cue.get("end_s", cue["at_s"]) + tolerance:
                     raise ProjectError("The cited frame is outside the cue's timing window.")
 
-
-async def _while_connected(request, work, *args):
-    """work(*args) in a worker thread, stopped (kakapo.cancellation) when the client goes away."""
-    stop = Event()
-
-    async def watch():
-        # Not request.is_disconnected(): behind an http middleware it never sees the client go.
-        while (await request.receive())["type"] != "http.disconnect":
-            pass
-        stop.set()
-
-    def run():
-        with cancellation.using(stop):
-            return work(*args)
-
-    watcher = asyncio.create_task(watch())
-    try:
-        return await run_in_threadpool(run)
-    except cancellation.Stopped:
-        raise HTTPException(499, "The export was stopped.") from None  # nobody is left to read it
-    finally:
-        stop.set()  # the studio may be stopping with the work still going
-        watcher.cancel()
-        await asyncio.gather(watcher, return_exceptions=True)
 
 
 class _Film(FileResponse):
@@ -284,13 +258,13 @@ def mount(app, service):
     @router.post(base + "/export")
     async def export(pid: str, request: Request):
         """The film itself, for a client that reads the response."""
-        folder, path, _ = await _while_connected(request, render, pid)
+        folder, path, _ = await while_connected(request, render, pid)
         return _Film(path, folder.cleanup, media_type="video/mp4", filename="mix.mp4")
 
     @router.post(base + "/export/download")
     async def prepare_download(pid: str, request: Request):
         """{url, name} of the finished film, for the page: the browser saves it without holding it in memory."""
-        folder, path, title = await _while_connected(request, render, pid)
+        folder, path, title = await while_connected(request, render, pid)
         name = (safe_title(title) or "Project") + ".mp4"
         return dict(url=f"/api/projects/{pid}/video/export/download/{downloads.add(pid, folder, path, name)}", name=name)
 

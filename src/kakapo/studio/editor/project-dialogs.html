@@ -6,11 +6,35 @@
 <dialog id="newprojsheet" aria-labelledby="nptitle" style="width:min(380px, calc(100vw - 32px))">
   <form id="newprojform" style="display:contents">
     <div class="sh-head"><h2 id="nptitle" data-i18n>New Project</h2><p data-i18n>A project holds speech, music and effects as clips on tracks, on one timeline. Import audio or video into it to begin.</p></div>
-    <div class="sh-body"><input class="field" id="newprojname" placeholder="Name" maxlength="80" required autocomplete="off" aria-label="Name of the new project" data-i18n-placeholder data-i18n-aria></div>
-    <div class="sh-foot"><button class="btn" type="button" id="openprojbtn" title="Open a project saved to a file as a new project" data-i18n-title data-i18n>Open Project File…</button><span class="sp"></span>
+    <div class="sh-body"><input class="field" id="newprojname" placeholder="Name" maxlength="80" required autocomplete="off" aria-label="Name of the new project" data-i18n-placeholder data-i18n-aria>
+      <button class="btn" type="button" id="openprojbtn" title="Open a project saved to a file as a new project" data-i18n-title data-i18n>Open Project File…</button>
+      <button class="btn" type="button" id="pjlink-open" data-i18n>Open Project Link…</button></div>
+    <div class="sh-foot"><span class="sp"></span>
       <button class="btn" type="button" id="newprojcancel" data-i18n>Cancel</button><button class="btn primary" type="submit" data-i18n>Create</button></div>
   </form>
   <input type="file" id="openprojfile" accept=".vsproj,application/zip" hidden>
+</dialog>
+<dialog id="pjlink" aria-labelledby="pjlink-title" style="width:min(520px,calc(100vw - 32px))">
+  <div class="sh-head">
+    <h2 id="pjlink-title" data-i18n>Open a shared project</h2>
+    <p id="pjlink-help" data-i18n>Paste a Kakapo link or a direct HTTPS link to a .vsproj file. To share your own project, host the file first and paste its URL here.</p>
+  </div>
+  <div class="sh-body">
+    <input type="text" class="field" id="pjlink-url" autocomplete="off" spellcheck="false" maxlength="6176" aria-label="Project link" data-i18n-aria>
+    <div id="pjlink-review" hidden>
+      <strong id="pjlink-host" style="display:block;overflow-wrap:anywhere"></strong>
+      <bdi id="pjlink-file" style="display:block;overflow-wrap:anywhere"></bdi>
+      <p data-i18n>Only open files you trust. The host and any redirect destinations will see your IP address. Kakapo imports a separate copy up to 512 MB.</p>
+    </div>
+    <p role="status" id="pjlink-status"></p>
+  </div>
+  <div class="sh-foot">
+    <button class="btn" id="pjlink-cancel" autofocus data-i18n>Cancel</button>
+    <span class="sp"></span>
+    <button class="btn" id="pjlink-copy" data-i18n>Copy Kakapo link</button>
+    <button class="btn primary" id="pjlink-next" data-i18n>Review link</button>
+    <button class="btn primary" id="pjlink-go" hidden data-i18n>Download and open</button>
+  </div>
 </dialog>
 <dialog id="chapter-mix" aria-labelledby="chapter-mix-title" aria-describedby="chapter-mix-info" style="width:min(460px, calc(100vw - 32px))">
   <form method="dialog" style="display:contents">
