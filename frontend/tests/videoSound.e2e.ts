@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
 // Exercise the real project importer and an entirely silent picture. The
 // fixture has no model dependency, so test the proposal boundary separately.
-function movie() {
+function movie(file?: string) {
   const result = spawnSync('ffmpeg', [
     '-v',
     'error',
@@ -18,14 +19,14 @@ function movie() {
     '-f',
     'mp4',
     '-movflags',
-    'frag_keyframe+empty_moov',
-    'pipe:1',
+    file ? '+faststart' : 'frag_keyframe+empty_moov',
+    file ?? 'pipe:1',
   ])
   test.skip(
     result.status !== 0 || spawnSync('ffprobe', ['-version']).status !== 0,
     'Requires FFmpeg with H.264 and ffprobe',
   )
-  return { name: 'sample.mp4', mimeType: 'video/mp4', buffer: result.stdout }
+  return { name: 'sample.mp4', mimeType: 'video/mp4', buffer: file ? readFileSync(file) : result.stdout }
 }
 async function open(page: Page, name: string) {
   const item = await page.request.post('/api/projects', { data: { name } })
@@ -558,4 +559,42 @@ test('a directed cue sheet must match the picture and cannot choose a model or c
     { op: 'video_sound', picture, revision, cues: [{ ...treatment, basis: 'requested' }] },
   ])
   expect(result.request().postData()).not.toMatch(/private-file|private-key|foreign|secret/)
+})
+
+declare const PJ: { pps: number }
+
+test('hover previews a frame, leaving restores the playhead, and a click commits the seek', async ({
+  page,
+}) => {
+  await open(page, 'Picture skimming')
+  await page.locator('#pjfiles').setInputFiles(movie(test.info().outputPath('seek.mp4')))
+  const video = page.locator('#pjvideo')
+  await expect(video).toBeVisible()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2)
+  const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+  const ticks = page.locator('#pjtl .pj-ticks')
+  const rect = (await ticks.boundingBox())!
+  const monitor = (await video.boundingBox())!
+  const panel = (await page.locator('#pjref').boundingBox())!
+  expect(Math.abs(monitor.x + monitor.width / 2 - panel.x - panel.width / 2)).toBeLessThan(2)
+  const pps = await page.evaluate(() => PJ.pps)
+  const x = (seconds: number) => rect.x + seconds * pps
+  const y = rect.y + 12
+  const head = page.locator('#pjtl .pj-playhead')
+  await page.mouse.click(x(0.3), y)
+  await expect.poll(time).toBeCloseTo(0.3, 1)
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.seeking)).toBe(false)
+  const start = (await head.boundingBox())!.x
+  await page.mouse.move(x(1.3), y, { steps: 4 })
+  await expect.poll(time).toBeCloseTo(1.3, 1)
+  expect((await head.boundingBox())!.x).toBe(start)
+  await page.mouse.move(10, 10)
+  await expect.poll(time).toBeCloseTo(0.3, 1)
+  await page.mouse.click(x(0.6), y)
+  await expect.poll(time).toBeCloseTo(0.6, 1)
+  await page.mouse.move(x(1.5), y, { steps: 6 })
+  await expect.poll(time).toBeCloseTo(1.5, 1)
+  await page.mouse.move(10, 10)
+  await expect.poll(time).toBeCloseTo(0.6, 1)
+  expect(await video.evaluate((v: HTMLVideoElement) => v.paused && v.muted)).toBe(true)
 })

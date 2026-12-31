@@ -57,8 +57,10 @@ declare function abTotal(): number
 declare function abKindName(kind: string): string
 declare function lines(): { voice: string }[]
 declare function color(s: string): string
+declare const COLORS: string[]
 declare function pjSelect(id: string): void
 declare function pjSeek(at: number): void
+declare function pjSkim(at: number | null): void
 declare function pjTotal(): number
 declare function pjScale(box: HTMLElement, base: number, zoom: number): number
 declare function pjTrack(id: string, change: Partial<Track>): void
@@ -87,6 +89,7 @@ declare function fmtDb(db: number): string
 declare function tn(n: number, one: string, many: string): string
 
 export const control = {
+  skim: (at: number | null) => pjSkim(at),
   time: (seconds: number) => evClock(Math.round(seconds * 10) / 10),
   update(prefix: string, id: string, changes: Partial<Track>) {
     if (prefix === 'pj') return pjTrack(id, changes)
@@ -191,6 +194,16 @@ export function timelineView(box: HTMLElement, chapter: boolean) {
     (t) => t.id,
     (t) => t.name,
   )
+  // Reuse the Studio palette. The track ID survives renames, reordering and reopening.
+  const effects = list.filter((t) => t.kind === 'effects')
+  const accents = new Map<string, string>()
+  if (effects.length > 1) {
+    const palette = COLORS.slice(1)
+    for (const [index, track] of effects.entries()) {
+      const number = /^t(\d+)$/.exec(track.id)
+      accents.set(track.id, palette[(number ? Number(number[1]) : index) % palette.length])
+    }
+  }
   const byTrack = new Map<string, Clip[]>()
   for (const c of clips) {
     if (!byTrack.has(c.track)) byTrack.set(c.track, [])
@@ -225,7 +238,7 @@ export function timelineView(box: HTMLElement, chapter: boolean) {
                   typeof c.sound === 'string' &&
                   Array.isArray(c.clips) &&
                   c.clips.some((id) => typeof id === 'string' && pjClips()[id]?.id === id),
-              )
+              ).map((cue) => ({ ...cue, accent: accents.get(track.id) }))
             })
             .sort((a, b) => a.at_s - b.at_s)
         : [],
@@ -261,6 +274,7 @@ export function timelineView(box: HTMLElement, chapter: boolean) {
     rows: tracks
       ? list.map((t) => ({
           ...t,
+          accent: accents.get(t.id),
           prefix: trackNumbers.get(t.id) || '',
           gain: +(t.gain_db || 0),
           mute: monitor?.solo === t.id ? false : t.mute,

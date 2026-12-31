@@ -95,6 +95,7 @@ const pjZoom = f => pjZoomOf($("pjtl"), PJ, PJ.zoom * f, pjRender);
 function pjRef() {
   const r = PJ.p && PJ.p.reference, v = $("pjvideo"), on = !!(r && r.artifact && (r.kind || "video") === "video");
   $("pjref").hidden = !on;
+  if (!on || v.getAttribute("src") !== artUrl(r.artifact, "/audio")) { pjSkimAt = null; pjSkimming = false; }
   if (!on) {
     if (v.getAttribute("src")) { v.pause(); v.removeAttribute("src"); v.load(); }
     return;
@@ -103,7 +104,8 @@ function pjRef() {
   if (v.getAttribute("src") !== src) {
     $("pjvideo-error").hidden = true;
     v.onerror = () => { if (v.getAttribute("src")) $("pjvideo-error").hidden = false; };
-    v.onloadedmetadata = () => pjVideo(PJ.playing);
+    v.onloadedmetadata = () => pjSkimAt == null ? pjVideo(PJ.playing) : pjDrawSkim();
+    v.onseeked = pjDrawSkim;
     v.src = src;
   }
   $("pjrefname").textContent = r.name || "";
@@ -136,7 +138,34 @@ function pjSyncPicture(v, at, play) {
   }
   if (v.paused) v.play().catch(() => {});
 }
+// While paused the hover guide borrows only the muted picture. Let the decoder
+// finish its current frame, then skip straight to the latest pointer position.
+let pjSkimAt = null, pjSkimming = false;
+function pjDrawSkim() {
+  const video = $("pjvideo");
+  if (pjSkimAt != null && !PJ.playing && video.readyState >= 1 && !video.seeking && pjShown()) {
+    const at = pjSkimAt;
+    pjSkimAt = null;
+    pjSyncPicture(video, at, false);
+  }
+}
+function pjSkim(at) {
+  if (at == null) {
+    if (pjSkimming && !PJ.playing) pjVideo(false);
+  } else if (!PJ.playing && !$("pjref").hidden && pjShown()) {
+    pjSkimAt = at;
+    pjSkimming = true;
+    pjDrawSkim();
+  }
+}
 function pjVideo(play) {
-  if (!$("pjref").hidden) pjSyncPicture($("pjvideo"), PJ.t, play);
+  pjSkimming = false;
+  pjSkimAt = null;
+  if ($("pjref").hidden) return;
+  if (PJ.playing || play) pjSyncPicture($("pjvideo"), PJ.t, play);
+  else {
+    pjSkimAt = PJ.t;
+    pjDrawSkim();
+  }
 }
 function pjVideoSync() { pjVideo(PJ.ctx.currentTime >= PJ.at); }

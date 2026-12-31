@@ -11,13 +11,14 @@ const props = defineProps<{ view: TimelineView }>()
 const inner = ref<HTMLElement>()
 const guide = ref<HTMLElement>()
 const time = ref<HTMLElement>()
-// Update only the guide. Hovering must never seek, select or redraw the clips.
+// Preview the picture without moving the audio playhead, selecting or redrawing clips.
 watch(
   inner,
   (surface, _, cleanup) => {
     if (!surface) return
     const box = surface.parentElement!
     let pointer: number | undefined
+    let skimming = false
     function place() {
       const view = props.view
       if (pointer === undefined || view.kind !== 'tracks') return
@@ -31,9 +32,15 @@ watch(
       label.textContent = api.time(offset / view.pps)
       label.style.left = box.scrollLeft + Math.min(x + 7, Math.max(0, width - 70)) + 'px'
       line.hidden = label.hidden = false
+      if (view.prefix === 'pj') {
+        skimming = true
+        api.skim(offset / view.pps)
+      }
     }
     function hide() {
       pointer = undefined
+      if (skimming) api.skim(null)
+      skimming = false
       if (guide.value) guide.value.hidden = true
       if (time.value) time.value.hidden = true
     }
@@ -46,8 +53,11 @@ watch(
     surface.addEventListener('pointermove', hover)
     surface.addEventListener('pointerleave', hide)
     surface.addEventListener('pointerdown', hide)
+    window.addEventListener('blur', hide)
     box.addEventListener('scroll', place)
     cleanup(() => {
+      hide()
+      window.removeEventListener('blur', hide)
       surface.removeEventListener('pointermove', hover)
       surface.removeEventListener('pointerleave', hide)
       surface.removeEventListener('pointerdown', hide)
@@ -139,7 +149,7 @@ function gainKey(e: KeyboardEvent, id: string, value: number) {
               .filter(Boolean)
               .join(' · ')
           "
-          :style="{ left: (item.peak_s ?? item.at_s) * view.pps + 'px' }"
+          :style="{ left: (item.peak_s ?? item.at_s) * view.pps + 'px', '--cue-color': item.accent }"
           @pointerdown.stop
           @click.stop="api.jump(item)"
         />
@@ -193,7 +203,7 @@ function gainKey(e: KeyboardEvent, id: string, value: number) {
       class="pj-row"
       :class="['pk-' + (r.kind || 'dialogue'), { locked: r.locked, quiet: r.quiet }]"
       :data-tid="r.id"
-      :style="{ '--lanes': r.lanes }"
+      :style="{ '--lanes': r.lanes, '--k': r.accent }"
     >
       <div class="pj-th" :title="r.description">
         <div class="pj-thtop">
@@ -439,7 +449,7 @@ function gainKey(e: KeyboardEvent, id: string, value: number) {
   margin: auto;
   width: 8px;
   height: 8px;
-  background: var(--accent);
+  background: var(--cue-color, var(--accent));
   border-radius: 2px;
   transform: rotate(45deg);
 }
