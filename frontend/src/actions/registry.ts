@@ -51,12 +51,21 @@ export interface Catalogue {
   max_steps: number
   pending: Pending[]
 }
+export type VideoStep = { effects_model?: string } & (
+  | { op: 'sound_for_picture'; brief: string; start_s: number; end_s: number }
+  | {
+      op: 'video_sound'
+      picture: string
+      revision: string
+      cues: { id: string; basis: 'requested'; at_s: number; sound: string }[]
+    }
+)
 export interface Proposal {
   stamp: string
   title: string
   context: Context
   // A form carries its catalogue revision. A fixed Studio control may omit it.
-  request: { revision?: string; steps: Step[]; message?: string } | { pending: string }
+  request: { revision?: string; steps: Step[] | [VideoStep]; message?: string } | { pending: string }
 }
 
 export const registry = {

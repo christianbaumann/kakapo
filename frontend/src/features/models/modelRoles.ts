@@ -9,8 +9,7 @@ export const roles = ['assistant', 'llm', 'reviewer'] as const
 export function useModelRoles(lang: () => 'en' | 'zh', busy: () => boolean) {
   const words = computed(() => messages[lang()])
   const data = ref<Models>()
-  const address = ref('')
-  const custom = ref(false)
+  const connecting = ref(false)
   const saving = ref(false)
   const error = ref('')
   const names = computed(() => ({
@@ -58,32 +57,20 @@ export function useModelRoles(lang: () => 'en' | 'zh', busy: () => boolean) {
   }
   async function apply(role: Role, value: string) {
     if (role === 'assistant' && value && value === data.value?.llm.current) value = 'folder:' + value
-    if ((await save(() => commands.chooseRole(role, value))) && role === 'assistant') {
-      custom.value = false
-      address.value = ''
-    }
+    const saved = await save(() => commands.chooseRole(role, value))
+    if (saved && role === 'assistant') connecting.value = false
+    return !!saved
   }
   const translateLocally = (on: boolean) => save(() => commands.localTranslation(on))
-  function useFolder() {
-    const path = address.value.trim()
-    if (!/^(\/|~\/|[A-Za-z]:[\\/])/.test(path)) {
-      error.value = words.value.localTarget
-      return
-    }
-    void apply('assistant', path)
-  }
-
   return reactive({
     data,
     names,
-    custom,
-    address,
+    connecting,
     saving,
     error,
     refresh,
     apply,
     translateLocally,
-    useFolder,
   })
 }
 export type ModelRoles = ReturnType<typeof useModelRoles>

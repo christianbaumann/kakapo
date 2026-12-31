@@ -7,6 +7,8 @@ import { useStudio } from '../../stores/studio'
 import { seconds } from '../../components/audioTime'
 import { localAudio, type AudioTake, type Reply } from './protocol'
 
+declare function pjSyncPicture(video: HTMLVideoElement, at: number, play: boolean): void
+declare function artUrl(key: string, suffix: string): string
 const props = defineProps<{
   reply: Reply
   active: boolean
@@ -117,6 +119,71 @@ async function choose(index: number) {
   const at = mix.value.cues[index]?.at ?? 0
   for (const player of players.value) player.position(at - 0.6)
 }
+// One muted picture follows whichever of the synchronized previews is audible.
+const picture = computed(() =>
+  props.active && props.reply.video && /^[a-f0-9]{64}$/.test(props.reply.video.picture)
+    ? props.reply.video
+    : undefined,
+)
+const video = ref<HTMLVideoElement>()
+const pictureUrl = computed(() => picture.value && artUrl(picture.value.picture, '/audio'))
+const point = ref(0)
+const focusCue = ref(-1)
+const focused = computed(() => picture.value?.cues[focusCue.value])
+let tick = 0
+let lastAudio: HTMLAudioElement | undefined
+function stopPicture() {
+  cancelAnimationFrame(tick)
+  video.value?.pause()
+}
+function align(play = false) {
+  if (picture.value && video.value) pjSyncPicture(video.value, picture.value.start_s + point.value, play)
+}
+function scrub(audio: HTMLAudioElement) {
+  if (!picture.value) return
+  if (!audio.paused) {
+    // A deliberate seek must clear drift correction immediately. The audio
+    // clock's existing animation loop resumes picture playback on the next tick.
+    if (audio === lastAudio) {
+      point.value = audio.currentTime
+      align(false)
+    }
+    return
+  }
+  if (lastAudio !== audio) lastAudio?.pause()
+  stopPicture()
+  lastAudio = audio
+  point.value = audio.currentTime
+  align()
+}
+function follow(audio: HTMLAudioElement) {
+  emit('play', audio)
+  if (!picture.value) return
+  stopPicture()
+  // Switching between the original, the mix and the isolated effects keeps
+  // their common playhead, including a paused seek to another moment.
+  if (lastAudio && lastAudio !== audio) audio.currentTime = lastAudio.ended ? 0 : lastAudio.currentTime
+  lastAudio = audio
+  const draw = () => {
+    point.value = audio.currentTime
+    const playing = !audio.paused && !audio.ended
+    align(playing)
+    if (playing) tick = requestAnimationFrame(draw)
+  }
+  draw()
+}
+function jumpTo(index: number) {
+  if (!picture.value) return
+  focusCue.value = index
+  const cue = picture.value.cues[index]
+  lastAudio = undefined
+  point.value = cue ? Math.max(0, (cue.peak_s ?? cue.at_s) - picture.value.start_s - 0.5) : 0
+  stopPicture()
+  for (const player of players.value) player.position(point.value)
+  align()
+}
+watch(picture, stopPicture)
+onBeforeUnmount(stopPicture)
 function played(i: number, take: AudioTake) {
   // A full template mix occupies the same comparison slot as its short excerpt.
   const original = props.reply.audio?.[i]
@@ -133,6 +200,51 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <div class="assistant-audio">
+    <div v-if="picture" class="audition-browser">
+      <video
+        ref="video"
+        class="picture-preview"
+        :src="pictureUrl"
+        muted
+        playsinline
+        preload="metadata"
+        @loadedmetadata="align()"
+        :aria-label="ui('Video preview', '视频预览')"
+      />
+      <select
+        :value="focusCue"
+        @change="jumpTo(Number(($event.target as HTMLSelectElement).value))"
+        :aria-label="ui('Jump to sound cue', '跳转到音效提示')"
+      >
+        <option :value="-1">
+          {{ ui('From start', '从头开始') }} ·
+          {{ ui(picture.cues.length + ' cues', picture.cues.length + ' 个提示点') }}
+        </option>
+        <option v-for="(item, i) of picture.cues" :key="item.id" :value="i">
+          {{ seconds(item.peak_s ?? item.at_s, 2) }} · {{ item.sound }}
+        </option>
+      </select>
+      <small v-if="focused">
+        {{
+          focused.basis === 'visible'
+            ? ui('Visible', '画面可见')
+            : focused.basis === 'implied'
+              ? ui('Inferred', '根据画面推断')
+              : ui('Requested', '用户指定')
+        }}
+        · {{ focused.evidence?.seen || focused.sound }}
+        <span v-if="focused.takes && focused.takes > 1">
+          ·
+          {{
+            ui(
+              focused.takes + ' takes available after applying.',
+              '应用后可选 ' + focused.takes + ' 个版本。',
+            )
+          }}</span
+        >
+        <span v-if="focused.uncertain">{{ ui('Check the timing by ear.', '请试听确认时间。') }}</span>
+      </small>
+    </div>
     <div v-if="(menu && active) || recordings" class="audition-browser" :aria-busy="loading">
       <div v-if="menu" class="audition-heading">
         <strong>{{ summary }}</strong>
@@ -259,7 +371,8 @@ onBeforeUnmount(() => controller?.abort())
         :label="take.label"
         :normalize="false"
         :streaming="!!mix && !!loaded"
-        @play="emit('play', $event)"
+        @play="follow"
+        @scrub="scrub"
         @playing="played(i, take)"
       />
       <p v-else class="warn">{{ unavailable }}</p>
@@ -268,6 +381,12 @@ onBeforeUnmount(() => controller?.abort())
 </template>
 
 <style scoped>
+.picture-preview {
+  width: 100%;
+  max-height: 24vh;
+  background: #000;
+  border-radius: 8px;
+}
 .audition-browser {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -334,6 +453,10 @@ onBeforeUnmount(() => controller?.abort())
   width: 100%;
   min-width: 0;
   text-overflow: ellipsis;
+  padding: 5px 7px;
+  border: 1px solid var(--sep);
+  border-radius: 7px;
+  background: var(--win);
   font: inherit;
   color: var(--label);
 }

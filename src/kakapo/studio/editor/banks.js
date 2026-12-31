@@ -25,7 +25,9 @@ async function loadBankFile(file) {
 const NEW_VOICE = () => `<hr><option value="+record">${t("Record a New Voice…")}</option><option value="+files">${t("New Voice from Files…")}</option>`
   + (INFO.design_offered ? `<option value="+design">${t("Design a Voice…")}</option>` : "");
 function voiceOptions(sel, more = true) {
-  return (INFO.voices.some(v => v.name === sel) ? "" : `<option value="" selected disabled>${t("no voice")}</option>`)
+  const own = fixedVoice();  // a model with one voice of its own: offered beside the bank's
+  return (own ? `<option value="${esc(own)}" ${own === sel ? "selected" : ""}>${esc(voiceName(own))}</option>` : "")
+    + (INFO.voices.some(v => v.name === sel) || own && own === sel ? "" : `<option value="" selected disabled>${t("no voice")}</option>`)
     + INFO.voices.map(v => `<option value="${esc(v.name)}" ${v.name === sel ? "selected" : ""}>${esc(voiceName(v.name))}${v.name === INFO.narrator && v.name !== "NARRATOR" ? " " + t("(narrator)") : ""}</option>`).join("") + (more ? NEW_VOICE() : "");
 }
 function moodOptions(sel, sheet) {  // a directed line: its delivery clip sets the mood, so the menu says that; choosing a mood replaces the direction

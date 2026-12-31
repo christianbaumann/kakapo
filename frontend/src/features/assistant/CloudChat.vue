@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Cloud, Monitor, X } from '@lucide/vue'
-import { activate, approve, cloud, discard, disconnect, listModels, type Listing } from './cloud'
+import {
+  activate,
+  approve,
+  cloud,
+  discard,
+  disconnect,
+  listModels,
+  onThisComputer,
+  type Listing,
+} from './cloud'
 import ScenePlanDialog from '../chapters/ScenePlanDialog.vue'
 import type { SkillPin } from '../../api/skills'
 import type { Scope } from './scope'
@@ -16,11 +25,19 @@ const props = defineProps<{
   local?: string
 }>()
 const emit = defineEmits<{ fresh: []; disconnect: [] }>()
-const onThisComputer = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 const directing = ref(false)
 const dialog = ref<HTMLDialogElement>()
 const showing = ref(false)
+// The assistant loads its provider list when opened. A Settings request belongs
+// only to the current document and cannot outlive this mounted conversation.
+const requested = ref(false)
+defineExpose({
+  requestPicker() {
+    if (!props.busy && !cloud.value && onThisComputer()) requested.value = true
+  },
+})
 async function openPicker() {
+  if (props.busy || cloud.value || showing.value || !onThisComputer()) return
   showing.value = true
   await nextTick()
   dialog.value?.showModal()
@@ -39,6 +56,12 @@ watch(
   },
   { immediate: true },
 )
+watch([requested, providerName, () => props.busy, cloud], ([wanted, available, busy, connected]) => {
+  if (!wanted) return
+  if (!available && !busy && !connected) return
+  requested.value = false
+  if (available && !busy && !connected) void openPicker()
+})
 const listing = ref<Listing>()
 const key = ref<HTMLInputElement>()
 const model = ref('')
@@ -61,6 +84,7 @@ watch(provider, clear)
 watch(
   () => documentKey(props.scope.context),
   () => {
+    requested.value = false
     directing.value = false
     clear()
     dialog.value?.close()
@@ -93,7 +117,13 @@ async function submit() {
       const label = providerName.value + ' · ' + model.value
       listing.value = undefined
       emit('fresh')
-      activate(selected.ticket, label, usage)
+      activate(selected.ticket, {
+        provider: provider.value,
+        model: model.value,
+        project: props.scope.context.project,
+        label,
+        usage,
+      })
       dialog.value?.close()
     }
   } catch (error) {
@@ -107,7 +137,11 @@ async function submit() {
 </script>
 
 <template>
-  <div v-if="onThisComputer && (cloud || providerName)" class="provider-row" :class="{ connected: cloud }">
+  <div
+    v-if="onThisComputer() && (cloud || providerName)"
+    class="provider-row"
+    :class="{ connected: cloud }"
+  >
     <template v-if="cloud">
       <Cloud :size="15" />
       <div class="summary">
@@ -234,8 +268,8 @@ async function submit() {
           <b>{{ providerName }}{{ model ? ' · ' + model : '' }}</b>
           {{
             ui(
-              ' receives your new messages, selected skill and relevant script, timeline and transcript text, including speaker and track names. Earlier chats, voice samples and audio stay local. Cloud direction requires separate approval. Rendering stays local.',
-              ' 将收到新消息、选定技能及相关剧本、时间线和转写文字，包括说话人和轨道名称。历史对话、声音样本和音频保留在本机。云端导演需要单独授权。渲染在本机完成。',
+              ' receives your new messages, selected skill and relevant script, timeline and transcript text, including speaker and track names. Earlier chats, voice samples and audio stay local. Cloud direction and video analysis each require separate approval. Rendering stays local.',
+              ' 将收到新消息、选定技能及相关剧本、时间线和转写文字，包括说话人和轨道名称。历史对话、声音样本和音频保留在本机。云端导演和视频分析均需另行授权。渲染在本机完成。',
             )
           }}
         </p>

@@ -33,7 +33,21 @@ BLOCK = {
 }
 
 
-def metadata(path, keys):
+def _single_speaker(arrays, prefix):
+    """Read only an embedded config. Filenames in a GGUF are never opened on disk."""
+    try:
+        names, offsets, data = (arrays[f"{prefix}.{key}"] for key in ("names", "offsets", "data"))
+        if (len(offsets) != len(names) + 1 or offsets[0] != 0 or offsets[-1] != len(data)
+                or any(a > b for a, b in zip(offsets, offsets[1:])) or names.count("config.json") != 1):
+            return False
+        i = names.index("config.json")
+        config = json.loads(data[offsets[i]:offsets[i + 1]].decode("utf-8"), object_pairs_hook=li._unique_object)
+        return li.single_speaker(config)
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return False
+
+
+def metadata(path, keys, embedded=()):
     """Bound both bytes and iterations, including skipped tokenizer arrays."""
     limit = min(path.stat().st_size, li.HEADER_MOST)
     with path.open("rb") as f:
@@ -63,16 +77,31 @@ def metadata(path, keys):
         if magic != b"GGUF" or version not in (2, 3) or not 0 < tensors <= 200_000 or count > 65536:
             raise ValueError
         result = {}
+        # Only trusted providers name embedded manifests. They are optional, with
+        # smaller bounds than the full header to avoid reading large payloads.
+        arrays = {}
+        fields = {f"{p}.{suffix}": kind for p in embedded for suffix, kind in (("names", 8), ("offsets", 10), ("data", 0))}
         alignment = None
         budget = 1_000_000
         for _ in range(count):
             key, kind = string(), number("<I")
+            if key in fields:
+                if kind != 9 or key in arrays:
+                    raise ValueError
+                arrays[key] = None
             if key == "general.alignment":
                 if kind != 4 or alignment is not None:
                     raise ValueError
                 alignment = number("<I")
                 if not alignment or alignment & (alignment - 1):
                     raise ValueError
+            elif key == "tokenizer.chat_template" and kind == 8:
+                # Chat templates may exceed the string limit. Check presence
+                # without storing, rendering or interpreting the template.
+                n = number("<Q")
+                skip(n)
+                if n:
+                    result[key] = True
             elif key in keys:
                 if kind != 8 or key in result:
                     raise ValueError
@@ -86,8 +115,15 @@ def metadata(path, keys):
                     if budget < 0:
                         raise li._unsupported("This GGUF tokenizer exceeds the inspection limit.",
                                               "此 GGUF 分词器超出检查限制。")
-                    for _ in range(length):
-                        skip(number("<Q"))
+                    if fields.get(key) == item and length <= 128:
+                        arrays[key] = [string() for _ in range(length)]
+                    else:
+                        for _ in range(length):
+                            skip(number("<Q"))
+                elif fields.get(key) == item == 10 and length <= 129:
+                    arrays[key] = [number("<Q") for _ in range(length)]
+                elif fields.get(key) == item == 0 and length <= 2**20:
+                    arrays[key] = read(length)
                 else:
                     skip(WIDTH[item] * length)
             else:
@@ -115,6 +151,9 @@ def metadata(path, keys):
         start = f.tell() + (-f.tell() % alignment)
         if start + end > path.stat().st_size:
             raise ValueError
+        for prefix in embedded:
+            if any(k.startswith(prefix + ".") for k in arrays):
+                result[prefix] = _single_speaker(arrays, prefix)
         return result
 
 
@@ -127,6 +166,7 @@ class Catalog:
         self.parts = set()
         self.claimed = set()
         self.keys = {"general.architecture"}
+        self.embedded = set()
         for plugin in registry.runtimes():
             if plugin.source != "bundled" or "*.gguf" not in plugin.manifest.runtime.weights:
                 continue
@@ -135,6 +175,8 @@ class Catalog:
                 continue
             if "family_key" in spec:
                 self.keys.add(spec["family_key"])
+            if prefix := spec.get("embedded_files"):
+                self.embedded.add(prefix)
             non_runtime = set(spec.get("non_runtime_files", ()))
             for rule in rt.spec.search:
                 if not rule.listed or rule.contract not in hub.WRITES:
@@ -223,7 +265,7 @@ class Catalog:
                 continue
             try:
                 path = li._file(real, name)
-                meta = metadata(path, self.keys)
+                meta = metadata(path, self.keys, self.embedded)
             except li.NotUsable as ex:
                 yield li.Found(str(folder), real, name, ex.status, ex.problem, ex.missing)
                 continue
@@ -255,12 +297,19 @@ class Catalog:
                     if li.owned(folder, workspace):
                         raise li._unsupported("Kakapo already manages this folder.", "此目录已由 Kakapo 管理。")
                     if not rt.plugin.variant:
+                        found.unavailable = True
                         why = rt.not_here(self.registry.platform)
                         raise li._unsupported(why["en"], why["zh"])
                     found.files = self._files(real, name, files)
                     found.bytes = sum(s["size"] for s in found.files.values())
                     j = hub._listed(rt, family, row, rule.task, self.registry.platform)
                     facts = hub.listed_facts(rt, family, row, j, found.bytes, {})
+                    if rule.contract == "speak/1" and row.get("check_speakers") and not facts["presets"]:
+                        prefix = rt.table["local_gguf"].get("embedded_files")
+                        checks = [meta[prefix]] if prefix in meta else []
+                        if "config.json" in files:  # only a sidecar required by this package
+                            checks.append(li.single_speaker(li._json(real, "config.json")))
+                        facts["fixed_voice"] = bool(checks) and all(checks)
                     facts.update(external=True, repo="", only=[], gated=False, path=name if row.get("path") else "",
                                  page=rt.plugin.manifest.homepage)
                     found.facts, found.languages, found.memory_gb = facts, facts["languages"], facts["memory_gb"]
@@ -268,9 +317,14 @@ class Catalog:
                     found.status, found.problem, found.missing = ex.status, ex.problem, ex.missing
                 yield found
             if not matched:
-                yield li.Found(str(folder), real, name, "unsupported", {
-                    "en": "No local runtime matches this GGUF name and architecture. For chat, connect a local server.",
-                    "zh": "没有匹配此 GGUF 文件名和架构的本机运行环境。聊天模型可连接本机服务器。"})
+                if meta.get("general.architecture") and meta.get("tokenizer.chat_template"):
+                    yield li.Found(str(folder), real, name, "unsupported", {
+                        "en": "This file contains a chat template. If it is a chat model, load it in a local chat server. For audio, check the original package layout or browse compatible models.",
+                        "zh": "此文件包含对话模板。如果是对话模型，请用本机对话服务加载。如果是音频模型，请检查原始文件结构或浏览兼容模型。"}, task="chat", needs_server=True)
+                else:
+                    yield li.Found(str(folder), real, name, "unsupported", {
+                        "en": "No local loader matches this GGUF. Check the original filename and package layout.",
+                        "zh": "没有匹配此 GGUF 的本地加载器。请检查原始文件名和模型包结构。"})
 
         for name in companions:
             if folder / name not in self.claimed:

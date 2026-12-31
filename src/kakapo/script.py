@@ -423,6 +423,17 @@ def script_split(rows, bank_voices, narrator="NARRATOR", rules=RULES):
     return lines
 
 
+def one_voice(text, narrator, *, script=None, directions="cue", rules=None):
+    """Text -> (lines, "one_voice"): the usual segments, every one of them the narrator's and spoken by `narrator`. No
+    language model is asked and no character is named, whatever the text's quotation marks or written names say. A script
+    is still read as one, so that its speakers' names are not read aloud."""
+    lines, method = split_text(text, [narrator], use_llm=False, narrator=narrator, script=script, directions=directions, rules=rules)
+    for line in lines:
+        line.update(label="NARRATOR", voice=narrator)
+        line.pop("unsure", None)  # who speaks was not asked, so nothing is left open
+    return lines, "one_voice" if lines else method
+
+
 def settle(segs, labels, has_quotes, offered, alias, first_person, notes, log=print, **options):
     """Ask once more who speaks the segments left open, a passage at a time, now with the speakers settled around them
     (the first time several passages were asked at once, none knowing the answers of another). Returns the labels; what

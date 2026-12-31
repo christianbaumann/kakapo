@@ -423,13 +423,17 @@ export function installRequest(
     : { runtime, channel, version: id, activate }
 }
 
-/** Set by Find a Model's runtime offer: Runtimes opens that library's Advanced area with the version chosen. */
-export const runtimeFocus = ref<{
-  runtime: string
-  version: string
-  label: string
-  installed: boolean
-} | null>(null)
+/** Local setup identifies a runtime. A catalog offer also selects a specific version. */
+export const runtimeFocus = ref<
+  | { runtime: string }
+  | {
+      runtime: string
+      version: string
+      label: string
+      installed: boolean
+    }
+  | null
+>(null)
 
 /** How the recommended action runs: activate what is installed (validated first), else install and then activate. */
 export function recommendedRequest(runtime: string, rec: Recommended) {

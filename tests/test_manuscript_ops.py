@@ -228,6 +228,10 @@ def test_queue_revalidates_plan_after_final_consent(desk, studio, fresh, monkeyp
         assert api.post("/api/books/run", json={**body, "chapters": [4]}).status_code == 409
         assert api.post("/api/books/run", json={**body, "chapters": [2, 1]}).status_code == 409
         assert api.post("/api/books/run", json={**body, "steps": ["cast"]}).status_code == 409
+        # what was reviewed is a cast and directed queue: another reading, or a narrator, was never reviewed
+        for other in ({"reading": "one_voice"}, {"reading": "one_voice", "steps": list(books.Runner.STEPS)}, {"narrator": "NARRATOR"},
+                      {"reading": "one_voice", "narrator": "NARRATOR"}, {"steps": list(books.Runner.ONE_VOICE_STEPS)}):
+            assert api.post("/api/books/run", json={**body, **other}).status_code == 409, other
         assert not started
         assert api.post("/api/books/run", json=body).status_code == 200
         wf.shelf.save_lines(fresh["book"], 1, rows(studio))

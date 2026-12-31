@@ -17,16 +17,20 @@ INSPECT = "/api/models/local/inspect"
 ADD = "/api/models/local/add"
 
 
-def gguf(path, family="kokoro_tts", arch="audiocpp"):
+def gguf(path, family="kokoro_tts", arch="audiocpp", embedded=None):
     def string(s):
         data = s.encode()
         return struct.pack("<Q", len(data)) + data
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = struct.pack("<4sIQQ", b"GGUF", 3, 1, 3)
+    data = struct.pack("<4sIQQ", b"GGUF", 3, 1, 3 if embedded is None else 6)
     data += string("tokenizer.tokens") + struct.pack("<IIQ", 9, 8, 2) + string("a") + string("b")
     data += string("general.architecture") + struct.pack("<I", 8) + string(arch)
     data += string("audiocpp.model_spec.family") + struct.pack("<I", 8) + string(family)
+    if embedded is not None:
+        data += string("audiocpp.embedded_files.names") + struct.pack("<IIQ", 9, 8, 1) + string("config.json")
+        data += string("audiocpp.embedded_files.offsets") + struct.pack("<IIQQQ", 9, 10, 2, 0, len(embedded))
+        data += string("audiocpp.embedded_files.data") + struct.pack("<IIQ", 9, 0, len(embedded)) + embedded
     data += string("tensor") + struct.pack("<IQIQ", 1, 1, 0, 0)
     path.write_bytes(data + bytes(-len(data) % 32 + 4))
     return path
@@ -94,6 +98,37 @@ def test_platform_builds(desk, platform, backend):
         pid = local_inspect.register(r, local_inspect.hash_files(r.real, r.files), desk.ws, plugin_id=local_inspect.new_id(r.family))
         again = registry.load(workspace=desk.ws, platform=platform, backend=backend)
         assert again.get(pid) and again.get(pid).variant, again.problems
+
+
+@pytest.mark.parametrize("config,expected", [
+    (b'{"num_speakers":1}', True), (None, False), (b'{}', False), (b'{"num_speakers":2}', False),
+    (b'{"num_speakers":true}', False), (b'{"num_speakers":1,"speaker_count":2}', False),
+    (b'{"num_speakers":2,"num_speakers":1}', False), (b'{"num_speakers":1,"speaker_id_map":{"a":0,"b":1}}', False),
+    (b'{"num_speakers":1}' + b' ' * 2**20, False),
+])
+def test_fixed_voice_requires_positive_unambiguous_package_evidence(desk, config, expected):
+    from kakapo.services import speak
+
+    root = desk.tmp / "voice"
+    gguf(root / "renamed.gguf", "piper_tts", embedded=config)
+    (root / "config.json").write_text('{"num_speakers":1}')  # unrelated neighbor, never part of this package
+    row = next(x for x in desk.post(SCAN, {"folder": str(root)})["models"] if x.get("package"))
+    pid = add(desk, row)
+    assert speak.fixed_voice(desk.plugin(pid)) == (pid if expected else None)
+    assert speak.narrates(desk.plugin(pid)) is expected
+
+
+def test_an_unknown_speaker_count_is_not_a_single_speaker_model(desk):
+    from kakapo.services import speak
+
+    root = vits(desk.tmp / "unknown", num_speakers=None)
+    assert not speak.fixed_voice(desk.plugin(desk.add(root)))
+
+
+def test_a_fixed_voice_label_is_preserved_as_data(desk):
+    name = 'An "English" narrator'
+    pid = desk.add(vits(desk.tmp / "voice"), name=name)
+    assert desk.plugin(pid).manifest.op("speak/1").voice.presets[0].label == name
 
 
 def test_sidecar_and_relocation(desk):

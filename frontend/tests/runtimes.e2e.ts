@@ -267,6 +267,7 @@ test('Model Library opens the suggested release before any update check and wait
   await hub.getByRole('button', { name: 'Qwen3' }).click()
   await expect(hub).toContainText('0.34.0 may support this model')
   await hub.getByRole('button', { name: 'Open Runtimes' }).click()
+  await expect(card).toBeFocused()
   await expect(card.getByRole('radio', { name: 'Latest' })).toBeChecked()
   await expect(card.getByRole('combobox', { name: 'Version' })).toHaveValue('0.34.0')
   expect(writes).toEqual([])
@@ -374,7 +375,7 @@ test('shared programs and audio workers uninstall only after confirmation and re
   await page.locator('#studio-settings').click()
   await page.locator('#settings-nav [data-section=runtimes]').click()
   for (const p of programs) {
-    if (p.worker) await page.getByText('Specialized audio workers').click()
+    if (p.worker) await page.getByText('Python environments').click()
     const row = page.locator('[data-runtime="' + p.id + '"]')
     await row.getByText('Uninstall').click()
     if (!p.worker)
@@ -488,7 +489,13 @@ for (const [scenario, gpus, where, budget, words] of [
   ['CPU only', [], 'cpu', 12, '5.0 GB download · about 7 GB memory'],
   ['CPU selected with a GPU present', [card], 'cpu', 12, '5.0 GB download · about 7 GB memory'],
   ['GPU selected', [card], 'gpu', 20, '5.0 GB download · 7 GB of GPU memory (VRAM)'],
-  ['GPU budget below model size', [card], 'gpu', 6, '7 GB of GPU memory (VRAM): exceeds the 6 GB model budget'],
+  [
+    'GPU budget below model size',
+    [card],
+    'gpu',
+    6,
+    '7 GB of GPU memory (VRAM): exceeds the 6 GB model budget',
+  ],
 ] as const)
   test(`model memory follows the selected device and budget — ${scenario}`, async ({ page }) => {
     const id = 'indexteam.indextts2'

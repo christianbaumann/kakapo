@@ -203,7 +203,7 @@ studio/artifacts/<aa>/<key>.json              its record
 {"schema":1,"id":"p-3f9a","name":"Interview clean-up","kind":"general",      // kind: general | audiobook | …
  "sample_rate":44100,"channels":2,"policy":"personal",
  "created":"2026-12-05T10:00:00Z","updated":"2026-12-05T10:05:00Z",
- "reference":null,                                       // or {"artifact":"<key>","kind":"video|audio","name":"clip.mp4"}
+ "reference":null,                                       // or {"artifact":"<key>","kind":"video","name":"clip.mp4","duration_s":43.71}
  "tracks":[{"id":"t1","name":"Speech","kind":"dialogue",  // kind: dialogue | music | effects | reference
             "layout":"anchored",                          // anchored | flow
             "gain_db":0.0,"mute":false,"solo":false,
@@ -211,8 +211,8 @@ studio/artifacts/<aa>/<key>.json              its record
  "clips":{"c1":{"id":"c1","track":"t1","kind":"audio","name":"speech stem",
                 "payload":{},                             // what a clip of this kind carries
                 "placement":{"start_s":0.0},              // anchored; flow uses {"after":"c0","gap_s":0.45}
-                "trim":{"start_s":0.0,"end_s":null},      // into the chosen take; null = to its end; "fade_out_s": 2.0 (optional):
-                                                          //   the clip's last seconds fade to silence
+                "trim":{"start_s":0.0,"end_s":null},      // null means through the end of the take
+                                                          // optional fade_in_s and fade_out_s in seconds
                 "gain_db":0.0,
                 "pan":-0.25,                              // optional stereo position, -1 left, 0 center (default), +1 right
                 "takes":["<artifact key>"],"chosen":0,
@@ -226,6 +226,11 @@ studio/artifacts/<aa>/<key>.json              its record
  "lowering":null,"licence":{"outputs":"unrestricted","commercial_use":"yes"},
  "made":"2026-12-05T10:01:00Z","secs":null,"name":"interview.wav"}
 ```
+
+A video reference can exist without an audio clip. Its optional `duration_s` covers picture time from the first displayed frame. Frame times are presentation timestamps relative to that origin. Keep the selection on this clock even when processing a subsection. The editor can show picture beyond the audio. MP4 export trims or pads the mix to the picture. A clip's optional fades use the same raised cosine in live playback and export.
+
+[Sound for picture](../SOUND_FOR_PICTURE.md) adds a `video_sheet` to each generated effects track. A sheet has schema `cues/1`, the picture artifact and the cues assigned to that track. Each cue stores its stable ID, timing, origin, sound description, any evidence and the IDs of its clips. The matching clips carry `video_cue`. A cue may span multiple clips when a provider generates only short takes. The picture and source clips remain separate. Frame-sharing grants are temporary and never enter the archive.
+
 
 Placement and keeping, beyond the fields above:
 

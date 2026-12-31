@@ -80,9 +80,9 @@ def _safe_record(item):
     if not item.keys() <= {"type", "properties", "required", "additionalProperties", "title", "description"}:
         return False
     props, required = item.get("properties"), item.get("required", [])
-    return (item.get("additionalProperties") is False and isinstance(props, dict) and 0 < len(props) <= 12
+    return (item.get("additionalProperties") is False and isinstance(props, dict) and 0 < len(props) <= 32
             and all(_safe_field(k, v) and v.get("type") != "array" for k, v in props.items())
-            and isinstance(required, list) and all(isinstance(k, str) and k in props for k in required))
+            and isinstance(required, list) and len(required) <= 12 and all(isinstance(k, str) and k in props for k in required))
 
 
 def inline(schema):

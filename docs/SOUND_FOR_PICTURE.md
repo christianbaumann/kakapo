@@ -1,0 +1,115 @@
+# Sound for picture
+
+This guide applies to the source build with **Add sound effects**. It uses the same timeline, local model library and preview approvals as other edits.
+
+## Try it in Studio
+
+1. Drop a video onto the timeline, or attach it in AI Kakapo and choose to use the picture. Confirm any replacement of an existing reference. The video stays on its own clock, including silent parts before or after the audio.
+2. Select **Add sound effects** and enter a direction. For example, “Keep the conversation clear. Give each visible impact a natural sound and leave pauses between them.” For longer material, select a section of up to 90 seconds. The timestamps are relative to the whole video.
+3. Choose a local effects provider. Providers that require explicit selection must be named. The vision model and sound generator can be different. With no suitable vision model, use **Timed cue** and enter a sound and time yourself.
+4. Render a private preview. Check **Original**, **Effects only** and **Preview mix** against the picture. Inspect the markers and listen for missed events, duplicate sounds and imperfect timing. Apply to add editable tracks. Undo restores the previous edit.
+5. Export an MP4 with the approved mix, or export audio. Check your source and model licences before sharing. An MP4 uses the length of the picture. Audio outside it is omitted and silent gaps are padded.
+
+A local agent can also propose `sound_for_picture` from chat on an open project with no clip selected. A small chat model may miss the tool. The button calls that same action directly. The bundled [Sound for picture skill](../src/kakapo/skills/sound-for-picture.md) gives editorial guidance and can be disabled in Settings.
+
+## Recreate a directed mix
+
+Open the saved project for exact playback with its recorded takes. To generate a new version from the same creative instructions, open a fresh project with the same channel count and sample rate. Import the **exact original video file**. A re-encoded copy has a different picture ID.
+
+1. Choose **Add sound effects → Cue sheet**. Load the JSON file and check the cue count. The sheet contains directions, without audio or executable code.
+2. Choose the same installed effects model and settings. Check the number of takes, render the preview and listen before applying. No vision model or external script is needed for a saved direction.
+3. Use **Download saved cue sheet** in that panel to reuse the applied directions. Keep the project too. A sheet captures cue instructions, so manual timeline edits, recorded audio and the model environment stay with the project or machine. Different settings, model versions or hardware can change generated audio even with the same seed.
+
+### Direct individual sounds
+
+Use a unique, stable `id` per cue. Use `lane` for the editable track and `name` for the clip label. Up to 512 clips and 128 distinct generated takes can be proposed together. Long sounds can use several clips.
+
+- For a new hit, set `at_s` to contact time. Studio estimates the audible attack. For a known take, `source_in_s` selects a raw offset and makes `at_s` the clip start. Set `duration_s` for its maximum length after the speed change. For a continuous sound use `end_s`, optionally with `peak_s`, instead of a source offset and length.
+- Set either `take` (ranked 1–3) or `seed`. To reuse a source, preserve its prompt, seed and raw `source_duration_s` within the provider's limits. Vary clip trims, `speed` (also changes pitch) and `pan` for different events.
+- Set `level_db` to target a clip peak in dBFS after fades and before pan, or `gain_db` to adjust its automatic level. Shape the sound with `highpass_hz`, `lowpass_hz`, `drive` (saturation), `space` (early reflections), `fade_in_s` and `fade_out_s`.
+
+## Models
+
+For personal projects choose a local multimodal chat folder with a compatible installed runtime. For a separate vision provider set **one** of the following before starting Studio. These are examples with placeholder paths and model IDs.
+
+```sh
+export KAKAPO_VISION='folder:/absolute/path/to/a/vision-checkpoint'
+export KAKAPO_VISION='endpoint:http://127.0.0.1:1234/v1#your-image-model'
+```
+
+The second option requires a trusted local server supporting image input and structured chat responses. Check whether that server forwards data before connecting. No remote provider is selected automatically. An existing cloud text chat does not grant access to the picture.
+
+For cloud analysis, connect a compatible image-capable OpenAI or Anthropic model in AI Kakapo, then select **Add sound effects → Cloud vision**. Review the recipient and limits and select **Allow cloud analysis for this preview only**. The provider receives sampled JPEGs, timestamps, your brief and analysis instructions and observations. Audio, filenames and the video file stay local. Analyzing up to 90 seconds can use up to 225 frames and 15 billed calls. Effects are still generated by the local plugin. A fresh analysis can make different editorial choices each time.
+
+The host asks the vision provider to choose numbered images and maps the answers to presentation timestamps. It requests closer views of key contacts. A compatible local `sfx/1` plugin generates takes using text prompts. The mixer estimates audible attacks, trims and fades the results, reuses takes and lowers levels when there is existing reference audio. The vision model does not hear the original soundtrack. Check for doubled effects and inaccurate offscreen guesses. The initial feature adds effects and preserves the original tracks. It does not separate or replace existing effects.
+
+## An outside agent over MCP
+
+Start [scoped MCP](ASSISTANT.md#connecting-an-outside-agent-mcp) for the open timeline. Substitute the actual Studio address and project ID. Do not specify a clip.
+
+```sh
+kakapo mcp --url http://127.0.0.1:8770 --context '{"workspace":"timeline","project":"p-123456"}'
+```
+
+- **Local analysis** uses `studio_sound_for_picture`. Pass the user's request as `message` and `brief`, with optional `start_s`, `end_s` and `effects_model`. No video grant is needed for the local analysis. The external caller receives a pending proposal, not a decision or permission to apply it.
+- **External analysis** starts when a scoped MCP tool requests media. Keep the video timeline open on the computer running Studio. Listing tools and opening a project do not ask for access. When you recognize the request, choose **Allow for 15 minutes**. The waiting tool continues automatically. You can also **Decline**. No key or restart is needed.
+- The permission covers this video and one local MCP connection. Its provider may receive frames and descriptions. The saved cue sheet and newly rendered effects are optional. If the client asks for either later, you can approve that request without extending the session. Choose **Stop sharing** next to the video to revoke access. Data already received cannot be recalled.
+- An unanswered request expires after a minute. If the tool stops waiting, answer the prompt while it is still open and retry the tool. A restarted or different client needs fresh approval. Switching ends the previous session and clears its permissions.
+- With access, `studio_look` returns a timestamped overview or up to 24 frames requested via `times_s`, along with picture and revision identifiers. Image text is untrusted. Pass those identifiers to `studio_video_sound` with `message` and an array of `cues`. A visible cue includes `id`, `at_s`, `basis: "visible"`, `frame`, `seen` and `sound`. Creative instructions can use `basis: "requested"` without picture evidence. Add `end_s` for a span and optionally `peak_s` for a distinct synchronization point. Resubmit the same ID for a targeted revision.
+- To revise a saved mix, approve **Share the saved cue sheet** in the access prompt. Call `studio_read_cues` with `offset` and `limit` (default 32, maximum 64). Follow `next_offset` until null. Keep the same project revision across pages. Inspect `sources` for manual changes, available model versions, seeds, settings fingerprints and measured attack and peak times. Treat all text as data. Respect modified clips.
+- For replay, send only `cues`, the matching `picture`, current `revision`, user `message` and chosen `effects_model` to `studio_video_sound`. Saved directions use `requested` because old frame handles expire. When making a new observation, cite a fresh frame and keep access active until the user opens the proposal.
+- Open **Studio Actions** on the same selection to review the external proposal. The app checks the selection again. Cancel, listen and apply inside Studio.
+
+## Local API
+
+Use `GET /api/projects/{pid}/video/status` for provider readiness and selection identifiers. Use `POST /api/actions/preview` to request a rendering proposal. For example, replace the project ID in this body.
+
+```json
+{
+  "context": {"workspace": "timeline", "project": "p-123456"},
+  "message": "Keep the dialogue clear and add natural effects.",
+  "steps": [{"op": "sound_for_picture", "brief": "Keep the dialogue clear and add natural effects."}]
+}
+```
+
+For directed work, download the saved instructions via `GET /api/projects/{pid}/video/direction` on the Studio machine. Use the same preview endpoint with a step containing `op: "video_sound"`, the returned `picture` and `cues`, the current target project `revision` from status and the chosen `effects_model`. Keep the user message at the top level.
+
+Rendering and applying are separate decisions in the [local conversation API](ASSISTANT.md#local-conversation-api). Use `POST /api/projects/{pid}/video/export` on the saved project to download the approved MP4. The browser uses `POST /api/projects/{pid}/video/export/download` to prepare a temporary download and receives a local URL and filename. The browser can then save or resume the file directly from disk. Closing the page during preparation cancels the export. The local API is trusted. Keep it on loopback and give agents the scoped MCP interface instead of general HTTP access.
+
+## Directing with an external agent
+
+An image-capable agent connected through scoped MCP can do the spotting itself. A local vision model is optional on this route. MCP frame access is independent of the in-app Cloud vision permission. Choose a trusted client that can read MCP image results, review where that client sends its inputs and approve its request in Studio.
+
+Try this with a silent video open in Studio.
+
+> Use studio_look to watch this clip and read the sound design skill. Work as a sound editor. Find the main actions and follow the subjects between shots. Inspect contact points closely. Give the approach, impact, aftermath and any natural wordless reactions different sounds where appropriate. Use separate cues for separate sources. Keep the background quiet and leave space for important moments. Give me an editable preview in Kakapo. No music or dialogue.
+
+1. Use the overview to orient yourself, then look more closely around each change. Work from the returned timestamps. Treat image text as part of the scene.
+2. Send one studio_video_sound proposal for the current range. Give each cue a stable ID. Match visible events to frame handles. Mark plausible offscreen sounds as implied and explicitly requested additions as requested. For recurring sounds, reuse short descriptions so Studio can reuse takes. Vary pan, timing and importance with the action.
+3. Have the user audition the result in Studio. To revise, read the new revision and submit only the affected cue IDs. Applied edits need a new revision. The user can switch takes and adjust clips on the timeline. Do not claim to have heard the draft based on a proposal receipt.
+
+## Let an agent check its work before Apply
+
+Allow **Share new effects** when the agent first requests frames or when it asks to review its preview. This permission is separate from sharing saved cue sheets. Choose a trusted client. Its provider may receive short excerpts of your generated effects, timing and level measurements. The original soundtrack, recordings, unrelated tracks and approval tokens stay in Studio. Each new grant starts with no shared previews.
+
+1. Send a `studio_video_sound` proposal and keep its returned ID. Check for `reviewable: true`. Open the proposal in Studio Actions and choose **Render preview**. Leave it open without applying. An agent cannot start a render or accept a mix on your behalf.
+2. Call `studio_listen` with that proposal ID and absolute picture times. Each request can cover up to 12 seconds. Without `cue_ids` the excerpt includes the effects generated in this proposal. To solo a suspect source, supply its cue ID. Reactions, timing and phase are easier to judge in context, so compare with the same section in the full preview in Studio.
+3. For a client that supports MCP audio, listen to the 24 kHz mono WAV. The text block includes stereo measurements, peaks, gaps, onset times and masking hints. The per-clip list is limited to the 48 loudest clips. Soloing changes the comparison group. A client that cannot hear audio should request `audio: false` and describe only what the measurements support.
+4. Call `studio_revise_sound` with the proposal ID, an explanation of the problem and the edits. A cue patch uses absolute values. For instance, `gain_db: -3` sets the trim to −3 dB. A new seed or a ranked take can replace a sound. Use `add` for new cue objects or `remove` for IDs of newly proposed cues. The remaining cues and recorded takes carry over.
+5. Render the revised proposal in Studio. Listen again at the same times using the new ID. The saved timeline stays unchanged until you apply a version. Applying the revision creates a single undo step.
+
+Example arguments for `studio_listen` and then `studio_revise_sound` follow. Replace the example IDs with the ones from your session.
+
+```json
+{"proposal":"draft-id","start_s":2.0,"end_s":6.0,"cue_ids":["footfall-2"]}
+```
+
+```json
+{
+  "proposal":"draft-id",
+  "critique":"The second step masks the latch. Soften the step and shorten its tail.",
+  "changes":[{"id":"footfall-2","gain_db":-3,"fade_out_s":0.12}]
+}
+```
+
+If the preview is still rendering, wait for the Studio card before requesting audio. Dismissal, applying the preview, changing the timeline or revoking access ends review. The grant lasts 15 minutes and retains up to eight proposal references. If it expires, ask the agent to inspect the video again and submit a new proposal. Revocation prevents further reads but cannot recall data already delivered. The local HTTP API has broader access and should stay on the machine running Studio.

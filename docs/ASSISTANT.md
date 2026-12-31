@@ -146,6 +146,8 @@ Applying changes, exporting and deleting require confirmation. Check **Settings 
 
 ## Connecting an outside agent (MCP)
 
+For video projects, see [Sound for picture](SOUND_FOR_PICTURE.md) for local analysis, optional frame sharing and synchronized cue proposals.
+
 Choose the server by what the agent needs to do. The examples run from a checkout with a local `.venv`.
 
 | Server | Use it for | Requires an open Studio |

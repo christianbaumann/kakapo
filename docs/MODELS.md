@@ -69,9 +69,9 @@ For audio, Studio reads public file metadata and small configuration files to es
 
 Choose **Models → Scan a folder**. Pick a model, a ComfyUI models directory, an audio.cpp library or a Hugging Face cache. In a browser, paste the full path on the computer running Kakapo, such as `D:\Models` on native Windows, `/Volumes/Studio/Models` on a Mac or `/mnt/data/models` on Linux.
 
-1. **Scan folder** checks the selected directory and its subfolders offline. A single result opens directly. For several results, choose **Review**. If a required file is missing, restore it alongside the model and scan again. If the scan reaches its limit, choose a smaller folder.
-2. For audio, **Add to library** checks the files' hashes and remembers their location on this computer. It leaves your current selections alone. Repeat for other folders. In **My models**, use **Install runtime** if needed, then **Test model**. The runtime may require its own download, including the shared audio.cpp program.
-3. Choose **Use for narration** for a tested voice or **Use for transcription** for a tested recognizer. For chat, select a role and choose **Use this folder**.
+1. **Scan folder** checks the directory offline. A single result opens directly. For several results, filter by name, path or task. Review the missing files on incomplete packages. If the scan reaches its limit, choose a smaller folder.
+2. **Review setup** shows the components a model needs. Voices can share one program and Python environment. **Copy from my installation** is available for known builds. Kakapo verifies and copies the listed program files to its runtime folder. If verification fails, you can choose another folder or opt into a download. The original installation stays untouched. The Python environment may still need a download.
+3. Choose **Set up and test** or **Add and test** to check the files, prepare missing components and try the model. **Add to library** registers an audio model for later. If the test fails, retry it here. For a voice, listen to the sample before choosing **Use for narration**. For a recognizer, choose **Use for transcription**. For chat, test the folder, select a role and choose **Use this folder**. New external model assignments require a passing test for the current files and runtime. Existing saved choices remain in place. Testing alone leaves your selections unchanged.
 
 **Which files work?** Kakapo checks the file contents and available plugins. A ComfyUI library can mix compatible audio models with image checkpoints and unsupported custom nodes. Studio never runs a node from a scanned folder.
 
@@ -93,14 +93,21 @@ Check the paths before deleting them, since another tool could use a cached repo
 in the Studio chat folder can have unique files. Removing it deletes that whole folder and Studio may have no way
 to restore it. Linked or external model folders are read-only here.
 
+### Model settings
+
+In **Settings → My models**, choose **Model settings** on a model to edit the defaults, presets or project
+overrides it supports. If you switch pages with unsaved changes, use **Continue editing** in **My models**
+to return to your draft.
+
 ### Runtimes
 
-**Settings → Runtimes** offers independent installation and removal of MLX-LM, MLX-VLM, MLX Audio,
+**Settings → Advanced → Runtimes** offers independent installation and removal of MLX-LM, MLX-VLM, MLX Audio,
 Transformers and audio.cpp on supported computers. Runtimes with no build for your computer are not
 shown. Where Studio doesn't manage a runtime's versions, it comes with each model that uses it. Select a runtime's
 name for more details. **Check for updates**
-checks the installed libraries and shared executable. Only verified builds are recommended. **Specialized audio workers**
-lists the separate environments used by older audio plugins. These follow the locks shipped with Studio.
+checks the installed libraries and shared executable. Only verified builds are recommended. **Python environments**
+lists separate environments already on disk or needed by local models. Each is named after the models that use it
+when known. Studio sets up these environments with the model. Repair or remove them here.
 
 Uninstalling a runtime clears its version pins. Projects and downloaded model files stay on disk. Models that used
 that runtime may need setup again. Dependencies shared by another installed runtime stay until the last user is

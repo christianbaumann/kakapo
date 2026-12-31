@@ -16,7 +16,31 @@ export interface Snapshot {
   folder: string
   complete: boolean
 }
+export type ScanReason =
+  | 'registered'
+  | 'ready'
+  | 'needs_components'
+  | 'incomplete'
+  | 'unavailable_here'
+  | 'chat_needs_server'
+  | 'unrecognized'
+export interface SetupComponent {
+  id: string
+  kind: 'program' | 'environment'
+  runtime_target?: string | null
+  name: string
+  version: string
+  ready: boolean
+  download_bytes: number | null
+  reusable: boolean
+  license: string
+  copy?: { runtime: string; version: string; build: string; bytes: number } | null
+}
 export interface Inspection {
+  reason: ScanReason
+  next_actions: string[]
+  components: SetupComponent[]
+  license: string
   token: string | null
   package: string | null
   filename: string | null
@@ -28,6 +52,7 @@ export interface Inspection {
   name: string
   task: 'speech' | 'listening' | 'chat' | 'music' | 'sfx' | 'convert' | null
   family: string | null
+  runtime?: string | null
   runtime_name: string | null
   runtime_ready: boolean
   languages: string[]
@@ -36,7 +61,10 @@ export interface Inspection {
   hardware: Hardware | null
   existing: string | null
 }
-interface JobResult {
+export interface JobResult {
+  folder?: string
+  speech?: string | null
+  transcription?: boolean
   id?: string
   audio?: string
   text?: string
@@ -53,6 +81,17 @@ export interface Scan {
   skipped: number
   truncated: boolean
 }
+export interface SetupRequest {
+  token: string
+  name?: string
+  language?: string
+  copy_from?: string
+}
+declare function api(url: '/api/models/local/setup', body: SetupRequest): Promise<Start>
+declare function api(
+  url: '/api/models/local/test-chat',
+  body: { token: string },
+): Promise<{ tools: boolean }>
 declare function api(url: '/api/models/local/scan', body: { folder: string }): Promise<Scan>
 declare function api(
   url: '/api/models/local/inspect',
@@ -74,6 +113,8 @@ declare function api(
 ): Promise<{ active: boolean }>
 declare function plugCall(method: 'DELETE', url: string): Promise<unknown>
 const base = (id: string) => `/api/models/local/${encodeURIComponent(id)}` as const
+export const setupLocal = (plan: SetupRequest) => api('/api/models/local/setup', plan)
+export const testChat = (token: string) => api('/api/models/local/test-chat', { token })
 export const scanFolder = (folder: string) => api('/api/models/local/scan', { folder })
 export const inspectFolder = (folder: string, key?: string) =>
   api('/api/models/local/inspect', { folder, package: key })

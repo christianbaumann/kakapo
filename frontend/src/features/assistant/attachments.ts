@@ -103,7 +103,7 @@ export function useAttachments(ui: Translate) {
       }
     })
   }
-  function files(list: FileList | null) {
+  function files(list: FileList | File[] | null) {
     if (!list?.length || !enoughSpace(list.length)) return
     for (const file of Array.from(list)) {
       const body = new FormData()

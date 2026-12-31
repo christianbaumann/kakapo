@@ -232,7 +232,7 @@ def catalog(chat):
         return tools
     segments = transcript.get("segments") or []
     if (c.kind in ("speech", "audio") and c.take and c.status == "ok"
-            and not any(c.trim.get(k) for k in ("start_s", "end_s", "fade_out_s"))
+            and not any(c.trim.get(k) for k in ("start_s", "end_s", "fade_in_s", "fade_out_s"))
             and isinstance(segments, list) and all(isinstance(r, dict) for r in segments)
             and len({str(r.get("speaker")) for r in segments}) <= 1
             and bindings.take_words(c)):

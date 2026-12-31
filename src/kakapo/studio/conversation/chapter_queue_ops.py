@@ -156,7 +156,7 @@ def _plan(workflow, book, chosen, busy, t):
                               "仅显示前 100 章，每次最多选择 100 章。")
     elif busy or (jobs and jobs.bank_busy()):
         result["warning"] = t("Wait for the active job to finish.", "请等待当前任务完成。")
-    elif not workflow.engine.bank:
+    elif not workflow.voices():
         result.update(warning=t("Add a narration voice first.", "请先添加旁白音色。"), links=[link(t, "voices")])
     elif any(row.blocked for row in chosen):
         result["warning"] = t("Only untouched chapters can be preselected. Choose those numbers or review saved work in Script.",
@@ -198,7 +198,8 @@ def _untouched(shelf, book, ns, engine, casting, t):
 
 
 def verify_queue(workflow, request):
-    """After the chooser, under the shelf and store locks, recheck before starting any work."""
+    """After the chooser, under the shelf and store locks, recheck before starting any work. What was reviewed, its
+    revision and its warnings are of a cast and directed queue: one voice, or a narrator, is another job."""
     bid, chosen, expected = request.book, request.chapters, request.expected
     try:
         shelf = workflow.shelf
@@ -206,10 +207,10 @@ def verify_queue(workflow, request):
         ns = expected.chapters
         job = workflow.runner.view()
         if (not isinstance(chosen, list) or not chosen or chosen != [n for n in ns if n in chosen]
-                or request.steps != list(books.Runner.STEPS) or request.design_lines is not None
+                or request.reading != books.CAST or request.narrator is not None or request.steps != list(books.Runner.STEPS) or request.design_lines is not None
                 or book.get("own") or book["id"] != bid or job.get("state") == "running" or job.get("queue")
                 or workflow.runner.uses(bid, include_queue=True)
-                or not workflow.engine.bank or not workflow.engine.narrator()
+                or not workflow.voices() or not workflow.narrator()
                 or ns != [c["n"] for c in book["chapters"] if c["include"] and c["n"] in ns]
                 or len(set(ns)) != len(ns)):
             raise ValueError

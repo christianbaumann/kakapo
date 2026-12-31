@@ -2,7 +2,7 @@
 
 [Feature availability](#feature-availability) · [Install](#setup) · [Edit a recording](#projects-and-the-timeline) · [Make an audiobook](#books) · [Add a model](#models-as-plugins) · [Back up your work](#the-workspace)
 
-Start with [Last Train Home](../README.md#try-the-scene). It’s a 16-second mix you can edit before downloading any models.
+Start with [Last Train Home](media/last-train.vsproj). It’s a 16-second mix you can edit before downloading any models.
 
 ## Feature availability
 
@@ -149,7 +149,13 @@ Choose **New → Start from a Template**. Podcast sets up two hosts and music cu
 3. Render the preview. Listen across both edges of the cut and compare with the original. Apply the edit or dismiss it. **Undo** restores the previous version when available.
 4. Kakapo saves edits locally. Reopen a project from **Projects** to keep working. For a portable backup, use **⋯ → Save Project File** and choose all takes or only the selected takes. Import the `.vsproj` via **Projects → + → New Project → Open Project File** to create a separate copy. Export WAV or MP3 for listening. Check [model terms](LICENSING.md) before sharing.
 
-### Try the edit in the README banner
+### Add sound to a video
+
+Import a video and choose **Add sound effects**. Start with up to 90 seconds. Use a compatible vision model or enter the timing yourself. Select an effects model, render a preview and compare it with the original before applying. You can edit the resulting clips, save the directions for reuse and export an MP4. [Sound for picture](SOUND_FOR_PICTURE.md) covers setup, examples and permissions.
+
+Cloud vision requires separate approval for each preview and sends sampled frames and text to the selected provider. A temporary MCP grant can share frames with a trusted agent. Sharing saved cue sheets and sharing newly generated effects are separate options. Both start off.
+
+### Edit dialogue with AI Kakapo
 
 Select a dialogue clip. Open **AI Kakapo** and ask “Clean up the dialogue, add rain and fade in the music.” If your model handles one action at a time, try these requests in order.
 
@@ -170,9 +176,10 @@ Separate the vocal from the backing. Select the isolated vocal and choose **Chan
 ## Books
 
 1. Choose **Projects → + → Open a Book**. Start with EPUB, plain text, Markdown, HTML or DOCX. PDFs need a text layer and `pdftotext`. Scans and DRM-protected books won’t open.
-2. Check chapter boundaries. Split one chapter and correct dialogue labels before casting. Assign a saved voice or design one for each speaker.
-3. Review Director’s instructions alongside the script. Generate a short passage first. Compare takes, then generate the rest and revisit only the lines that need work.
-4. [Score the chapter](#enhance-with-ai), review the mix and export. A book job can queue several chapters, keep character voices consistent and export one MP3 per chapter. The [iPhone companion](IPHONE.md) can queue chapters on a Mac.
+2. Check chapter boundaries. To hear a passage without a language model, choose **Read with One Voice**, select a narrator and choose **Preview**. Kakapo can read without a saved voice when the provider lists a single preset or a compatible package confirms it has one speaker. To read several chapters this way, choose **Remaining Chapters** and **One voice**. Chapters that already have a cast are skipped.
+3. For a full cast, choose **Set Up a Director** and select a local language model. Split one chapter and correct dialogue labels before casting. Assign a saved voice or design one for each speaker.
+4. Review the Director’s instructions alongside the script. Generate a short passage first. Compare takes, then generate the rest and revisit only the lines that need work.
+5. [Score the chapter](#enhance-with-ai), review the mix and export. A book job can queue several chapters, keep character voices consistent and export one MP3 per chapter. The [iPhone companion](IPHONE.md) can queue chapters on a Mac.
 
 For a more detailed production, open [Scene plan](ASSISTANT.md#produce-scenes-from-a-book) in a saved chapter. Plan the performances and sounds in stages, adjust the pauses and compare previews. After applying the scene, **Continue with chapters** lets you review and approve a batch of prepared chapters.
 

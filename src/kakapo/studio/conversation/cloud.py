@@ -155,13 +155,19 @@ class Grant:
 
     def generate(self, service, ctx, messages, tools):
         client, needed = self.estimate(messages, tools)
+        return self.send(service, ctx, needed, lambda: client.tool_chat(messages=messages, tools=tools))
+
+    def send(self, service, ctx, needed, invoke):
+        """Charge the same request and token budget for chat and separately approved picture calls."""
         _policy(service, ctx)
         cancellation.checkpoint()
         self.check()
+        if self.calls >= self.max_calls or self.tokens + needed > self.max_tokens:
+            raise Paused(LIMIT)
         self.calls += 1
         self.tokens += needed
         try:
-            result = client.tool_chat(messages=messages, tools=tools)
+            result = invoke()
             counts = result["usage"]
             total = counts["prompt_tokens"] + counts["completion_tokens"]
             if type(total) is not int or total <= 0:

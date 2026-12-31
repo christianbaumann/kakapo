@@ -54,6 +54,7 @@ from . import (
     timeline_ops,
     transcript_ops,
     transcripts,
+    video_sound,
     voice_control_ops,
 )
 from .book_args import BookScope, Speakers
@@ -454,6 +455,7 @@ registry.provider("audiobook", scope="book")(chapter_queue_ops.catalog)
 registry.provider("audiobook", scope="book")(production_ops.chapters)
 registry.provider("sound", scope="project")(production_ops.scenes)
 registry.provider("sound", scope="project", direct=True)(arrangement.catalog)
+registry.provider("sound", scope="project", direct=True)(video_sound.catalog)
 registry.provider("sound", scope="book", direct=True)(arrangement.catalog)
 registry.provider("performance", scope="book", direct=True)(performance_ops.catalog)
 

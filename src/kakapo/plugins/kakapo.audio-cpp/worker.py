@@ -130,11 +130,13 @@ class AudioCpp(Worker):
         self.log = self.tmp / "audiocpp_server.log"
         cmd = [str(self.program), *listen, "--backend", backend(self.variant), "--no-ui",
                "--model", str(self.model), "--family", ROW.get("family") or FAMILY, "--task", ROW["task"], "--model-id", "m", "--log"]
-        for k, v in (FACTS.get("session") or {}).items():  # the parts of its package, as audio.cpp names them (yue2.vae_gguf=...)
+        env = {**os.environ, **espeak(self.here)}
+        session = {**(FACTS.get("session") or {}), **espeak_session(self.spec, env)}
+        for k, v in session.items():  # package parts and the runtime's libraries, as audio.cpp names them
             cmd += ["--session-option", f"{k}={v}"]
         with open(self.log, "ab") as out:
             self.proc = subprocess.Popen([sys.executable, "-c", SUPERVISE, *cmd], stdin=subprocess.PIPE, stdout=out,
-                                         stderr=subprocess.STDOUT, cwd=self.here, env={**os.environ, **espeak(self.here)})
+                                         stderr=subprocess.STDOUT, cwd=self.here, env=env)
         t0 = time.monotonic()
         while time.monotonic() - t0 < STARTED_S:
             if self.proc.poll() is not None:
@@ -734,6 +736,16 @@ def written_in(text):
     if any("\u4e00" <= ch <= "\u9fff" for ch in text):
         return "zh"
     return None
+
+
+def espeak_session(spec, env) -> dict:
+    """Some frontends read eSpeak paths only from session options. Forward the worker's paths
+    only where the installed program advertises them, using the same names as its model spec."""
+    fields = ((spec or {}).get("options") or {}).get("session") or []
+    names = {field["name"] for field in fields if field.get("type") == "path"}
+    family = ROW.get("family") or FAMILY
+    paths = {"espeak_library_path": env.get("AUDIOCPP_ESPEAK_LIBRARY"), "espeak_data_path": env.get("AUDIOCPP_ESPEAK_DATA")}
+    return {f"{family}.{key}": path for key, path in paths.items() if path and key in names}
 
 
 def espeak(here) -> dict:

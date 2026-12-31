@@ -31,6 +31,7 @@ from kakapo.mcp_actions import ToolError
 DEFAULT_URL = "http://127.0.0.1:8770"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # newest first; the client's is echoed when it is one of these
 TIMEOUT = 120
+QUICK = {"/api/actions/list": 3, "/api/actions/video/access": 10}  # answered at once: no work, and no waiting for the user
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
@@ -60,7 +61,7 @@ class Studio:
         req = urllib.request.Request(self.url + path, data=data, method=method, headers=headers)
         try:
             opener = self.local if path.startswith("/api/actions/") else self.opener
-            with opener.open(req, timeout=3 if path == "/api/actions/list" else TIMEOUT) as r:
+            with opener.open(req, timeout=QUICK.get(path, TIMEOUT)) as r:
                 raw = r.read()
         except urllib.error.HTTPError as ex:
             raw = ex.read()
@@ -165,7 +166,15 @@ def call_tool(studio: Studio, name: str, args: dict):
     if name == "list_projects":
         return studio.request("GET", "/api/projects")
     if name == "get_project":
-        return studio.request("GET", f"/api/projects/{q(need(args, 'project'))}")
+        view = studio.request("GET", f"/api/projects/{q(need(args, 'project'))}")
+        # Legacy timeline queries do not grant access to vision observations.
+        for track in view.get("tracks", []):
+            track.pop("video_sheet", None)
+        for clip in view.get("clips", {}).values():
+            if "video_cue" in clip:
+                for field in ("name", "payload", "video_cue"):
+                    clip.pop(field, None)
+        return view
     if name == "create_project":
         return studio.request("POST", "/api/projects", {"name": need(args, "name"), "kind": args.get("kind") or "general"})
     if name == "import_audio":
@@ -263,6 +272,10 @@ class Server:
                 if not isinstance(args, dict):
                     return error(mid, INVALID_PARAMS, "The arguments must be an object.")
                 try:
+                    if name == "studio_listen":
+                        return ok(mid, self.proposals.listen(args))
+                    if name == "studio_look":
+                        return ok(mid, self.proposals.look(args))
                     result = self.proposals.call(name, args) if name.startswith("studio_") else call_tool(self.studio, name, args)
                     return ok(mid, text_result(result))
                 except ToolError as ex:

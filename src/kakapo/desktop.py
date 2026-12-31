@@ -1,6 +1,6 @@
 """The studio in a window of its own, on Linux and anywhere Python runs (on a Mac, Kakapo.app does this natively).
 
-    kakapo app [--port 8770] [--window auto|webview|browser|tab]
+    kakapo app [--port 8770] [--window auto|webview|browser|tab] [kakapo://open?url=...]
 
 Native Windows opens the installed Kakapo Preview, or KAKAPO_DESKTOP_EXE.
 On Linux it starts the studio with scripts/launch.sh unless one is running, shows it, and stops it again when the window closes
@@ -13,6 +13,8 @@ start. The window is the first of these that this computer has:
             profile of its own (work/app-profile), so the window's end is the app's end
   tab       a tab in the default browser; nothing tells when a tab closes, so the studio keeps running
             (scripts/launch.sh stop stops it)
+
+A kakapo:// link offers a shared project in the studio, which asks before it downloads anything.
 
 With a native window the page comes back by itself when the studio is restarted. Only the standard library is needed
 here; pywebview is used when it is installed.
@@ -31,6 +33,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from kakapo import share_link
 from kakapo.studio.launcher import info, session
 from kakapo.studio.workspace_lock import WorkspaceBusy, launch_workspace
 
@@ -138,6 +141,7 @@ class Status:
     def __init__(self, studio):
         self.studio = studio
         self.state, self.log = "starting", ""
+        self.fragment = ""  # a shared project to offer, the first time the page opens
         self.started = None  # when the studio that is up started (its /api/info "started")
         self.again = threading.Event()  # Try Again / Start on the status page
         self.lock = threading.Lock()
@@ -148,7 +152,7 @@ class Status:
 
     def json(self):
         with self.lock:
-            return {"state": self.state, "url": self.studio.url, "log": self.log}
+            return {"state": self.state, "url": self.studio.url + self.fragment, "log": self.log}
 
 
 def serve_status(status, port=0):
@@ -221,6 +225,7 @@ def run_studio(status, on_restart=None, on_lost=None, interval=3.0, stop=None):
         if stop.is_set():
             return
         status.set("stopped")
+        status.fragment = ""  # already offered
         if on_lost:
             on_lost()
         # back by itself (launch.sh restart, or started by hand), or started from the status page
@@ -363,7 +368,7 @@ def find_home():
     return Path.cwd()
 
 
-def windows_preview():
+def windows_preview(link=None):
     """Launch the installed host directly, without searching the working folder or invoking Bash."""
     paths = []
     if override := os.environ.get("KAKAPO_DESKTOP_EXE"):
@@ -373,7 +378,7 @@ def windows_preview():
     for path in paths:
         if path.is_absolute() and path.suffix.lower() == ".exe" and path.is_file():
             try:
-                subprocess.Popen([str(path)], cwd=path.parent)
+                subprocess.Popen([str(path), *(["--", link] if link else [])], cwd=path.parent)
                 return 0
             except OSError as exc:
                 print(f"Could not open Kakapo Preview. {exc}", file=sys.stderr)
@@ -387,10 +392,16 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=int(os.environ.get("KAKAPO_PORT") or 8770))
     ap.add_argument("--window", choices=("auto", "webview", "browser", "tab"), default=os.environ.get("KAKAPO_WINDOW") or "auto",
                     help="the kind of window (default: the first this computer has)")
+    ap.add_argument("link", nargs="?", help="a kakapo:// link to a shared project")
     args = ap.parse_args(argv)
 
+    address = share_link.project_address(args.link) if args.link else None
+    if args.link and not address:
+        print("This link cannot be opened. Kakapo only opens links to a .vsproj file over HTTPS.", file=sys.stderr)
+        return 1
+    fragment = share_link.fragment(address) if address else ""
     if sys.platform == "win32":
-        return windows_preview()
+        return windows_preview(args.link)
     home = find_home()
     studio = Studio(home, args.port)
     if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
@@ -400,6 +411,7 @@ def main(argv=None):
     browser = find_browser()
     kind = choose_window(args.window, have_webview(), browser)
     status = Status(studio)
+    status.fragment = fragment
 
     if kind == "tab":  # no window to wait for: start, open, leave it running
         ok, out = studio.start()
@@ -407,9 +419,15 @@ def main(argv=None):
             print(out)
             return 1
         studio.owned = False
-        webbrowser.open(f"http://localhost:{args.port}")
+        webbrowser.open(f"http://localhost:{args.port}" + (fragment and "/" + fragment))
         print(f"Kakapo is open in your browser at http://localhost:{args.port}. No browser with an app mode (Chrome, Chromium, Edge, Brave)\n"
               f"and no pywebview here, so it is a tab. Stop the studio with: {home}/scripts/launch.sh stop")
+        return 0
+
+    if fragment and kind == "browser" and studio.info() is not None:
+        # The browser that shows the studio may take this window over and return at once, so nothing here may be needed later.
+        subprocess.Popen(browser_command(browser, studio.url + fragment, home / "work/app-profile"),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         return 0
 
     server = serve_status(status, args.port + 10000 if args.port + 10000 < 65536 else 0)

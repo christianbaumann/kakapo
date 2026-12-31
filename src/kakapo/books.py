@@ -541,11 +541,13 @@ class Shelf:
 
     def reset(self, bid, n):
         """Forget a chapter's lines (their audio stays, found again by its request, so lines that come out the same are
-        not generated again)."""
+        not generated again). A split by the chat model that had stopped before the chapter was read with one voice is
+        kept: it goes on from there."""
         with self.lock:
             if os.path.exists(self.path(bid, "state", f"{n}.json")):
                 st = self.state(bid, n)
-                self.put_state(bid, n, {"lines": [], "failures": {}, "split": None, "results": st["results"], "checks": st["checks"]})
+                self.put_state(bid, n, {"lines": [], "failures": {}, "split": st.get("split") if st.get("method") == ONE_VOICE else None,
+                                         "results": st["results"], "checks": st["checks"]})
 
     def save_lines(self, bid, n, lines):
         """The page's lines of a chapter (each with its request `req` and `key`); a line's audio (`res`) goes to the results."""
@@ -608,7 +610,8 @@ class Shelf:
         return {"state": state, "lines": len(lines), "done": done, "failed": failed, "flagged": flagged, "audio_s": round(audio, 1),
                 "unchecked": sum(1 for x in lines if x["res"] and not x["check"]),
                 **({"export_revision": made_from["mix_revision"]} if exported and made_from and "mix_revision" in made_from else {}),
-                "split_partial": bool(st.get("split")), "exported": exported, "directed": sum(1 for x in lines if x.get("sheet") or x.get("delivery_id") or x.get("words"))}
+                "split_partial": bool(st.get("split")) and not lines, "one_voice": bool(lines) and st.get("method") == ONE_VOICE,
+                "exported": exported, "directed": sum(1 for x in lines if x.get("sheet") or x.get("delivery_id") or x.get("words"))}
 
     def _exports(self, bid):
         try:
@@ -815,6 +818,9 @@ class Paused(Exception):
     """The job was paused or stopped from the page; it continues where it stopped when it is run again."""
 
 
+CAST, ONE_VOICE = "cast", "one_voice"  # how a job reads its chapters (Runner.start)
+
+
 def _stopped(ex):
     """speak() was stopped (Cancelled) or cannot go on now (Paused, e.g. the GPU is busy): the job pauses."""
     if type(ex).__name__ in ("Cancelled", "Paused"):
@@ -840,13 +846,23 @@ class Runner:
     speak_many(reqs, job) -> [speak's result for each]                several lines in one go (may be None); batch() -> how
                                                                       many lines a chapter gives it at once (1: speak alone)
     check(path, text) -> {cer, heard} or None                         speech recognition of a generated line (may be None)
-    export(book, n, files, voices) -> path of the chapter's MP3"""
+    export(book, n, files, voices) -> path of the chapter's MP3
+    one_voice(text, narrator) -> (lines, ONE_VOICE)                   the text for one narrator, asking no chat model
+    only_voice() -> the voice of a speech model that has just one, of its own, or None: it reads everything, so nothing is cast
+
+    A job's reading is chosen by who starts it and never changes on the way. CAST finds the speakers with the chat model
+    and stops when there is none. ONE_VOICE gives every line to one voice and never asks a chat model. A chapter keeps the
+    reading its lines were made with (its state's `method`): a later job goes on with it, and neither casts nor directs a
+    chapter read with one voice. One voice never replaces lines a chapter has."""
 
     STEPS = ("split", "cast", "direct", "generate", "export")
+    ONE_VOICE_STEPS = ("split", "generate", "export")
     PASSAGE = 8  # lines directed in one request, as Direct All in the page does it (director.WORDS_PASSAGE)
 
     def __init__(self, shelf, split, speak, request, voices, narrator, cast=None, check=None, export=None, log=print, direct=None,
-                 speak_many=None, batch=None, design=None, casting=None, direct_chapter=None, split_context=None):
+                 speak_many=None, batch=None, design=None, casting=None, direct_chapter=None, split_context=None, one_voice=None,
+                 only_voice=None):
+        self.one_voice, self.only_voice = one_voice, only_voice or (lambda: None)
         self.split_context = split_context
         self.direct_chapter = direct_chapter
         self.shelf, self.split, self.speak, self.request, self.voices, self.narrator = shelf, split, speak, request, voices, narrator
@@ -856,14 +872,51 @@ class Runner:
         self.queue, self.status, self.lock = [], {"state": "idle"}, threading.Lock()
         self.pause_flag, self.thread, self.cancel_line = threading.Event(), None, None
 
-    def start(self, bid, chapters, steps, default_refs=None, cancel_line=None, design_lines=None):
+    @classmethod
+    def steps_of(cls, reading):
+        """Every step of a reading, in order."""
+        return list(cls.ONE_VOICE_STEPS if reading == ONE_VOICE else cls.STEPS)
+
+    def narrator_of(self, bid, narrator=None):
+        """The voice that reads a book with one voice: the one asked for, else the book's narrator, else the bank's. One
+        the bank does not have is an error: no other voice takes its place. A speech model with one voice of its own reads
+        with that one."""
+        if only := self.only_voice():
+            if narrator not in (None, only):
+                raise ValueError("This speech model only speaks in its own voice. Choose that voice or another speech model.")
+            return only
+        voice = narrator or self.shelf.get(bid).get("narrator") or self.narrator()
+        if not voice:
+            raise ValueError("this voice bank has no voices yet: add one first")
+        if voice not in self.voices():
+            raise ValueError(f"The voice {voice} is not in this voice bank. Choose another narrator.")
+        return voice
+
+    def _one_voice(self, bid, chapters, steps, narrator):
+        """Check a one-voice job before it is queued; the voice of the chapters it splits (None: it splits none)."""
+        if self.one_voice is None or any(s not in self.ONE_VOICE_STEPS for s in steps):
+            raise ValueError("Reading with one voice does not cast or direct.")
+        for n in chapters:
+            lines, st = self.shelf.view(bid, n)
+            if lines and st.get("method") != ONE_VOICE:
+                raise ValueError(f"Chapter {n} already has lines with their own voices. One voice only reads a chapter without lines.")
+        return self.narrator_of(bid, narrator) if "split" in steps else None
+
+    def start(self, bid, chapters, steps, default_refs=None, cancel_line=None, design_lines=None, reading=CAST, narrator=None):
         """Queue a job; returns its status. chapters: chapter numbers in order. design_lines: characters with fewer lines in
-        the book get the closest voice, never a designed one (the cast step)."""
-        steps = [s for s in self.STEPS if s in steps]
+        the book get the closest voice, never a designed one (the cast step). reading: CAST or ONE_VOICE (class text);
+        narrator: the one voice, when not the book's narrator."""
+        if reading not in (CAST, ONE_VOICE):
+            raise ValueError(f"reading must be {CAST} or {ONE_VOICE}")
+        wanted, steps = steps, [s for s in self.STEPS if s in steps]
         if not steps or not chapters:
             raise ValueError("nothing to do: choose chapters and steps")
+        if reading == ONE_VOICE:
+            narrator = self._one_voice(bid, chapters, wanted, narrator)
+        elif narrator:
+            raise ValueError("A narrator is only chosen here for reading with one voice.")
         job = {"id": f"{int(time.time() * 1000)}", "book": bid, "chapters": list(chapters), "steps": steps, "default_refs": default_refs or {},
-               "design_lines": design_lines}
+               "design_lines": design_lines, "reading": reading, "narrator": narrator}
         with self.lock:
             if any(j["book"] == bid and j["chapters"] == job["chapters"] for j in self.queue) or (
                     self.status.get("state") == "running" and self.status.get("book") == bid and self.status.get("chapters") == job["chapters"]):
@@ -872,8 +925,8 @@ class Runner:
             self.cancel_line = cancel_line or self.cancel_line
             if not (self.thread and self.thread.is_alive()):
                 self.pause_flag.clear()
-                self.status = {"state": "running", "job": job["id"], "book": bid, "chapters": job["chapters"], "steps": steps, "chapter": None,
-                               "step": None, "done": 0, "total": 0, "line": None, "eta_s": None, "started": time.time(), "chapters_done": 0,
+                self.status = {"state": "running", "job": job["id"], "book": bid, "chapters": job["chapters"], "steps": steps,
+                               "reading": reading, "narrator": narrator, "chapter": None, "step": None, "done": 0, "total": 0, "line": None, "eta_s": None, "started": time.time(), "chapters_done": 0,
                                "error": None, "message": "starting"}
                 self.thread = threading.Thread(target=self._loop, daemon=True)
                 self.thread.start()
@@ -890,7 +943,8 @@ class Runner:
 
     def view(self):
         with self.lock:
-            return {**self.status, "queue": [{"book": j["book"], "chapters": j["chapters"], "steps": j["steps"]} for j in self.queue]}
+            return {**self.status, "queue": [{"book": j["book"], "chapters": j["chapters"], "steps": j["steps"], "reading": j.get("reading", CAST)}
+                                             for j in self.queue]}
 
     def busy(self):
         return self.status.get("state") == "running"
@@ -915,7 +969,7 @@ class Runner:
                     return
                 job = self.queue.pop(0)
                 self.status = {"state": "running", "job": job["id"], "book": job["book"], "chapters": job["chapters"], "steps": job["steps"],
-                               "chapter": None, "step": None, "done": 0, "total": 0, "line": None, "eta_s": None, "started": time.time(),
+                               "reading": job["reading"], "narrator": job["narrator"], "chapter": None, "step": None, "done": 0, "total": 0, "line": None, "eta_s": None, "started": time.time(),
                                "chapters_done": 0, "error": None, "message": ""}
             try:
                 steps = job["steps"]
@@ -959,19 +1013,19 @@ class Runner:
         steps = job["steps"] if steps is None else steps
         book = sh.get(bid)
         lines, st = sh.view(bid, n)
-        if "split" in steps and not lines:
+        one = job["reading"] == ONE_VOICE
+        if lines and one and st.get("method") != ONE_VOICE:  # split with its speakers since the job was queued
+            raise ValueError(f"Chapter {n} already has lines with their own voices. One voice only reads a chapter without lines.")
+        if one and "split" in steps and not lines:
+            self._read_with_one(job, n)
+            lines, st = sh.view(bid, n)
+        elif "split" in steps and not lines:
             self._set(step="split", done=0, total=0, message="finding speakers and moods")
             text = sh.text(bid, n)
             t0 = time.time()
             before = sh.text_before(bid, n)
             known = list(book.get("characters", {}))
-            options = {}
-            if book.get("script_mode", "auto") != "auto":
-                options["script_mode"] = book["script_mode"]
-            if book.get("stage_directions") == "ignore":
-                options["directions"] = "ignore"
-            if book.get("script_options"):
-                options["rules"] = book["script_options"]
+            options = self.script_options(book)
             # Resume labels only under the same speaker-attribution inputs. An earlier
             # text-only checkpoint cannot establish that its brief or cast still applies.
             context = self.split_context(None) if self.split_context else None
@@ -992,8 +1046,9 @@ class Runner:
                 sh.measured("split_s_per_char", (time.time() - t0) / len(text))
             now = sh.get(bid)  # (as it is now: the split takes a while)
             known, voices = {**now.get("characters", {}), **({"NARRATOR": now["narrator"]} if now.get("narrator") else {})}, set(self.voices())
+            only = self.only_voice()
             for x in new:  # characters met in earlier chapters keep their voice
-                if x["label"] in known and known[x["label"]] in voices:
+                if not only and x["label"] in known and known[x["label"]] in voices:
                     x["voice"] = known[x["label"]]
             st = sh.state(bid, n)
             st["lines"], st["split"], st["method"] = new, None, method
@@ -1002,6 +1057,9 @@ class Runner:
             if unsure:
                 self.log(f"book {bid} chapter {n}: who speaks is not clear in lines {unsure[:20]}")
             lines, st = sh.view(bid, n)
+        if lines and st.get("method") == ONE_VOICE and any(s in steps for s in ("cast", "direct")):
+            self.log(f"book {bid} chapter {n}: read with one voice, so it is not cast or directed")
+            steps = [s for s in steps if s not in ("cast", "direct")]
         if "cast" in steps and lines:
             pending = {}
             self._cast(job, n, pending)
@@ -1017,13 +1075,38 @@ class Runner:
                 self._set(step="export", message="exporting the chapter")
                 self.export(sh.get(bid), n, [x["res"]["path"] for x in lines], [x["voice"] for x in lines])
 
+    @staticmethod
+    def script_options(book):
+        """How the book's text is read into lines (Shelf.update), as split and one_voice take it."""
+        options = {}
+        if book.get("script_mode", "auto") != "auto":
+            options["script_mode"] = book["script_mode"]
+        if book.get("stage_directions") == "ignore":
+            options["directions"] = "ignore"
+        if book.get("script_options"):
+            options["rules"] = book["script_options"]
+        return options
+
+    def _read_with_one(self, job, n):
+        """Split a chapter without lines for one voice. What a stopped split by the chat model had labelled is kept (reset)."""
+        bid, sh = job["book"], self.shelf
+        self._set(step="split", done=0, total=0, message="splitting into lines for one voice")
+        new, method = self.one_voice(sh.text(bid, n), job["narrator"], **self.script_options(sh.get(bid)))
+        with sh.lock:
+            st = sh.state(bid, n)
+            if st["lines"]:  # saved from the page meanwhile
+                raise ValueError(f"Chapter {n} already has lines with their own voices. One voice only reads a chapter without lines.")
+            st["lines"], st["method"] = new, method
+            st.pop("directed", None)
+            sh.put_state(bid, n, st)
+
     def _cast(self, job, n, pending):
         """The cast step on chapter n: its characters with a voice in the book get it, those new to the book are cast. A
         character no voice fits is put in `pending` ({character: request}) to be designed (_design), and is not cast again
         in a later chapter of the job meanwhile."""
         bid, sh = job["book"], self.shelf
-        lines, _ = sh.view(bid, n)
-        if not lines:
+        lines, st = sh.view(bid, n)
+        if not lines or st.get("method") == ONE_VOICE or self.only_voice():
             return
         voices, narr = set(self.voices()), self.narrator()
         known = {c: v for c, v in sh.get(bid).get("characters", {}).items() if v in voices and v != narr}
@@ -1152,6 +1235,7 @@ class Runner:
                     changed = True
             if changed:
                 sh.put_state(job["book"], n, st)
+                st = sh.state(job["book"], n)  # with the takes the chapter kept for these requests
             return st
 
     def _generate(self, job, n):

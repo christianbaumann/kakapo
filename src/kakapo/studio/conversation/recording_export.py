@@ -42,7 +42,7 @@ def _clip(project, cid):
 def _source(store, project, cid, folder):
     clip = project.clip(cid)
     if not (clip.gain_db or clip.pan or project.track(clip.track).gain_db or clip.trim.get("start_s")
-            or clip.trim.get("end_s") is not None or clip.trim.get("fade_out_s")):
+            or clip.trim.get("end_s") is not None or clip.trim.get("fade_in_s") or clip.trim.get("fade_out_s")):
         # No edit to bake in. Stream the original recording at its own sample rate.
         return store.recording_path(clip.take)
     path = folder / "clip.wav"

@@ -512,6 +512,52 @@ def test_a_moved_folder_is_located_and_keeps_its_id(desk):
     assert pools.weights_identity(desk.plugin(pid).variant) == identity
 
 
+def test_new_narrator_selection_requires_a_test_of_the_current_build(desk, monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from kakapo.runtime import discovery
+    from kakapo.studio import models_api
+
+    voice = desk.add(vits(desk.tmp / "voice"))
+    engine = SimpleNamespace(root=desk.ws, version="previous", lock=threading.Lock())
+    engine.set_version = lambda choice: setattr(engine, "version", choice)
+    app = FastAPI()
+    _, select = models_api.mount(app, engine)
+    client = TestClient(app)
+    assert client.post("/api/model", json={"speech": voice}).status_code == 400
+    with pytest.raises(HTTPException, match="Test this voice"):
+        select(speech=voice)
+    assert engine.version == "previous"
+    assert desk.act(voice, "test")["state"] == "done"
+    select(speech=voice)
+    assert engine.version == voice
+    assert speak.requires_choice(desk.plugin(voice))
+    monkeypatch.setattr(discovery, "runtime_build", lambda p: {"id": "another", "version": "9"})
+    assert narrators.saved(desk.ws) == voice
+    engine.version = "previous"
+    with pytest.raises(HTTPException, match="Test this voice"):
+        select(speech=voice)
+    assert engine.version == "previous"
+
+
+def test_prior_tests_survive_cache_schema_changes_but_not_a_runtime_change(desk, monkeypatch):
+    from kakapo.runtime import discovery
+
+    pid = desk.add(vits(desk.tmp / "voice"))
+    plugin = desk.plugin(pid)
+    assert desk.act(pid, "test")["state"] == "done"
+    monkeypatch.setattr(discovery, "SCHEMA", "new-cache-schema")
+    assert desk.row(pid)["tested"]
+    legacy = json.dumps(discovery.runtime_build(plugin), sort_keys=True)
+    external.update(pid, desk.ws, tested={"at": "previous", "build": legacy})
+    assert desk.row(pid)["tested"]
+    monkeypatch.setattr(discovery, "runtime_build", lambda p: {"id": "another", "version": "9"})
+    assert not desk.row(pid)["tested"]
+
+
 def test_the_check_runs_it_and_marks_it_tested(desk, monkeypatch):
     hears, says = desk.add(whisper(desk.tmp / "w")), desk.add(vits(desk.tmp / "v"))
     assert desk.act(hears, "test")["result"] == {"task": "listening", "text": "the quick brown fox"}

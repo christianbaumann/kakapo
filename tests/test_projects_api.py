@@ -161,19 +161,21 @@ class ProjectsApiTest(WorkspaceCase):
         pid = self.new()["id"]
         base = f"/api/projects/{pid}"
         self.ok(self.upload(pid, wav_bytes(2), start_s=3))
-        self.ok(self.client.patch(base + "/clips/c1", json={"trim": {"start_s": .2, "end_s": 1.8, "fade_out_s": .2}, "pan": -.25, "gain_db": -3}))
+        self.ok(self.client.patch(base + "/clips/c1", json={"trim": {"start_s": .2, "end_s": 1.8, "fade_in_s": .3, "fade_out_s": .2}, "pan": -.25, "gain_db": -3}))
 
         def view():
             return self.ok(self.client.get(base + "?all=1"))
 
         original = view()
         data = dict(clips=["c1"], revision=original["edit_revision"])
-        for at in (3, 4.5, 5, None, True):
+        for at in (3, 3.2, 4.5, 5, None, True):
             self.err(self.client.post(base + "/audio/split", json=dict(data, at=at)), 400)
         split = self.ok(self.client.post(base + "/audio/split", json=dict(data, at=3.7)))
         self.err(self.client.post(base + "/audio/split", json=dict(data, at=3.7)), 409)
         left, right = view()["clips"].values()
         self.assertEqual((left["dur_s"], right["start_s"], right["dur_s"]), (.7, 3.7, .9))
+        self.assertEqual(left["trim"]["fade_in_s"], .3)
+        self.assertNotIn("fade_in_s", right["trim"])
         self.assertNotIn("fade_out_s", left["trim"])
         self.assertEqual(right["trim"]["fade_out_s"], .2)
         self.assertEqual(left["takes"], right["takes"])
@@ -340,6 +342,24 @@ class ProjectsApiTest(WorkspaceCase):
         self.assertEqual(r["artifact"]["inputs"], [ref["artifact"]])
         self.assertEqual((r["artifact"]["sample_rate"], r["artifact"]["ext"]), (48000, "wav"))
         self.err(self.client.get(f"/api/artifacts/{ref['artifact']}/peaks"), 400)
+
+    @unittest.skipUnless(HAVE_FFMPEG, "needs ffmpeg")
+    def test_replace_picture_checks_both_reference_and_revision(self):
+        pid = self.new()["id"]
+        mp4 = os.path.join(self.ws, "clip.mp4")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=size=64x64:rate=10:duration=1", "-c:v", "mpeg4", mp4], check=True)
+        with open(mp4, "rb") as f:
+            data = f.read()
+        key = self.ok(self.upload(pid, data, "first.mp4"))["reference"]["artifact"]
+        revision = self.ok(self.client.get(f"/api/projects/{pid}?all=1"))["edit_revision"]
+        self.err(self.upload(pid, data, "next.mp4"), 409)
+        self.err(self.upload(pid, data, "next.mp4", expected=revision), 409)
+        self.err(self.upload(pid, data, "next.mp4", expected=revision, replace_picture="other"), 409)
+        self.err(self.upload(pid, data, "next.mp4", expected="stale", replace_picture=key), 409)
+        self.err(self.upload(pid, data, "next.mp4", replace_picture=key), 409)
+        changed = self.ok(self.upload(pid, data, "next.mp4", expected=revision, replace_picture=key))
+        self.assertEqual(changed["reference"]["name"], "next.mp4")
 
     def test_clips_change_and_delete(self):
         pid = self.new()["id"]

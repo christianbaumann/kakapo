@@ -78,8 +78,19 @@ async function licAttest(condition, sentence) {
   await pjLoad(); openLicence();
 }
 async function pjExport(format) {
+  const pid = PJ.id;
   PJ.busy = t("Exporting…"); pjRender();
   try {
+    if (format === "mp4") {
+      const response = await fetch(pjUrl("/video/export/download"), {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw Object.assign(srvError(body.detail, response.statusText), {body, status: response.status});
+      }
+      const file = await response.json(), a = document.createElement("a");  // the browser saves it from the server: a long film would not fit in memory
+      a.href = file.url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      return;
+    }
     const r = await pjApi("POST", pjUrl("/export"), {format});
     const side = r.licence_path ? r.licence_path.split("/").pop() : "";
     toast(side ? t("Exported: {path}. Beside it, {file} says which models made it and what it may be used for.", {path: r.path || r.url || "", file: side})
@@ -88,8 +99,9 @@ async function pjExport(format) {
   } catch (e) {
     if (e.status === 409 && e.body && (e.body.report || e.body.findings)) openLicence({detail: e.body.detail, report: e.body.report || {findings: e.body.findings, message: {en: e.message}}});
     else toast(t("Export failed: {err}", {err: e.message}), 6000);
+  } finally {
+    if (PJ.id === pid) { PJ.busy = ""; pjRender(); }
   }
-  PJ.busy = ""; pjRender();
 }
 function pjRelang() {  // the Projects sheets that are open, again in the new language
   if ($("plansheet").open && PLAN && PLAN.job) { $("planprog")._h = null; pjJobShow(); }
@@ -184,6 +196,7 @@ $("pjmore").onclick = () => openPop($("pjmoremenu"), $("pjmore"), "right");
 $("pj-music").onclick = () => pjStarter("music"); $("pj-clean").onclick = () => pjStarter("clean"); $("pj-split").onclick = () => pjSplit();
 $("splitform").onsubmit = e => { e.preventDefault(); splitGo(); }; $("splitcancel").onclick = () => $("splitsheet").close();
 $("splitbody").addEventListener("change", splitChange);
+$("pj-mp4").onclick = () => pjExport("mp4");
 $("pj-wav").onclick = () => pjExport("wav"); $("pj-mp3").onclick = () => pjExport("mp3");
 $("pj-del").onclick = () => pjDelete();
 ["pjfixmenu", "pjexmenu", "pjmoremenu", "pjaddmenu"].forEach(id => $(id).addEventListener("click", e => {
@@ -260,3 +273,69 @@ pjOnResize($("pjtl"), () => { if (pjShown() && PJ.p) pjTimeline(); });
   });
   box.addEventListener("pointerleave", () => box.querySelector(".pj-inner")?.classList.remove("near-head"));
 });
+
+// A link offers a file. Only the separate confirmation button can contact its host.
+(() => {
+  const sheet = $("pjlink"), input = $("pjlink-url"), status = $("pjlink-status");
+  const cancel = $("pjlink-cancel"), go = $("pjlink-go");
+  let offered = null, pending = null;
+  const invalid = () => t("Use a direct public HTTPS link to a .vsproj file.");
+  function show(value) {
+    offered = value;
+    status.textContent = input.value = "";
+    for (const el of [input, $("pjlink-help"), $("pjlink-next")]) el.hidden = !!value;
+    go.hidden = $("pjlink-review").hidden = !value;
+    go.disabled = false;
+    $("pjlink-host").textContent = value?.host || "";
+    $("pjlink-file").textContent = value?.file || "";
+    $("pjlink-path").textContent = value?.path || "";
+    $("pjlink-query").hidden = !value?.url.includes("?");
+    openSheet("pjlink");
+    (value ? cancel : input).focus();
+  }
+  function receive() {
+    const hash = location.hash;
+    if (!hash.startsWith("#open=")) return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (sheet.open || $("pjshare-sheet").open || pending) { toast(t("Finish reviewing the current project before opening another link.")); return; }
+    const value = projectLink.parse("kakapo://open?url=" + hash.slice(6));
+    if (value) show(value);
+    else toast(invalid());
+  }
+  $("pjlink-open").addEventListener("click", () => { $("newprojsheet").close(); show(null); });
+  $("pjlink-next").addEventListener("click", () => {
+    const value = projectLink.parse(input.value.trim());
+    if (value) show(value);
+    else status.textContent = invalid();
+  });
+  $("pjlink-cancel").addEventListener("click", () => sheet.close());
+  sheet.addEventListener("close", () => {
+    offered = null;
+    pending?.abort();
+    input.value = "";
+  });
+  $("pjlink-go").addEventListener("click", async () => {
+    if (!offered || pending) return;
+    const {url, file} = offered;
+    const job = pending = new AbortController();
+    go.disabled = true;
+    cancel.focus();
+    status.textContent = t("Opening {name}…", {name: file});
+    try {
+      const response = await fetch("/api/projects/open-shared", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url}), signal:job.signal
+      });
+      if (!response.ok) throw srvError((await response.json().catch(() => ({}))).detail, response.statusText);
+      const p = await response.json();
+      await loadProjects();
+      if (job.signal.aborted || !sheet.open) return;
+      sheet.close();
+      openProject(p.id);
+      toast(t("Opened “{name}”", {name: p.name}));
+    } catch (e) {
+      if (!job.signal.aborted) status.textContent = t("{name} could not be opened: {err}", {name: file, err: e.message});
+    } finally { pending = null; go.disabled = false; }
+  });
+  window.addEventListener("hashchange", receive);
+  receive();
+})();

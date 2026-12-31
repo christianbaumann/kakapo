@@ -91,6 +91,15 @@ def own_voices(op) -> bool:
     return op.voice is not None and "clone" not in op.voice.modes and "preset" in op.voice.modes and bool(op.voice.presets)
 
 
+def fixed_voice(plugin) -> str | None:
+    """The selectable narrator of an explicitly single-preset model. An unlisted voice,
+    a list of several presets or a cloning model cannot stand in for a missing voice bank."""
+    op = plugin.manifest.op(OP)
+    if op and op.voice and op.voice.modes == ("preset",) and len(op.voice.presets) == 1:
+        return plugin.id
+    return None
+
+
 def accepts_pair(op) -> bool:
     spec = op.voice
     return spec is not None and "clone" in spec.modes and spec.refs_min <= 2 <= spec.refs_max
@@ -134,7 +143,7 @@ def facts(plugin) -> dict:
     words = d.get("style_text", "none") != "none"
     exemplar, mood = d.get("exemplar", "none") != "none", d.get("mood", "none") != "none"
     batch = _option(plugin, "batch")
-    return {"plugin": m.id, "name": m.name, "words": words, "takes": d.get("takes", "none") != "none",
+    return {"plugin": m.id, "name": m.name, "fixed_voice": fixed_voice(plugin), "words": words, "takes": d.get("takes", "none") != "none",
             "sounds": list(o.events) if d.get("events", "none") != "none" else [], "sound_labels": dict(o.event_labels),
             "mix": d.get("mood", "none") == "native", "delivery": exemplar and not words,
             "mood": mood, "strength": d.get("strength", "none") != "none", "direct": "words" if words else "clips" if exemplar else "mood" if mood else "",
@@ -148,7 +157,7 @@ def facts(plugin) -> dict:
 
 def no_facts(version) -> dict:
     """facts() of a model no manifest describes: nothing beyond the plain line."""
-    return {"plugin": None, "name": str(version), "words": False, "takes": False, "sounds": [], "sound_labels": {}, "mix": False, "delivery": False,
+    return {"plugin": None, "name": str(version), "fixed_voice": None, "words": False, "takes": False, "sounds": [], "sound_labels": {}, "mix": False, "delivery": False,
             "mood": False, "strength": False, "direct": "",
             "speed": False, "speed_range": None, "pitch": False, "volume": True, "hold": False, "refs": 1, "reference_pair": False, "vocabulary": {}, "prompting": {},
             "batch": None, "memory_gb": None, "notes": {},
@@ -165,8 +174,15 @@ def facts_of(version, registry=None) -> dict:
     return facts(p) if p is not None and p.manifest.serves(OP) else no_facts(version)
 
 
+def requires_choice(plugin) -> bool:
+    """Only a deliberate choice can route narration to a server, an imported model or one fixed voice."""
+    from kakapo.runtime import remote_config
+
+    return remote_config.is_local_server(plugin) or plugin.source == "external" or bool(fixed_voice(plugin))
+
+
 def choices(registry, workspace=None) -> list:
-    """The chapter's speech models that can be chosen here, [{id, plugin, name, available, server}]: every plugin that narrates(),
+    """The chapter's speech models that can be chosen here, [{id, plugin, name, available, server, requires_choice}]: every plugin that narrates(),
     available when it is set up (runtime/setup.state: the "ready" the Models sheet shows). server: it runs from the
     user's own local server, and is never picked for them."""
     from kakapo.runtime import remote_config, setup
@@ -177,7 +193,8 @@ def choices(registry, workspace=None) -> list:
             ok = bool(setup.state(p, workspace)["ready"])
         except Exception:  # a plugin whose state cannot be read is not offered as ready
             ok = False
-        out.append({"id": model_id(p), "plugin": p.id, "name": p.name, "available": ok, "server": remote_config.is_local_server(p)})
+        out.append({"id": model_id(p), "plugin": p.id, "name": p.name, "available": ok, "server": remote_config.is_local_server(p),
+                    "requires_choice": requires_choice(p)})
     return out
 
 
@@ -350,6 +367,12 @@ class SpeakService:
         e = self.engine
         op = plugin.manifest.op(OP)
         defaults = model_options.resolve(e.root, plugin, OP)
+        if preset is None and (fixed := fixed_voice(plugin)):
+            if voice != fixed:
+                raise ValueError("This speech model only speaks in its own voice. Choose that voice or another speech model.")
+            if ref_id or support_ref_id:
+                raise ValueError("This model's built-in voice cannot take reference clips.")
+            preset = op.voice.presets[0].id
         if preset is not None:
             if support_ref_id is not None:
                 raise ValueError("a preset voice cannot use a second clip")

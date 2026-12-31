@@ -39,11 +39,17 @@ const audio = computed(
 )
 const operations = computed(() => localOperations(props.model, props.selection.data))
 const active = computed(() => roles.filter((r) => props.selection.data?.[r]?.current === props.model.id))
+const untestedRoles = computed(() =>
+  roles.filter(
+    (role) => props.selection.data?.[role]?.options?.find((row) => row.id === props.model.id)?.needs_test,
+  ),
+)
 const testing = ref(false)
 const result = ref<'testModelText' | 'testModelTools'>()
 const failure = ref('')
 async function testModel() {
   if (testing.value || props.busy) return
+  if (file.value) open.value = true
   testing.value = true
   result.value = undefined
   failure.value = ''
@@ -95,11 +101,15 @@ function choose(event: Event) {
         <summary>{{ words.modelFolder }}</summary>
         <span dir="ltr">{{ model.id }}</span>
       </details>
-      <div v-if="(open || !file) && !model.needs_setup && model.weight_bytes !== null" class="test-model">
+      <div
+        v-if="(open || !file || untestedRoles.length) && !model.needs_setup && model.weight_bytes !== null"
+        class="test-model"
+      >
         <button type="button" class="btn" :disabled="testing || busy || settingUp" @click="testModel">
           {{ testing ? words.testingModel : words.testModel }}
         </button>
         <span class="hint" role="status" :class="{ warn: failure }">
+          <template v-if="untestedRoles.length && !failure && !result">{{ words.testFirst }} · </template>
           {{ failure || (result ? words[result] : words.testModelHint) }}
         </span>
       </div>
@@ -117,7 +127,7 @@ function choose(event: Event) {
       v-else-if="!file || open"
       class="field"
       :aria-label="words.modelAssign + ' ' + model.label"
-      :disabled="busy || selection.saving || model.weight_bytes === null"
+      :disabled="busy || testing || selection.saving || model.weight_bytes === null"
       @change="choose"
     >
       <option value="" disabled selected>{{ words.modelAssign }}</option>
@@ -125,7 +135,9 @@ function choose(event: Event) {
         v-for="role in roles"
         :key="role"
         :value="role"
-        :disabled="active.includes(role) && !selection.data?.[role]?.follows"
+        :disabled="
+          (active.includes(role) && !selection.data?.[role]?.follows) || untestedRoles.includes(role)
+        "
       >
         {{ words.hubUse.replace('{role}', selection.names[role]) }}
       </option>

@@ -162,7 +162,7 @@ class StudioLanguages(unittest.TestCase):
 
     def test_chinese_has_no_english_left(self):  # model and product names, units, tags and placeholders excepted
         names = [r'<sub targ="new">old</sub>', "<ins>new</ins>", "<del>old</del>", "VoxCPM2", "Drama 3", "Breeze TTS 2", "BreezeBlue", "Whisper", "IndexTTS", r"dots\.tts\.edit", "dots",
-                 "Hugging Face", "OpenAI", "AI Kakapo", "LLM", "MP3", "WAV", "EPUB", "PDF", "DOCX", "TXT", "FB2", "MOBI", "AZW3?",
+                 "Hugging Face", "OpenAI", "AI Kakapo", "Kakapo", "HTTPS", "IP", r"\.vsproj", "LLM", "MP3", "MP4", "WAV", "EPUB", "PDF", "DOCX", "TXT", "FB2", "MOBI", "AZW3?",
                  "KFX", "DRM", "OCR", "Kindle", "Calibre", "Markdown", "HTML", "RTF", "DOC", "ODT", "zip", "mobi", "Print Replica",
                  r"META-INF/container\.xml", "poppler", "pdftotext", "brew install", "uv", r"scripts/install\.sh", r"https?://\S*",
                  r"KAKAPO_\w+", "work/venv-dots", "Python", "GPU", "Mac", "GB", "MB", "KB", "dB", "Hz", "Euler", "Midpoint", "RK4", "Esc", "Shift",

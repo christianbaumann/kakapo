@@ -43,7 +43,7 @@ def inspect(studio, project, clip, line, cancel, *, session=None):
         # Book narration consists of whole takes. Do not judge a hidden portion
         # of a trimmed recording against the complete script.
         if (clip.kind != "speech" or clip.status != "ok" or not clip.take or clip.mute
-                or clip.trim.get("start_s") or clip.trim.get("end_s") is not None or clip.trim.get("fade_out_s")):
+                or clip.trim.get("start_s") or clip.trim.get("end_s") is not None or clip.trim.get("fade_in_s") or clip.trim.get("fade_out_s")):
             return missing
         artifacts = studio.workflow.plans.artifacts
         try:

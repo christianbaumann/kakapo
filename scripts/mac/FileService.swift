@@ -256,7 +256,34 @@ extension AppDelegate {
         presentFiles(files)
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) { presentFiles(FileService.local(urls)) }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        presentFiles(FileService.local(urls))
+        if let link = urls.last(where: { $0.scheme?.lowercased() == "kakapo" }) { offerShared(link.absoluteString) }
+    }
+
+    /// Only the page's fragment changes. Studio asks the user before it contacts anyone.
+    func offerShared(_ link: String) {
+        guard phase != .stopping else { return }
+        let address = ShareLink.address(link)
+        if let address = address { pendingShared = address }
+        // Launch Services can deliver a link before the window exists.
+        guard window != nil else { return }
+        bringStudioForward()
+        if address == nil {
+            flash(fileText("This link cannot be opened. Ask the sender for a new one.", "无法打开此链接，请让对方重新发送。"), file: nil)
+        }
+        deliverShared()
+    }
+
+    func deliverShared() {
+        guard phase == .running, studio.running, pageReady, !webView.isLoading, let address = pendingShared,
+              webView.url?.host == "127.0.0.1", webView.url?.port == config.port else { return }
+        pendingShared = nil
+        webView.callAsyncJavaScript("location.replace(fragment)", arguments: ["fragment": ShareLink.fragment(address)],
+                                    in: nil, in: .page) { [weak self] response in
+            if case .failure = response, self?.pendingShared == nil { self?.pendingShared = address }
+        }
+    }
 
     @objc func chooseFiles() {
         let panel = NSOpenPanel()

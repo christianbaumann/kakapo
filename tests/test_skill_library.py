@@ -16,6 +16,8 @@ TEXT = "\ufeff---\r\nname: podcast-cleanup\r\ntitle: 清理访谈\r\ndescription
 @pytest.fixture
 def studio(tmp_path):
     plans = SimpleNamespace(store=SimpleNamespace(workspace=tmp_path), registry=SimpleNamespace(plugins=lambda: []), bindings=BINDINGS)
+    plans.ready = set
+    plans.local_choice = lambda op, needs, available, project: SimpleNamespace(plugin="local" if op in available else None)
     return SimpleNamespace(workflow=SimpleNamespace(plans=plans))
 
 
@@ -113,11 +115,19 @@ def test_complete_plugin_picker_explicit_selection_only(studio, tmp_path):
         skills.resolve(studio, key, skill["revision"])
 
 
+def test_sound_for_picture_is_visible_before_model_setup(client, studio):
+    def requirements():
+        return lookup(client.get("/api/skills").json()["skills"], "studio:sound-for-picture")["needs"]
+
+    assert requirements() == [dict(id="sfx/1", status="unavailable")]
+    studio.workflow.plans.ready = lambda: {"sfx/1"}
+    assert requirements() == [dict(id="sfx/1", status="ready")]
+
+
 def test_requirements_are_versioned_local_checks_not_install_requests(studio):
     plans = studio.workflow.plans
     ready = {"music/1"}
     plans.ready = lambda: ready
-    plans.local_choice = lambda op, needs, available, project: SimpleNamespace(plugin="local" if op in available else None)
     text = TEXT.replace("license: CC0", "needs: music/1, sfx/1, music/123")
     key = skills.update(studio, "import", markdown=text)
     skill = lookup(skills.library(studio), key)

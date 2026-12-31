@@ -441,7 +441,7 @@ function renderBookHead() {
     L.length && !done ? tn(L.length, "1 line", "{n} lines") : "",
     done ? "" : t("~{h} of audio", {h: hours((c.minutes ?? c.chars / 4.3 / 60) * 60)}),
   ].filter(Boolean).join(" · ");
-  const narr = INFO.narrator, unvoiced = [...new Set(L.filter(l => l.label && !["NARRATOR", "OTHER"].includes(l.label) && !INFO.voices.some(v => v.name === l.label) && (l.voice === narr || !l.voice)).map(l => l.label))];
+  const narr = INFO.narrator, unvoiced = fixedVoice() ? [] : [...new Set(L.filter(l => l.label && !["NARRATOR", "OTHER"].includes(l.label) && !INFO.voices.some(v => v.name === l.label) && (l.voice === narr || !l.voice)).map(l => l.label))];
   const directed = L.filter(l => l.sheet || l.delivery_id || l.words).length, here = bookJobHere(), j = here ? BJOB : null;
   // each step is a button that does it (again) while nothing runs here: the step after it is where its result goes on
   const idle = !here && !BUSY && !ch.exporting && !(BJOB && BJOB.state === "running");
@@ -477,8 +477,14 @@ function renderBookHead() {
     btns = `<button class="btn" data-book-job onclick="showJobChapter()">${t("Show It")}</button><button class="btn" data-book-stop onclick="bookPause(true)">${t("Stop It")}</button>`;
   } else if (!L.length) {
     const failedJob = BJOB && BJOB.book === b.id && BJOB.state === "failed" && BJOB.chapter === c.n;
-    msg = failedJob ? esc(t("Splitting stopped: {err}", {err: ts(BJOB.error)})) : p.split_partial ? t("Splitting stopped halfway; it goes on from the passage where it stopped.") : t("Split the chapter into lines to begin. Characters met in earlier chapters keep their voices.");
-    warn = failedJob; btns = `<button class="btn primary" onclick="bookSplit()">${p.split_partial || failedJob ? t("Resume Splitting") : t("Split into Lines")}</button>`;
+    const voices = bookVoices().length > 0, needs = ch.director === false, one = needs || !!(oneVoiceJob(b.id)?.chapters || []).includes(c.n);  // one: that is the way on offered first
+    msg = !voices ? t("This voice bank has no voices yet. Add one to read this chapter.") : failedJob ? esc(t("Splitting stopped: {err}", {err: ts(BJOB.error)})) : p.split_partial ? t("Splitting stopped halfway; it goes on from the passage where it stopped.")
+      : needs ? t("Finding who speaks, casting and directing need a Director, a language model on this computer. None is set up. You can set one up, or have one voice read everything.")
+      : t("Split the chapter into lines to begin. Characters met in earlier chapters keep their voices.");
+    warn = failedJob;
+    btns = !voices ? `<button class="btn primary" onclick="starterVoices()">${t("Add a Voice…")}</button>` : `<button class="btn${one ? "" : " primary"}" onclick="bookSplit()">${p.split_partial || failedJob ? t("Resume Splitting") : t("Split into Lines")}</button>`
+      + `<button class="btn${one ? " primary" : ""}" onclick="openOneVoice()" title="${t("The narrator reads every line, the dialogue included. No language model is used.")}">${t("Read with One Voice…")}</button>`
+      + (needs ? `<button class="btn" onclick="setUpDirector()">${t("Set Up a Director…")}</button>` : "");
   } else if (done < L.length) {
     const left = L.length - done, stopped = BJOB && BJOB.book === b.id && BJOB.chapters && BJOB.chapters.includes(c.n) && ["paused", "failed"].includes(BJOB.state);
     msg = (stopped ? (BJOB.state === "failed" ? esc(t("Stopped: {err}.", {err: ts(BJOB.error)})) + " " : t("Paused.") + " ") : "")
@@ -516,17 +522,21 @@ function renderBookHead() {
   genAllTool();  // Stop while this chapter's job runs
   setHtml($("bh-banner"), (msg ? `<span class="msg">${msg}</span>` : "") + btns);
 }
-async function bookRun(chapters, steps, plan = null) {
+async function bookRun(chapters, steps, plan = null, how = {}) {  // how: {reading, narrator} for one voice (one-voice.js)
   const ch = BOOKCH;
   if (!ch || !(await flushChapter(ch)) || ch !== abBook() || !abChapterShown()) return false;
   const expected = plan ? {chapters: plan.chapters, revision: plan.queueRevision} : undefined;
-  try { BJOB = await api("/api/books/run", {book: ch.book.id, chapters, steps, default_refs: DEFAULT_REF, expected}); } catch (e) { toast(e.message, 5000); return false; }
+  try { BJOB = await api("/api/books/run", {book: ch.book.id, chapters, steps, default_refs: DEFAULT_REF, expected, ...how}); } catch (e) { toast(e.message, 5000); return false; }
   BJOB_SEEN = ""; renderBookHead(); renderSide(); pollBooksSoon(); return true;
 }
-function bookSplit() { if (!INFO.voices.length) return toast(t("This voice bank is empty: add a voice first"), 4000); bookRun([BOOKCH.chapter.n], ["split"]); }
+async function bookVoiced() {  // true when a voice can read this chapter; with none, the ways to get one are offered first
+  const ch = BOOKCH;
+  return !!ch && (bookVoices().length > 0 || await starterVoices()) && BOOKCH === ch;
+}
+async function bookSplit() { if (await bookVoiced()) bookRun([BOOKCH.chapter.n], ["split"]); }
 async function bookResplit() {  // the chapter's lines are forgotten (their audio stays in the cache) and it is split again
   const ch = BOOKCH; if (!ch || bookJobHere()) return;
-  if (!INFO.voices.length) return toast(t("This voice bank is empty: add a voice first"), 4000);
+  if (!(await bookVoiced())) return;
   if (!(await ask(t("Split the chapter again?"), t("The chat model finds its lines and speakers again. What was changed in its lines here (a line's voice, its direction, its text) is lost; characters keep their voices. A line that comes out the same keeps its audio."), t("Split Again"), true))) return;
   if (!(await flushChapter(ch)) || ch !== abBook() || !abChapterShown() || bookJobHere()) return;
   try { await api(`/api/books/${ch.book.id}/chapters/${ch.chapter.n}/reset`, {}); } catch (e) { return toast(e.message, 5000); }
@@ -543,13 +553,15 @@ async function bookGenerate() {
   const ch = BOOKCH;
   if (bookJobHere()) return bookPause(true);  // Generate All is Stop while it runs
   if (!LINES.book.length) return bookSplit();
+  if (!(await bookVoiced())) return;
   if (allMade() && !(await askRegenAll())) return;
   if (!ch || ch !== abBook() || !abChapterShown() || bookJobHere()) return;
-  bookRun([ch.chapter.n], directFirst() ? ["direct", "generate", "export"] : ["generate", "export"]);
+  bookRun([ch.chapter.n], directFirst() ? ["direct", "generate", "export"] : ["generate", "export"], null, oneVoiceHere() ? {reading: "one_voice"} : {});
 }
 // Generate All directs the chapter first while none of its lines has audio: directing then remakes nothing. (A chapter
-// directed by hand is left as it is by the job; one with audio made undirected keeps it: Direct does it on purpose.)
-const directFirst = () => MODE === "book" && LINES.book.length > 0 && !LINES.book.some(l => l.res);
+// directed by hand is left as it is by the job; one with audio made undirected keeps it: Direct does it on purpose.
+// One read with one voice was chosen without a language model.)
+const directFirst = () => MODE === "book" && !oneVoiceHere() && LINES.book.length > 0 && !LINES.book.some(l => l.res);
 async function bookPause(stop) { try { BJOB = await api("/api/books/job/pause?stop=" + !!stop, {}); } catch (e) { return toast(e.message, 4000); } renderBookHead(); }
 async function bookExport() {
   const ch = BOOKCH;
@@ -581,6 +593,7 @@ let PICK = null;  // the chapters sheet: {book, chapters (read ones), last ticke
 const bookProposalChanged = () => toast(t("The project or proposed edit changed. Review a new plan before applying the edit."), 4000);
 const queueChanged = () => toast(t("The chapter list changed. Review the queue again."), 4000);
 async function bookRemaining(plan = null) {  // Suggested chapters only prefill the manual chooser.
+  if (!(await bookVoiced())) return;
   const ch = BOOKCH, bid = ch.book.id;
   let b = BOOK;
   if (plan && b?.id !== bid) return queueChanged();
@@ -595,24 +608,25 @@ async function bookRemaining(plan = null) {  // Suggested chapters only prefill 
     if (BOOKCH !== ch || abBook() !== ch || !abChapterShown() || document.querySelector("dialog[open]")) return;
   }
   PICK = {book: bid, chapters: chs, last: null, plan};
-  const status = c => { const p = c.progress || {}; return p.state === "partial" && p.lines ? t("{pct}% made", {pct: Math.round(100 * p.done / p.lines)}) : stLabel()[p.state || "new"]; };
+  const status = c => { const p = c.progress || {}, s = p.state === "partial" && p.lines ? t("{pct}% made", {pct: Math.round(100 * p.done / p.lines)}) : stLabel()[p.state || "new"]; return p.one_voice ? t("One voice") + " · " + s : s; };
   $("pk-list").innerHTML = (chs.map((c, k) => `<label class="bkrow pkrow"><input type="checkbox" data-k="${k}"${c.progress.state === "done" ? "" : " checked"}>${chStatus(c)}<span class="t" title="${esc(c.title)}">${esc(c.title)}</span><span class="small">${esc(status(c))}</span></label>`).join(""));
-  pickChanged(); openSheet("pksheet");
+  pickReadingStart(bid, plan); openSheet("pksheet");
   $("pk-list").querySelector("input:checked")?.closest("label").scrollIntoView({block: "nearest"});
 }
 const pickBoxes = () => [...$("pk-list").querySelectorAll("input")];
-const picked = () => pickBoxes().filter(x => x.checked).map(x => PICK.chapters[+x.dataset.k].n);
+const picked = () => pickBoxes().filter(x => x.checked && !x.disabled).map(x => PICK.chapters[+x.dataset.k].n);
 let PICK_T = null;
 function pickChanged() {
-  const n = picked().length;
+  pickBoxes().forEach(b => { if (b.disabled) b.checked = false; });
+  const n = picked().length, one = pickReading() === "one_voice";
   $("pk-count").textContent = t("{k} of {n} chosen", {k: n, n: PICK.chapters.length});
-  $("pk-go").textContent = tn(n, "Generate 1 Chapter", "Generate {n} Chapters"); $("pk-go").disabled = !n;
+  $("pk-go").textContent = tn(n, "Generate 1 Chapter", "Generate {n} Chapters"); $("pk-go").disabled = !n || one && !$("pk-voice").value;
   clearTimeout(PICK_T); $("pk-est").textContent = n ? t("Estimating…") : "";
   if (n) PICK_T = setTimeout(async () => {  // how long, for the chapters ticked now
     const want = picked().join(","); let est;
-    try { est = await api(`/api/books/${PICK.book}/estimate?chapters=${want}`); } catch (e) { $("pk-est").textContent = e.message; return; }
-    if (picked().join(",") !== want) return;  // ticked again meanwhile
-    $("pk-est").textContent = t("About {n} lines, {audio} of audio. It should take about {total}: splitting {split} and directing {direct} (the LLM), speech {speech}", {n: est.lines.toLocaleString(), audio: hours(est.audio_s), total: hours(est.total_s), split: hours(est.split_s), direct: hours(est.direct_s || 0), speech: hours(est.generate_s)})
+    try { est = await api(`/api/books/${PICK.book}/estimate?chapters=${want}${one ? "&steps=generate,export" : ""}`); } catch (e) { $("pk-est").textContent = e.message; return; }
+    if (picked().join(",") !== want || one !== (pickReading() === "one_voice")) return;  // chosen again meanwhile
+    $("pk-est").textContent = (one ? t("About {n} lines, {audio} of audio. It should take about {total}", {n: est.lines.toLocaleString(), audio: hours(est.audio_s), total: hours(est.total_s)}) : t("About {n} lines, {audio} of audio. It should take about {total}: splitting {split} and directing {direct} (the LLM), speech {speech}", {n: est.lines.toLocaleString(), audio: hours(est.audio_s), total: hours(est.total_s), split: hours(est.split_s), direct: hours(est.direct_s || 0), speech: hours(est.generate_s)}))
       + (est.measured ? "" : t(" — a rough guess until a chapter has run here")) + t(". A chapter that is done is only exported again.");
   }, 250);
 }
@@ -627,7 +641,7 @@ $("pk-none").onclick = () => { pickBoxes().forEach(b => { b.checked = false; });
 $("pk-left").onclick = () => { pickBoxes().forEach(b => { b.checked = PICK.chapters[+b.dataset.k].progress.state !== "done"; }); pickChanged(); };
 $("pk-cancel").onclick = () => $("pksheet").close();
 $("pk-go").onclick = async () => {
-  const ns = picked(); if (!ns.length || !BOOKCH || BOOKCH.book.id !== PICK.book || abBook() !== BOOKCH || !abChapterShown()) return;
+  const ns = picked(), reading = pickReading(), narrator = $("pk-voice").value; if (!ns.length || !BOOKCH || BOOKCH.book.id !== PICK.book || abBook() !== BOOKCH || !abChapterShown()) return;
   if (PICK.plan) {
     const pending = PICK, ch = BOOKCH;
     $("pk-go").disabled = true;
@@ -636,10 +650,10 @@ $("pk-go").onclick = async () => {
     if (!valid || BOOKCH !== ch || abBook() !== ch || !abChapterShown()) {
       $("pksheet").close(); return queueChanged();
     }
-    if (picked().join(",") !== ns.join(",")) return pickChanged();
+    if (picked().join(",") !== ns.join(",") || pickReading() !== reading || $("pk-voice").value !== narrator) return pickChanged();
   }
   $("pksheet").close();
-  bookRun(ns, ["split", "cast", "direct", "generate", "export"], PICK.plan);
+  bookRun(ns, READ_STEPS[reading], PICK.plan, reading === "one_voice" ? {reading, narrator} : {});
 };
 function showJobChapter() { if (BJOB && BJOB.chapter) openChapter(BJOB.book, BJOB.chapter); }
 let BPOLL = 0;
@@ -665,7 +679,7 @@ async function refreshChapter() {
   try { r = await api(`/api/books/${ch.book.id}/chapters/${ch.chapter.n}`); } catch (e) { return; }
   if (BOOKCH !== ch) return;
   const here = bookJobHere();
-  bookChoices(ch, r);
+  bookChoices(ch, r); ch.method = r.method; ch.director = r.director;
   if (!LINES.book.length && r.lines.length) {  // the server split it
     LINES.book = r.lines.map(l => ({...l, ref_id: l.ref_id ?? null, was: l.res ? l.res.path : null})); bookWriter = chapterWriter(BOOKCH, "book", bookSaved); box_reset();
   } else {

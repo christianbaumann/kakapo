@@ -33,7 +33,7 @@ if [ -n "$SWIFTC" ]; then
     SPARKLE=(-D KAKAPO_UPDATES -F "$TMP/sdk" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks "$HERE/mac/AppUpdates.swift")
   fi
   xcrun --sdk macosx swiftc ${SPARKLE[@]+"${SPARKLE[@]}"} -O -swift-version 5 -target "$(uname -m)-apple-macos12.0" -o "$NEW/Contents/MacOS/Kakapo" \
-    "$HERE/mac/Kakapo.swift" "$HERE/mac/FileEditor.swift" "$HERE/mac/FileService.swift" \
+    "$HERE/mac/Kakapo.swift" "$HERE/mac/FileEditor.swift" "$HERE/mac/FileService.swift" "$HERE/mac/ShareLink.swift" \
     -framework Cocoa -framework WebKit -framework AVFoundation -framework SwiftUI -framework Security
   # the icon. With Xcode (26 or later) it is the Liquid Glass one: the layers of scripts/mac/Kakapo.icon (an Icon
   # Composer document: a teal tile, and the kākāpō as stacked glass layers), compiled by Xcode's actool into Assets.car, where
@@ -96,6 +96,14 @@ if [ -n "$SWIFTC" ]; then
 			<key>LSHandlerRank</key><string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array><string>public.audio</string><string>public.movie</string><string>public.video</string></array>
+		</dict>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>dev.kakapo.studio.project</string>
+			<key>CFBundleTypeRole</key><string>Editor</string>
+			<key>CFBundleURLSchemes</key><array><string>kakapo</string></array>
 		</dict>
 	</array>
 	<key>NSServices</key>

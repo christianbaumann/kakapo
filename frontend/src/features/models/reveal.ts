@@ -1,8 +1,15 @@
 import { ref } from 'vue'
+import type { Role } from './catalog'
+
+export const revealedRole = ref<Role>()
+export function revealRole(role?: Role) {
+  revealedRole.value = role
+}
 
 // The model a deep link (openSetup's plugin) asks the library to show: its size is picked and its alternatives unfold
 // before the page looks for its row.
-export const localImportRequest = ref<{ repo: string; role?: import('./catalog').Role }>()
+export type ImportRequest = { repo: string; role?: Role; folder?: string }
+export const localImportRequest = ref<ImportRequest>()
 export const revealedModel = ref('')
 export function revealModel(id: string) {
   revealedModel.value = id

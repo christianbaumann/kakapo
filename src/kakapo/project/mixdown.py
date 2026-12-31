@@ -104,8 +104,18 @@ def fade_out(x: np.ndarray, sr: int, seconds) -> np.ndarray:
     return x
 
 
+def fade_in(x: np.ndarray, sr: int, seconds) -> np.ndarray:
+    """fade_out's mirror: the first `seconds` rise from silence along the same curve. One sample is no fade."""
+    n = min(len(x), int(round(float(seconds or 0) * sr)))
+    if n <= 1:
+        return x
+    x = x.copy()
+    x[:n] *= (0.5 * (1 - np.cos(np.linspace(0, np.pi, n, dtype=np.float32))))[:, None]
+    return x
+
+
 def read_take(path, trim) -> tuple[np.ndarray, int]:
-    """Read exactly the selected range and its terminal fade, before timeline gain and pan."""
+    """Read exactly the selected range and its fades, before timeline gain and pan."""
     info = sf.info(str(path))
     sr = int(info.samplerate)
     start = max(0, int(round(float(trim.get("start_s") or 0.0) * sr)))
@@ -114,7 +124,7 @@ def read_take(path, trim) -> tuple[np.ndarray, int]:
     if stop <= start:
         return np.zeros((0, info.channels), np.float32), sr
     x, _ = sf.read(str(path), start=start, stop=stop, dtype="float32", always_2d=True)
-    return fade_out(x, sr, trim.get("fade_out_s")), sr
+    return fade_out(fade_in(x, sr, trim.get("fade_in_s")), sr, trim.get("fade_out_s")), sr
 
 
 def playing_tracks(project: Project):
@@ -128,6 +138,11 @@ def unmuted_clips(project, track):
         clip = project.clips.get(cid)
         if clip is not None and not clip.mute:
             yield clip
+
+
+def mix_seconds(project: Project, artifacts: ArtifactStore) -> float:
+    """How long the mix of this project would be."""
+    return duration(resolve(project, lambda k: _dur(artifacts, k)))
 
 
 # ---------------- the mix

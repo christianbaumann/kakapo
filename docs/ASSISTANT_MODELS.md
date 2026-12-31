@@ -1,8 +1,14 @@
 # Connecting a local assistant
 
-For an optional provider API key, see [Start a cloud chat](ASSISTANT.md#start-a-cloud-chat). The adapters below describe local inference.
+Open **Settings → AI assistant** to choose a chat model. Expand **Director and Reviewer settings** to change
+those roles separately. Automatic casting and direction for a whole book need a local Director.
 
-Point AI Kakapo at a model on this computer. For example, use a local chat server for the conversation:
+**Use cloud model…** opens the existing [cloud chat dialog](ASSISTANT.md#start-a-cloud-chat).
+It applies to one chat in a personal project and can direct a passage you approve. Your local choices stay in place.
+
+With a Chat Completions server running on this computer, open **Settings → AI assistant → AI agent → Local chat server…**. Enter the base URL (for example `http://127.0.0.1:1234/v1`) and the model ID listed by the server. **Connect** checks the server and saves the model for personal project conversations. Director and Reviewer keep their local settings. Choose **Follow Director** to switch back.
+
+The equivalent API request is
 
 ```sh
 curl -X POST http://127.0.0.1:8770/api/model \
@@ -82,7 +88,7 @@ Every adapter offers the same tools and applies the same [mode rules](#modes-and
 
 ## Choose local models by role
 
-Open **Models** to set each role. Use one model for all three or choose separately.
+Open **Settings → AI assistant** to set each role. Use one model for all three or choose separately.
 
 | Role | Setting | What it does |
 | --- | --- | --- |
@@ -93,24 +99,28 @@ Open **Models** to set each role. Use one model for all three or choose separate
 **Follow Director** tracks later Director changes. A named choice stays pinned. Without a Director, the agent can
 assess measured checks. Studio protects selected models from removal.
 
-**Download one.** In **Settings → Model library → Search Hugging Face**, choose a role and enter a name, repository ID
+**Download one.** In **Settings → My models → Add model → Search Hugging Face**, choose a role and enter a name, repository ID
 or URL. Check the license and size, click **Download**, then **Use as AI agent**, **Use as Director** or **Use as
 Reviewer**. Studio fetches only root safetensors and supporting data, pinned to the checked revision. It runs no
 repository code. A download leaves existing selections alone.
 
-**Use a folder you have.** **Local language models** in the Model library lists discovered folders. Click **Refresh
-local models** after adding one, then **Use as…**. The **AI agent** control also accepts a folder path. Studio runs it
-with the installed MLX or Transformers runtime, so no model server is needed. An architecture check does not guarantee
-a compatible chat template, function calls, enough memory or audio input.
+**Use a folder you have.** Choose **Scan a model folder…** under the desired role in **AI assistant**,
+or start at **My models → Scan a folder**. Review the required components and test the model first. Once it
+passes, confirm the role and choose **Use this folder**. The scan and test leave your saved selection alone.
+For a listed folder marked **Test before use**, choose **Test model** in **My models**, or select it in the
+role picker to open setup with that path already filled in. A successful text response alone does not
+guarantee tool calls or audio input.
 
 **Set the assistant through the API.** Send `POST /api/model` with `{"assistant": "<choice>"}`.
-`GET /api/models` lists the choices. A choice is written `<kind>:<target>`.
+`GET /api/models` lists the choices. For an external folder with `needs_test: true`, first send
+`POST /api/models/test` with `{"path": "/path/to/model"}` and wait for a successful response. Testing
+runs a short request on this computer, without changing the selected model. A choice is written `<kind>:<target>`.
 
 | Choice | Runs | Tool calls |
 | --- | --- | --- |
 | `folder:/path/to/model`, or a bare path | In Studio, sharing one loaded model with the Director | Best supported adapter |
 | `plugin:<plugin id>` | An installed `chat/1` plugin on its own worker | Ordinary chat |
-| `endpoint:http://127.0.0.1:1234/v1#<model>`, or a bare address | A loopback Chat Completions server, set only through the API | Function calling |
+| `endpoint:http://127.0.0.1:1234/v1#<model>`, or a bare address | A loopback Chat Completions server | Function calling |
 
 An empty choice, or a bare path matching the Director, follows the Director again. Use `folder:` to pin it. The user can
 also ask the assistant to switch to a listed model, with the usual approval and undo. Choosing a server asks it once
@@ -155,7 +165,7 @@ weights or recordings ship with this code.
 
 ## Local assistant reasoning
 
-On Apple silicon, open **Kakapo → Settings…** (⌘,), then **AI models → AI agent**, and pick a folder. **Model
+Open **Settings → AI assistant → AI agent** and choose a local model. **Model
 settings** beside the role shows its controls.
 
 - **Reasoning** comes from the chat template: Off and On, or the effort levels it declares. Qwen4 defaults to Low.

@@ -4,7 +4,7 @@ import os
 import threading
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
 from kakapo import config, director_profile, llm, llm_builtin, llm_providers, memory
@@ -21,6 +21,10 @@ class ModelReq(BaseModel):
     reviewer: str | None = None  # local folder, or "" to follow the Director
     assistant: str | None = None  # what holds the assistant's conversation (llm_providers); "" follows the chat model
     local_translation: bool | None = None  # the Director's local model may draft translations (config.local_translation)
+
+
+class ReviewedChat(BaseModel):
+    token: str
 
 
 class LlmReq(BaseModel):
@@ -41,6 +45,11 @@ def _folder_option(folder, active):
         if not chat_runtimes.ready(runtime, folder):
             option["needs_setup"] = True
     return option
+
+
+def _external_chat(folder):
+    """Match the managed download location by resolved path, never by a marker in a user folder."""
+    return Path(folder).resolve().parent != config.llm_dir().resolve()
 
 
 def _test_chat(folder):
@@ -96,7 +105,9 @@ def mount(app, engine):
         speech = {
             "current": engine.version,
             # server: runs from the user's own local server, so it narrates only when the user picks it
-            "options": [{"id": c["id"], "label": c["name"], "available": c["available"], **({"server": True} if c["server"] else {})}
+            "options": [{"id": c["id"], "label": c["name"], "available": c["available"],
+                         **({"server": True} if c["server"] else {}),
+                         **({"requires_choice": True} if c.get("requires_choice") else {})}
                         for c in speech_choices()],
         }
         path, reason = config.llm_selection()
@@ -118,7 +129,7 @@ def mount(app, engine):
         holds = include(agent) if agent else str(choice) if choice else current
         independent = config.reviewer_chosen()
         reviewer = include(independent) if independent else current
-        options = [_folder_option(p, active) for p in folders]
+        options = [dict(_folder_option(p, active), needs_test=_external_chat(p) and not chat_discovery.tested(p, engine.root)) for p in folders]
         others = llm_providers.options(skip=("folder",))  # chat plugins set up here, and a chosen model server
         return {"speech": speech, "llm": {"current": current, "options": options, "selection": reason},
                 "reviewer": {"current": reviewer, "follows": not independent,
@@ -127,20 +138,32 @@ def mount(app, engine):
                               "follows": not choice},
                 "translation": {"local": config.local_translation()}}
 
+    def require_chat_test(folder, previous):
+        path = Path(folder)
+        if previous and path.resolve() == previous.resolve():
+            return  # Preserve the user's saved choice for this role.
+        if _external_chat(path) and not chat_discovery.tested(path, engine.root):
+            raise HTTPException(400, "Test this local chat model first. In Models, scan its folder and choose Test model.")
+
     def select(speech=None, folder=None, assistant=None, reviewer=None, local_translation=None):
         """Validate every choice before changing any, then save them together."""
         nonlocal pending_narrator
         with selecting:
             changes = {}
             if speech is not None:
-                from kakapo.runtime import registry, remote_config
+                from kakapo.runtime import external, registry, remote_config
 
                 reg = registry.load(workspace=engine.root)
                 choice = next((c for c in speech_choices(reg) if c["id"] == speech and c["available"]), None)
                 if not choice:
                     raise HTTPException(400, f"the speech model {speech} is not installed")
+                plugin = reg.get(choice["plugin"])
+                # This is shared by the API, assistant and MCP. A 409 means a busy
+                # engine to prepare_narration, which would save the selection for later.
+                if speech != engine.version and external.needs_test(plugin, engine.root):
+                    raise HTTPException(400, "Test this voice in Models before choosing it for narration.")
                 try:
-                    remote_config.check_selected(engine.root, reg.get(choice["plugin"]))
+                    remote_config.check_selected(engine.root, plugin)
                 except remote_config.RemoteConfigError as ex:
                     raise HTTPException(503, str(ex)) from ex
                 if engine.lock.locked():
@@ -152,6 +175,7 @@ def mount(app, engine):
                     raise HTTPException(400, why)
                 # Retain the symlink name so sibling folders stay in the picker.
                 path = path.parent.resolve() / path.name
+                require_chat_test(path, config.llm_chosen())
                 changes["llm_path"] = str(path)
             if reviewer is not None:
                 changes["reviewer_path"] = None
@@ -159,6 +183,7 @@ def mount(app, engine):
                     target = llm_providers.Folder.normal(reviewer)
                     if why := llm_builtin.problem(target):
                         raise HTTPException(400, why)
+                    require_chat_test(target, config.reviewer_chosen())
                     changes["reviewer_path"] = target
             if assistant is not None:
                 try:
@@ -171,6 +196,8 @@ def mount(app, engine):
                 if (choice and choice.kind == "folder" and not assistant.startswith("folder:")
                         and chat and Path(choice.target).resolve() == chat.resolve()):
                     choice = None
+                if choice and choice.kind == "folder":
+                    require_chat_test(choice.target, llm_providers.folder())
                 changes["assistant"] = str(choice) if choice else None
 
             if local_translation is not None:
@@ -321,14 +348,36 @@ def mount(app, engine):
 
     @app.post("/api/models/test")
     def test_model(body: LlmReq):
+        return check_chat(lambda: next((p for p in config.llm_folders() if str(p) == body.path), None))
+
+    @app.post("/api/models/local/test-chat")
+    def test_local_chat(body: ReviewedChat, request: Request):
+        return check_chat(lambda: router.checked_chat(body.token, request))
+
+    def check_chat(resolve):
         with idle():
-            folder = next((p for p in config.llm_folders() if str(p) == body.path), None)
+            folder = resolve()
             if folder is None:
                 raise HTTPException(400, "Choose an installed language model.")
             if not engine.lock.acquire(blocking=False):
                 raise HTTPException(409, "Wait for generation to finish.")
         try:
-            return _test_chat(folder)
+            if not _external_chat(folder):
+                return _test_chat(folder)
+            key = chat_discovery.option_key(folder)
+            if not key:
+                raise HTTPException(400, "Check the model files and set up its runtime first.")
+            if llm_builtin.loaded_for(folder) and getattr(llm_builtin.loaded_evidence(folder), "key", None) != key:
+                llm_builtin.unload()  # An old worker cannot verify the newly selected build.
+            result = _test_chat(folder)
+            evidence = llm_builtin.loaded_evidence(folder)
+            if not evidence or evidence.key != key or chat_discovery.option_key(folder) != key:
+                raise HTTPException(409, "The model or runtime changed during the test. Check the runtime and test again.")
+            try:
+                evidence.record_test(engine.root)
+            except OSError:
+                raise HTTPException(409, "Could not save the test result. Check workspace permissions and retry.") from None
+            return result
         finally:
             engine.lock.release()
 

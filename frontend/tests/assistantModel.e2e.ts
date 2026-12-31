@@ -1,17 +1,27 @@
 import { test, expect } from '@playwright/test'
+import { createServer } from 'node:http'
 
-test('choose a separate conversation model, recover from a rejected choice and follow the Director again', async ({
+test('choose a separate conversation model, recover from a rejected folder and follow the Director again', async ({
   page,
 }) => {
   const director = '/models/director'
   const other = '/models/tools'
   let choice = ''
   const choices: string[] = []
+  await page.route('**/api/models/local/scan', (route) =>
+    route.fulfill({ status: 400, json: { detail: 'Unknown model folder' } }),
+  )
   function selection() {
     return {
       follows: !choice,
       current: choice || director,
-      options: [director, other].map((id) => ({ id, label: id.split('/').pop(), kind: 'folder' })),
+      options: [director, other, '/models/untested'].map((id) => ({
+        id,
+        label: id.split('/').pop(),
+        kind: 'folder',
+        needs_test: id === '/models/untested',
+        needs_setup: id === '/models/untested',
+      })),
     }
   }
   const response = await page.request.get('/api/models')
@@ -31,7 +41,9 @@ test('choose a separate conversation model, recover from a rejected choice and f
       return
     }
     choice = body.assistant
-    await route.fulfill({ json: { llm: { current: director }, assistant: selection() } })
+    await route.fulfill({
+      json: { ...models, llm: { ...models.llm, current: director }, assistant: selection() },
+    })
   })
   await page.goto('/')
   const openModels = page.locator('#studio-shortcuts').getByText('Models')
@@ -39,7 +51,6 @@ test('choose a separate conversation model, recover from a rejected choice and f
   await page.locator('#settings-nav [data-section=ai]').click()
   const picker = page.locator('#setupsheet .assistant-model')
   const select = picker.getByLabel('AI agent')
-  const apply = picker.getByRole('button')
   await expect(select).toHaveValue('')
   await select.selectOption(other)
   await expect(select).toHaveValue(other)
@@ -47,15 +58,23 @@ test('choose a separate conversation model, recover from a rejected choice and f
   await openModels.click()
   await page.locator('#settings-nav [data-section=ai]').click()
   await expect(select).toHaveValue(other)
-  await select.selectOption('custom')
-  await picker.locator('input').fill('/models/unavailable')
-  await apply.click()
-  await expect(page.locator('#setupsheet').getByRole('alert')).toBeVisible()
+  await select.selectOption('/models/untested')
+  const scan = page.locator('#setupsheet .import-local')
+  await expect(scan.getByLabel('Model folder')).toHaveValue('/models/untested')
+  await page.locator('#settings-nav [data-section=ai]').click()
+  await expect(select).toHaveValue(other)
+  await select.selectOption('folder')
+  await expect(scan.getByLabel('Model folder')).toHaveValue('')
+  await scan.getByLabel('Model folder').fill('/models/unavailable')
+  await scan.getByRole('button', { name: 'Scan folder', exact: true }).click()
+  await expect(scan.getByRole('alert')).toContainText('Unknown model folder')
   expect(choice).toBe(other)
+  await page.locator('#settings-nav [data-section=ai]').click()
+  await expect(select).toHaveValue(other)
   await select.selectOption('')
   await expect.poll(() => choice).toBe('')
   await expect(page.locator('#setupsheet').getByRole('alert')).toHaveCount(0)
-  expect(choices).toEqual([other, '/models/unavailable', ''])
+  expect(choices).toEqual([other, ''])
   await expect(select).toBeEnabled()
   expect(choice).toBe('')
 })
@@ -126,6 +145,7 @@ test('pick independent roles in Models and check a Hugging Face revision before 
   const hub = page.locator('.chat-hub')
   await expect(hub.getByRole('searchbox')).toBeVisible()
   await page.locator('#settings-nav [data-section=ai]').click()
+  await page.getByRole('button', { name: /Director and Reviewer settings/ }).click()
   await page.locator('#llm-model').selectOption('online')
   await expect(hub.getByRole('combobox')).toHaveValue('llm')
   await expect(hub.getByRole('searchbox')).toBeFocused()
@@ -268,17 +288,25 @@ test('local language models share the library filter and saved roles without a p
 }) => {
   const result = await (await page.request.get('/api/models')).json()
   const folder = '/models/chat/'
+  let tested = false
   const rows = [
     { label: 'Gemma 4 E2B', weight_bytes: 3550670554, loaded: true, runtime: 'mlx-vlm' },
     { label: 'Director 4B', weight_bytes: 4700000000, audio: true },
     { label: 'Unplugged', weight_bytes: null },
-  ].map((row) => ({ ...row, kind: 'folder', id: folder + (row.label === 'Director 4B' ? 'MOSS 4B' : row.label) }))
+  ].map((row) => ({
+    ...row,
+    kind: 'folder',
+    id: folder + (row.label === 'Director 4B' ? 'MOSS 4B' : row.label),
+  }))
   const selected = { assistant: rows[0].id, llm: rows[1].id, reviewer: '' }
   function models() {
     const role = (key: keyof typeof selected) => ({
       current: selected[key] || selected.llm,
       follows: !selected[key],
-      options: rows,
+      options: rows.map((row) => ({
+        ...row,
+        needs_test: !tested && key === 'reviewer' && row.id === rows[0].id,
+      })),
     })
     return { ...result, assistant: role('assistant'), llm: role('llm'), reviewer: role('reviewer') }
   }
@@ -299,17 +327,22 @@ test('local language models share the library filter and saved roles without a p
   let requests = 0
   await page.route('**/api/models/test', (route) => {
     expect(route.request().postDataJSON()).toEqual({ path: rows[0].id })
+    tested = true
     return route.fulfill({ json: { tools: ++requests === 2 } })
   })
   const check = gemma.getByRole('button', { name: 'Test model' })
   await expect(gemma).toContainText('No tools will run')
+  await expect(gemma.locator('option[value=reviewer]')).toBeDisabled()
   await check.click()
   await expect(gemma.getByRole('status')).toContainText('Reply verified')
+  await expect(gemma.locator('option[value=reviewer]')).toBeEnabled()
   await check.click()
   await expect(gemma.getByRole('status')).toContainText('valid tool call')
   await expect(gemma.locator('.assignment')).toHaveText(['AI agent'])
   await expect(local.getByRole('button', { name: 'Test model' })).toHaveCount(2)
-  await expect(local.locator('[data-folder]').filter({ hasText: 'Director 4B' })).not.toContainText('Runs with')
+  await expect(local.locator('[data-folder]').filter({ hasText: 'Director 4B' })).not.toContainText(
+    'Runs with',
+  )
   await gemma.locator('summary').click()
   await expect(gemma.getByText(rows[0].id, { exact: true })).toBeVisible()
   await expect(local.getByRole('combobox', { name: /Unplugged/ })).toBeDisabled()
@@ -322,6 +355,7 @@ test('local language models share the library filter and saved roles without a p
   await expect(page.locator('#reviewer-model')).toHaveValue(rows[0].id)
   await expect(gemma.locator('.assignment')).toHaveText(['AI agent', 'Reviewer'])
   await page.locator('#settings-nav [data-section=ai]').click()
+  await page.getByRole('button', { name: /Director and Reviewer settings/ }).click()
   await page.locator('#reviewer-model').selectOption('')
   await page.locator('#settings-nav [data-section=library]').click()
   await expect(gemma.locator('.assignment')).toHaveText(['AI agent'])
@@ -441,4 +475,77 @@ test('the Director’s local model translates only once the library’s Language
   await expect.poll(() => sent).toEqual([{ local_translation: true }, { local_translation: false }])
   await page.locator('#settings-nav [data-section=library]').click()
   await expect(moss.getByRole('listitem')).toHaveText(['Chat'])
+})
+
+test('a local chat server only changes the assistant after checking its model', async ({
+  page,
+  request,
+}) => {
+  const queries: string[] = []
+  const server = createServer((req, res) => {
+    queries.push(req.method + ' ' + req.url)
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ data: [{ id: 'custom-chat' }] }))
+  })
+  await new Promise<void>((ok, fail) => server.on('error', fail).listen(0, '127.0.0.1', ok))
+  const settings = async () => await (await request.get('/api/models')).json()
+  const original = await settings()
+  try {
+    const listener = server.address()
+    if (!listener || typeof listener === 'string') throw new Error('Missing test server address')
+    const endpoint = 'http://127.0.0.1:' + listener.port + '/v1'
+    await page.goto('/')
+    await page.locator('#studio-settings').click()
+    await page.locator('#settings-nav [data-section=library]').click()
+    const sheet = page.locator('#setupsheet')
+    await sheet.getByRole('button', { name: 'Connect a server', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Use a local chat server…' }).click()
+    const picker = sheet.locator('#assistant-model')
+    const form = sheet.locator('.chat-server')
+    await expect(form.getByLabel('Base URL')).toBeFocused()
+    await form.getByRole('button', { name: 'Cancel' }).click()
+    await expect(form).toBeHidden()
+    await picker.selectOption('server')
+    const connect = form.getByRole('button', { name: 'Connect', exact: true })
+    await form.getByLabel('Base URL').fill(endpoint)
+    await form.getByLabel('Model ID').fill('unknown')
+    expect(queries).toEqual([])
+    await connect.click()
+    await expect(sheet.getByRole('alert')).toContainText('custom-chat')
+    expect((await settings()).assistant.current).toBe(original.assistant.current)
+    await form.getByLabel('Model ID').fill('custom-chat')
+    await connect.click()
+    await expect(picker).toHaveValue('endpoint:' + endpoint + '#custom-chat')
+    expect(queries).toEqual(['GET /v1/models', 'GET /v1/models'])
+    const after = await settings()
+    expect(after.llm.current).toBe(original.llm.current)
+    expect(after.reviewer.current).toBe(original.reviewer.current)
+    await picker.selectOption('')
+    await expect(picker).toHaveValue('')
+  } finally {
+    await request.post('/api/model', {
+      data: { assistant: original.assistant.follows ? '' : original.assistant.current },
+    })
+    server.close()
+  }
+})
+
+test('opening the cloud picker from Settings and canceling preserves local choices', async ({ page }) => {
+  const selections = async () => await (await page.request.get('/api/models')).json()
+  const before = await selections()
+  let requests = 0
+  await page.route('**/api/assistant/cloud/**', (route) => {
+    requests++
+    return route.abort()
+  })
+  await page.goto('/')
+  await page.locator('#studio-settings').click()
+  await page.locator('#settings-nav [data-section=ai]').click()
+  await page.locator('#setupsheet').getByRole('button', { name: 'Use cloud model…' }).click()
+  const picker = page.getByRole('dialog', { name: 'New cloud chat' })
+  await expect(picker.getByLabel('API key')).toBeVisible()
+  await picker.getByRole('button', { name: 'Close' }).click()
+  await expect(picker).toBeHidden()
+  expect(await selections()).toEqual(before)
+  expect(requests).toBe(0)
 })

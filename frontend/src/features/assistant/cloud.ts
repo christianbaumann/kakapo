@@ -15,11 +15,17 @@ export interface Listing {
   requests: number
   tokens: number
 }
-interface Active {
+export interface Active {
+  provider: string
+  model: string
+  project?: string
   label: string
   usage: Usage
 }
 export const cloud = shallowRef<Active>()
+export function onThisComputer() {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+}
 let activeTicket = ''
 
 async function post<T>(route: string, ticket = '', body?: object, key?: string): Promise<T> {
@@ -65,10 +71,21 @@ export async function approve(listing: Listing, model: string, context: Context)
   })
 }
 
-export function activate(ticket: string, label: string, usage: Usage) {
+export function activate(ticket: string, selected: Active) {
   disconnect()
   activeTicket = ticket
-  cloud.value = { label, usage }
+  cloud.value = selected
+}
+
+export function refreshUsage() {
+  const ticket = activeTicket
+  const selected = cloud.value
+  if (!ticket || !selected) return
+  void post<Usage>('usage', ticket)
+    .then((usage) => {
+      if (ticket === activeTicket && selected === cloud.value) cloud.value = { ...selected, usage }
+    })
+    .catch(() => {})
 }
 
 // Only explicit assistant turns carry the capability. No generic API defaults,
@@ -81,13 +98,7 @@ export async function withCloud<T extends { cloudUsage?: Usage }>(ask: (ticket: 
       cloud.value = { ...cloud.value, usage: result.cloudUsage }
     return result
   } catch (error) {
-    if (ticket && ticket === activeTicket) {
-      void post<Usage>('usage', ticket)
-        .then((usage) => {
-          if (ticket === activeTicket && cloud.value) cloud.value = { ...cloud.value, usage }
-        })
-        .catch(() => {})
-    }
+    if (ticket && ticket === activeTicket) refreshUsage()
     throw error
   }
 }

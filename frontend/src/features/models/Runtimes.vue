@@ -3,7 +3,8 @@
 // the verified version, update to a newer verified one, or check for updates); everything else (channels, other
 // versions, manual install, pins, details) sits in a collapsed Advanced area. Every button is a request the server says
 // works here (runtime.actions, runtime.recommended); nothing runs on its own.
-import { computed, onActivated, onUnmounted, reactive, ref, watch } from 'vue'
+import { focusRow } from './reveal'
+import { computed, nextTick, onActivated, onUnmounted, reactive, ref, watch } from 'vue'
 import {
   ChevronRight,
   RefreshCw,
@@ -306,14 +307,25 @@ function programNotice(p: Program) {
     ? ui('Upstream ' + latest + ' is awaiting verification.', '上游 ' + latest + ' 待验证。')
     : ui('Up to date', '已是最新版本')
 }
-/** Find a Model's offer: open that runtime's Advanced area with the offered version chosen. */
+const panel = ref<HTMLElement>()
+// Show the relevant runtime without starting a download or changing the active version.
 watch(
   [runtimeFocus, data],
   ([focus, listing]) => {
     if (!focus || !listing) return
-    const r = listing.runtimes.find((x) => x.id === focus.runtime)
+    const id = focus.runtime
+    runtimeFocus.value = null
+    advanced[id] = true
+    void nextTick(() => {
+      const row = panel.value?.querySelector<HTMLElement>(`[data-runtime="${CSS.escape(id)}"]`)
+      if (!row?.isConnected) return
+      const group = row.closest('details')
+      if (group) group.open = true
+      focusRow(row)
+    })
+    if (!('version' in focus)) return
+    const r = listing.runtimes.find((x) => x.id === id)
     if (!r) return
-    advanced[r.id] = true
     const installed = r.versions.find(
       (v) => v.id === focus.version || (!focus.installed && v.version === focus.label),
     )
@@ -324,14 +336,14 @@ watch(
       suggested[r.id] = focus.label
       candidate[r.id] = focus.label
     }
-    runtimeFocus.value = null
   },
   { immediate: true },
 )
 defineExpose({ refresh })
 </script>
 <template>
-  <section class="runtimes" :aria-label="words.runtimes">
+  <section ref="panel" class="runtimes" :aria-label="words.runtimes">
+    <p class="hint">{{ words.rtIntro }}</p>
     <div class="runtime-controls">
       <span class="small">{{ ui('Updates use verified builds.', '更新使用已验证的版本。') }}</span>
       <button class="btn" :disabled="busy || !groups.some((g) => g.id === 'installed')" @click="checkAll">
@@ -735,6 +747,14 @@ defineExpose({ refresh })
             </div>
           </div>
           <div v-if="advanced[p.id]" class="advanced small">
+            <p class="hint">
+              {{
+                ui(
+                  'Kakapo manages its own verified copy of this program. Model files can stay in your existing folder.',
+                  'Kakapo 单独管理此程序的已验证版本。模型文件可以保留在原有目录中。',
+                )
+              }}
+            </p>
             <div>{{ ui('Verified version', '已验证版本') }} · {{ p.version }}</div>
             <div v-for="model in p.models" :key="model">{{ model }}</div>
             <div v-for="path in p.paths" :key="path" dir="ltr">{{ path }}</div>
@@ -743,12 +763,12 @@ defineExpose({ refresh })
       </div>
     </div>
     <details v-if="workers.length" class="worker-list">
-      <summary>{{ ui('Specialized audio workers', '专用音频工作环境') }}</summary>
+      <summary>{{ ui('Python environments', 'Python 环境') }}</summary>
       <p class="hint">
         {{
           ui(
-            'These workers use the dependency versions tested with this Studio release.',
-            '这些工作环境使用当前版本测试过的依赖。',
+            'These environments are set up with the models listed below. You can repair or remove them here.',
+            '这些环境会随下方模型自动配置，你可以在此修复或移除。',
           )
         }}
       </p>

@@ -25,13 +25,17 @@ from kakapo.project.model import MAX_S, ProjectError, duration, resolve
 BLOCK = 65536
 
 
-def _samples(file, trim_start, start, stop, fade, length):
+def _samples(file, trim_start, start, stop, fade, length, attack=0):
     """Same raised cosine as mixdown.fade_out, without allocating a full fade."""
     if file.tell() != trim_start + start:
         file.seek(trim_start + start)
     x = file.read(stop - start, dtype="float32", always_2d=True)
     if len(x) != stop - start or not np.isfinite(x).all():
         raise ProjectError("The mix contains missing or unreadable audio.")
+    if attack > 1 and start < attack:
+        pos = np.arange(start, min(attack, stop), dtype=np.float64)
+        phase = (pos * (np.pi / (attack - 1))).astype(np.float32)
+        x[:len(phase)] *= (0.5 * (1 - np.cos(phase)))[:, None]
     edge = length - fade
     if fade > 1 and stop > edge:
         pos = np.arange(max(start - edge, 0), stop - edge, dtype=np.float64)
@@ -40,12 +44,12 @@ def _samples(file, trim_start, start, stop, fade, length):
     return x
 
 
-def _converted(file, start, count, fade, rate, total, left, right):
+def _converted(file, start, count, fade, rate, total, left, right, attack=0):
     """Resample after the source fade. Linear interpolation needs one source sample ahead."""
     source_rate = file.samplerate
     if rate == source_rate:
         for i in range(left, right, BLOCK):
-            yield _samples(file, start, i, min(right, i + BLOCK), fade, count)
+            yield _samples(file, start, i, min(right, i + BLOCK), fade, count, attack)
     elif mixdown.soxr is not None:
         if not hasattr(mixdown.soxr, "ResampleStream"):
             raise ProjectError("Update the audio resampler to review long mixes with different sample rates.")
@@ -56,7 +60,7 @@ def _converted(file, start, count, fade, rate, total, left, right):
         position = 0
         for i in range(0, count, size):
             stop = min(count, i + size)
-            x = _samples(file, start, i, stop, fade, count)
+            x = _samples(file, start, i, stop, fade, count, attack)
             data = converter.resample_chunk(x, last=stop == count)
             end = position + len(data)
             # SOXR can round a fractional final frame differently from the
@@ -76,7 +80,7 @@ def _converted(file, start, count, fade, rate, total, left, right):
         for i in range(left, right, size):
             positions = np.arange(i, min(right, i + size), dtype=np.float64) * (source_rate / rate)
             first, end = min(count - 1, int(positions[0])), min(count, int(positions[-1]) + 2)
-            x = _samples(file, start, first, end, fade, count)
+            x = _samples(file, start, first, end, fade, count, attack)
             times = np.arange(first, end, dtype=np.float64)
             yield np.stack([np.interp(positions, times, ch) for ch in x.T], axis=1).astype(np.float32)
 
@@ -85,7 +89,8 @@ def _clip(path, project, track, clip, start, count, total, left, right):
     gain = np.float32(10 ** ((clip.gain_db + track.gain_db) / 20.0))
     with sf.SoundFile(path) as file:
         fade = min(count, round(float(clip.trim.get("fade_out_s") or 0) * file.samplerate))
-        for samples in _converted(file, start, count, fade, project.sample_rate, total, left, right):
+        attack = min(count, round(float(clip.trim.get("fade_in_s") or 0) * file.samplerate))
+        for samples in _converted(file, start, count, fade, project.sample_rate, total, left, right, attack):
             if not len(samples):
                 continue
             out = mixdown.to_channels(samples, project.channels) * gain
@@ -177,10 +182,10 @@ def placements(project, artifacts):
 class Timeline:
     """A snapshot of audible clips. A subgroup still uses every track for placement."""
 
-    def __init__(self, project, artifacts, selected=None, *, times=None, replacement=None):
+    def __init__(self, project, artifacts, selected=None, *, times=None, replacement=None, pad_to_s=None):
         if times is None:
             times = placements(project, artifacts)
-        seconds = duration(times)
+        seconds = max(duration(times), pad_to_s or 0)
         if not 0 < seconds <= MAX_S:
             raise ProjectError("Choose a nonempty mix of up to 24 hours.")
         self.rate = project.sample_rate
@@ -196,7 +201,7 @@ class Timeline:
                 self.frames = max(self.frames, source.end)
                 if source.end > source.at:
                     sources.append(source)
-        if not sources or self.frames > self.rate * MAX_S:
+        if (not sources and pad_to_s is None) or self.frames > self.rate * MAX_S:
             raise ProjectError("Choose a mix with playable tracks lasting up to 24 hours.")
         self.sources = sorted(sources, key=lambda source: source.at)
 

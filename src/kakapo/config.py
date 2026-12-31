@@ -558,7 +558,8 @@ def speech_model() -> str:
         ):
             return v
     for p in speak.narrators(reg):
-        if remote_config.is_local_server(p) or p.source == "external":  # the user's own folder: only when chosen, too
+        # Never change a cast into a single voice just because a model was added.
+        if speak.requires_choice(p):
             continue
         try:
             if setup.state(p)["ready"]:

@@ -252,13 +252,38 @@ def test_a_worker_no_model_here_runs_in_is_listed_only_while_its_files_remain(tm
     monkeypatch.setenv("KAKAPO_PREVIEW_BUILDS", "")
     reg = registry.load(backend="cuda", platform="windows-x86_64", installed=False)
     monkeypatch.setattr(runtimes_api.registry, "load", lambda **k: reg)
-    key = next(iter(worker_envs.NAMES))
+    key = "unused"
     worker = SimpleNamespace(key=key, version="Python 3.13", folder=tmp_path / "env", installed=lambda: False)
     monkeypatch.setattr(worker_envs, "environments", lambda: {"worker." + key: worker})
     listed = lambda: [p["id"] for p in runtimes_api._programs() if p.get("worker")]  # noqa: E731
     assert listed() == []
     worker.folder.mkdir()
     assert listed() == ["worker." + key]  # it can still be removed
+
+
+def test_workers_follow_local_consumers_without_fixed_label_or_model_lists(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from kakapo.runtime import worker_envs
+    from kakapo.studio import runtimes_api
+
+    key = "worker.example"
+    worker = SimpleNamespace(key="example", version="Python 3.13", folder=tmp_path / "env", installed=lambda: False)
+    monkeypatch.setattr(worker_envs, "environments", lambda: {key: worker})
+    monkeypatch.setattr(runtimes_api, "_providers", lambda reg: {})
+    monkeypatch.setattr(runtimes_api.registry, "load", lambda **k: None)
+    consumers = [SimpleNamespace(name=n) for n in ("One", "Two", "Another")]
+    monkeypatch.setattr(runtimes_api, "_consumers", lambda k, reg: consumers if k == key else [])
+    ready = set()
+    monkeypatch.setattr(setup, "weights_ready", lambda p: p.name in ready)
+    assert not runtimes_api._programs()
+    ready.update(("One", "Two"))
+    row, = runtimes_api._programs()
+    assert row["name"] == "One, Two" and row["models"] == ["One", "Two"]
+    worker.folder.mkdir()
+    ready.clear()
+    row, = runtimes_api._programs()
+    assert row["models"] == [] and row["name"] == "Another, One, Two"
 
 
 def test_a_build_still_being_tested_is_set_up_with_its_model(tmp_path, monkeypatch):

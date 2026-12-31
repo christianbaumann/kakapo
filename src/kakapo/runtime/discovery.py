@@ -144,13 +144,13 @@ def runtime_build(plugin) -> dict:
     return {"id": runtime, "version": f"lock:{stamp}" if stamp else (v.env or None)}
 
 
-def identity(plugin, platform=None, build=None) -> str:
+def identity(plugin, platform=None, build=None, *, schema=None) -> str:
     """The cache key of what is known about a plugin here (module docstring)."""
     from kakapo.runtime.manifest_rules import current_platform
     from kakapo.runtime.pool import weights_identity
 
     v = plugin.variant
-    raw = json.dumps({"schema": SCHEMA, "plugin": plugin.id, "version": plugin.manifest.version,
+    raw = json.dumps({"schema": SCHEMA if schema is None else schema, "plugin": plugin.id, "version": plugin.manifest.version,
                       "variant": v.name if v else None, "backend": v.backend if v else None,
                       "weights": weights_identity(v), "runtime": build or runtime_build(plugin),
                       "platform": platform or current_platform()}, sort_keys=True)

@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from kakapo import book_project, exports, marking
 from kakapo.project import media, mixdown
+from kakapo.project.media_types import MEDIA_TYPES
 from kakapo.project.store import ProjectStore
 from kakapo.runtime import plans
 from kakapo.runtime import policy as licence_policy
@@ -77,7 +78,7 @@ def make_router(workspace, runner: Callable[[str, list], str] | None = None,
 
     @router.get("/api/projects/{pid}")
     def get_project(pid: str, all: int = 0):  # noqa: A002 (the query's name)
-        project = project_call(store.load, pid)
+        project = project_call(store.measure_reference, pid)
         view = store.view(project, all_tracks=bool(all))  # all=1: include the locked tracks
         if all or project.kind == book_project.KIND:
             view["edit_revision"] = revision(project.to_dict())
@@ -142,16 +143,24 @@ def make_router(workspace, runner: Callable[[str, list], str] | None = None,
     # ---------------- import
     @router.post("/api/projects/{pid}/import")
     def import_file(pid: str, file: UploadFile | None = File(None), track: str | None = Form(None),
-                    start_s: str | None = Form(None), expected: str | None = Form(None)):
+                    start_s: str | None = Form(None), expected: str | None = Form(None),
+                    replace_picture: str | None = Form(None)):
         if file is None:
             raise HTTPException(400, "Choose a file to import.")
 
         def check(project, video, start):
-            expected_project(project, expected)
-            if video and (project.reference or track or start):
+            if expected is not None or replace_picture:
+                expected_project(project, expected)
+            # A reviewed import cannot replace the picture unless the user confirmed
+            # that exact reference and the project revision still matches.
+            if replace_picture and (project.reference or {}).get("artifact") != replace_picture:
+                raise HTTPException(409, "The reference video changed. Check the timeline and try again.")
+            if video and project.reference and not replace_picture:
+                raise HTTPException(409, "Confirm replacement of the current video in the timeline.")
+            if video and expected is not None and (track or start):
                 raise HTTPException(409, "Video uses the reference track at zero. Review the placement in the editor.")
         return project_call(media.import_file, store, pid, file.file, file.filename, track=track, start_s=start_s,
-                            validate=check if expected is not None else None)
+                            validate=check)
 
     # ---------------- clips
     @router.post("/api/projects/{pid}/audio/{action}")
@@ -272,7 +281,13 @@ def make_router(workspace, runner: Callable[[str, list], str] | None = None,
     @router.get("/api/artifacts/{key}/audio")
     def artifact_audio(key: str):
         path = artifact_path(key)
-        return FileResponse(path, headers={"Cache-Control": "max-age=31536000, immutable"})  # Range requests are answered by FileResponse
+        # Also protect existing workspaces, including records from older importers.
+        content_type = MEDIA_TYPES.get(Path(path).suffix[1:].lower(), "application/octet-stream")
+        return FileResponse(path, media_type=content_type, headers={
+            "Cache-Control": "max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+        })
 
     @router.get("/api/artifacts/{key}/peaks")
     def artifact_peaks(key: str, n: str = "800"):

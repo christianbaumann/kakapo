@@ -67,7 +67,7 @@ def _record(store, clip, line):
     if (clip.kind != "speech" or clip.status != "ok" or not take or not 0 <= clip.chosen < len(clip.takes)
             or not -60 <= clip.gain_db <= 24
             or not key or (clip.extra.get(book_project.MADE) or {}).get(take, {}).get("key") != key
-            or clip.trim.get("start_s") or clip.trim.get("end_s") is not None or clip.trim.get("fade_out_s")):
+            or clip.trim.get("start_s") or clip.trim.get("end_s") is not None or clip.trim.get("fade_in_s") or clip.trim.get("fade_out_s")):
         return None
     req = line.get("req") or {}
     if (books.line_key(req) != key or req.get("text") != line.get("text") or req.get("voice") != line.get("voice")):

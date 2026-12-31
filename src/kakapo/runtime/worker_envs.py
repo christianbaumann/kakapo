@@ -6,9 +6,6 @@ from pathlib import Path
 from kakapo import config, models, portable
 from kakapo.runtime import runtime_manager, runtime_plugins, setup
 
-NAMES = {"speech": "IndexTTS", "voxcpm": "VoxCPM / ASR", "edit": "Dots TTS Edit", "separate": "Mel-Band RoFormer",
-         "pipeline": "Director / Paraformer / Emotion"}
-
 
 @dataclass(frozen=True)
 class Environment:
@@ -63,7 +60,7 @@ def environments():
         return {}
     found = {}
     for name, (version, python, lock, _) in models.envs().items():
-        if name not in NAMES or not lock.is_file():
+        if name == "main" or not lock.is_file():  # the application itself is never a managed worker
             continue
         folder = root / f"{name}-{config.backend()}-py{version.replace('.', '')}"
         if portable.is_link(folder) or Path(python()) != portable.env_python(folder):

@@ -30,7 +30,7 @@ from .sessions import Recording
 # Explicit allowlist. In particular, state, operations, undo functions and server filenames stay private.
 PUBLIC = ("action", "command", "commandArgs", "playback", "chapters", "queueRevision", "createdChapter", "openChapter", "title", "intro", "canPlan", "detail", "details", "subjects",
           "checked", "warning", "links", "choices", "stages", "usage", "refresh", "audio", "auditionRequired", "clip", "project", "scope", "used", "model",
-          "draftBranches", "mode", "planReview", "goal", "chapterDrafts", "changed")
+          "draftBranches", "mode", "planReview", "goal", "chapterDrafts", "changed", "video")
 TIMEOUT = 30 * 60
 # Host checks that refuse. Anything else that raises is a failure. Either way, evidence decides what changed.
 _REFUSALS = (HTTPException, ProjectError, ValueError)
@@ -293,6 +293,13 @@ class Turns:
                 del self._entries[key]
                 size -= count
             return self._put("audio", data)
+
+    def awaiting_apply(self, draft):
+        """A dismissed, spent or evicted approval no longer makes its draft reviewable."""
+        with self._lock:
+            self._trim()
+            return any(kind == "turn" and (entry.state or {}).get("draft") is draft
+                       and entry.card.get("token") in self._entries for _, kind, entry in self._entries.values())
 
     def read_audio(self, key):
         return self._get("audio", key)

@@ -20,7 +20,7 @@ import secrets
 import struct
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -73,6 +73,8 @@ class Found:
     package: str | None = None
     filename: str | None = None
     files: dict = field(default_factory=dict)  # name -> stat of each file it would be loaded from
+    unavailable: bool = False  # recognized but no supported build on this computer
+    needs_server: bool = False  # metadata identifies a conversational checkpoint
     facts: dict = field(default_factory=dict)  # what its descriptor is written from (hub.manifest)
 
 
@@ -109,12 +111,29 @@ def _file(real, name) -> Path:
     return path
 
 
+def _unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Conflicting JSON fields")
+    return obj
+
+
+def single_speaker(cfg) -> bool:
+    """Only a declared, unambiguous speaker count supports reading without a voice bank."""
+    if not isinstance(cfg, dict):
+        return False
+    counts = [cfg[k] for k in ("num_speakers", "n_speakers", "speaker_count") if k in cfg]
+    mapping = cfg.get("speaker_id_map", {})
+    return (bool(counts) and all(type(n) is int and n == 1 for n in counts)
+            and isinstance(mapping, dict) and len(mapping) <= 1)
+
+
 def _json(real, name) -> dict:
     path = _file(real, name)
     try:
         if path.stat().st_size > METADATA_MOST:
             raise ValueError
-        obj = json.loads(path.read_bytes().decode("utf-8"))
+        obj = json.loads(path.read_bytes().decode("utf-8"), object_pairs_hook=_unique_object)
         if not isinstance(obj, dict):
             raise ValueError
         return obj
@@ -267,6 +286,7 @@ class LocalFormat:
     """The checks required before letting a reviewed worker read an external folder."""
     tensors: tuple[str, ...]
     languages: Callable[[str, set, dict], tuple]
+    check_speakers: bool = False
 
     def matches(self, tensors):
         return all(any(t == p or t.endswith("." + p) for t in tensors) for p in self.tensors)
@@ -276,7 +296,8 @@ class LocalFormat:
 # library, aliases and supported builds. The folder never supplies executable code.
 LOCAL_FORMATS = {
     ("kakapo.transformers", "transcribe/1", "whisper"): LocalFormat(("encoder.conv1.weight", "decoder.embed_tokens.weight"), _whisper),
-    ("kakapo.transformers", "speak/1", "vits"): LocalFormat(("text_encoder.embed_tokens.weight", "decoder.conv_pre.weight"), _vits),
+    ("kakapo.transformers", "speak/1", "vits"): LocalFormat(("text_encoder.embed_tokens.weight", "decoder.conv_pre.weight"), _vits,
+                                                           check_speakers=True),
 }
 
 
@@ -329,6 +350,7 @@ def _audio(found, real, names, cfg, matched):
     else:
         weights = _weights(real, names)
     if not j["runs"]:  # no build for this computer, say
+        found.unavailable = not rt.plugin.variant
         raise _unsupported(j["why"]["en"], j["why"]["zh"])
     tensors = set().union(*(_tensors(real, n) for n in weights))
     if not fmt.matches(tensors):
@@ -346,7 +368,7 @@ def _audio(found, real, names, cfg, matched):
                    "voice_langs": {}, "voices": [], "default_voice": "", "presets": [], "size_mb": max(1, round(found.bytes / 1e6)),
                    "memory_gb": found.memory_gb, "sample_rate": hub._find_rate(cfg) or int(row.get("sample_rate") or hub.DEFAULT_RATE),
                    "licence": "", "licence_files": [], "gated": False, "tried": bool(j["tried"]), "skip": [], "only": [], "convert": "",
-                   "variants": rt.variants()}
+                   "variants": rt.variants(), "fixed_voice": fmt.check_speakers and single_speaker(cfg)}
 
 
 def _chat(found, folder, names):
@@ -371,7 +393,10 @@ def _chat(found, folder, names):
     except (ValueError, OSError, ImportError, RecursionError) as ex:
         said = str(ex) if isinstance(ex, ValueError) and str(ex) else "Kakapo has no runtime for this chat model."
         raise _unsupported(external.private(said, {"folder": str(folder), "real": found.real}), "Kakapo 无法使用这个聊天模型。") from None
-    found.bytes = sum(external.target(found.real, n).stat().st_size for n in weights)
+    # Bind a chat review to its weights, tokenizer and configuration too.
+    watched = set(weights) | {n for n in names if external.watched(n) or n == ".voice-source.json"}
+    found.files = {n: external.stat_of(external.target(found.real, n)) for n in sorted(watched)}
+    found.bytes = sum(found.files[n]["size"] for n in weights)
     from kakapo import llm_builtin
 
     found.memory_gb = llm_builtin.estimate_gb(found.bytes)
@@ -533,8 +558,9 @@ def register(found, files, workspace=None, *, plugin_id, name="", language="") -
              "languages": languages, "languages_known": True, "read_on": time.strftime("%Y-%m-%d")}
     if found.filename and not found.package:
         facts["path"] = found.filename
-    if found.contract == "speak/1" and not found.package:  # its one voice, listed so that a chapter's voices can be given it
-        facts.update(presets=[{"id": "default", "label": name, "gender": "", "lang": languages[0]}], default_voice="default", voices=["default"])
+    if found.contract == "speak/1" and facts.pop("fixed_voice", False):
+        facts.update(presets=[{"id": "default", "label": name, "gender": "", "lang": languages[0] if len(languages) == 1 else ""}],
+                     default_voice="default", voices=["default"])
     record = {"id": plugin_id, "name": name, "folder": found.folder, "real": found.real, "origin": found.origin, "task": found.task,
               "contract": found.contract, "family": found.family, "runtime": found.runtime, "languages": languages, "bytes": found.bytes,
               "digest": digest, "files": files, "added": datetime.now(UTC).isoformat(timespec="seconds"), "tested": None}
@@ -545,31 +571,10 @@ def register(found, files, workspace=None, *, plugin_id, name="", language="") -
 
 def runtime_ready(found, workspace=None, registry=None) -> bool:
     """Whether the runtime that would run it is installed, without anything being made."""
+    from kakapo.runtime import local_setup
     from kakapo.runtime import registry as rg
-    from kakapo.runtime import setup
 
     if found.task == "chat":
-        from kakapo.runtime import chat_runtimes
-
-        try:
-            return chat_runtimes.ready(found.runtime, Path(found.folder))
-        except (OSError, ValueError, KeyError):
-            return False
-    reg = registry if registry is not None else rg.load(workspace=workspace)
-    provider = reg.get(found.runtime or "")
-    if provider is None or provider.variant is None:
-        return False
-    p = replace(provider, code=provider.folder)
-    # Full readiness may adopt unmarked files, which hashes and writes
-    # receipts. During discovery only consult existing program receipts.
-    if p.variant.weights:
-        from kakapo.runtime import files
-
-        paths = setup.weights_paths(p, workspace)
-        if any(not w.files or not all(files._noted(paths[w.name], f) for f in w.files) for w in p.variant.weights):
-            return False
-    if setup.env_ready(p, workspace):
-        return True
-    # shared_env_dir probes link privileges by writing. A scan only reads.
-    key = setup.lock_key(p)
-    return bool(key and (setup._ws(workspace) / "work" / "envs" / f"{setup.LOCK_ENV}{key}" / setup.DONE).is_file())
+        return local_setup.chat_ready(found)
+    components = local_setup.components(found, workspace, registry or rg.load(workspace=workspace))
+    return bool(components) and all(c["ready"] for c in components)

@@ -295,6 +295,32 @@ def is_external(plugin) -> bool:
     return getattr(plugin, "source", "") == SOURCE or any(getattr(w, "source", "") == SOURCE for w in getattr(v, "weights", ()))
 
 
+def built(plugin) -> str:
+    """Identity of the exact weights, runtime build and variant exercised by a test."""
+    from kakapo.runtime import discovery
+
+    return discovery.identity(plugin, schema="local-test-v1")
+
+
+def tested(plugin, record) -> bool:
+    from kakapo.runtime import discovery
+
+    was = (record or {}).get("tested")
+    if not isinstance(was, dict) or not _agrees(plugin, record) or status(record)[0] != "ready":
+        return False
+    # Previous releases recorded the runtime as sorted JSON. The record itself
+    # already binds the immutable model digest and checked files to this id.
+    key = was.get("build")
+    if isinstance(key, str) and key.startswith("{"):
+        return key == json.dumps(discovery.runtime_build(plugin), sort_keys=True)
+    return key == built(plugin)
+
+
+def needs_test(plugin, workspace=None) -> bool:
+    """Only new selections are gated. Restoring an already chosen narrator is independent."""
+    return is_external(plugin) and not tested(plugin, get(plugin.id, workspace))
+
+
 def state(plugin, workspace=None) -> tuple:
     """status() of a plugin's model. A descriptor whose record is gone or is of other content is missing."""
     record = get(plugin.id, workspace)

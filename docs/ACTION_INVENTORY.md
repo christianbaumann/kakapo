@@ -44,6 +44,8 @@ direct tool.timeline_project | Rename open project | #pjname #pjs-rename
 guided tool.delete_project | Delete project | #pj-del #pjs-del
 guided tool.save_project_archive | Save project archive | #pj-save #savego
 guided tool.open_project_file | Open project archive from disk | #openprojbtn #openprojfile
+manual | Review and consent to a public project download | #pjlink-open #pjlink-next #pjlink-cancel #pjlink-go
+manual | Check project contents, save an editable copy or copy a hosted link | #pjshare project-share.save project-share.all project-share.copy project-share.input #pjshare-close
 direct ui.new_chapter | Create personal chapter | #new-own Library.action.new-own
 direct ui.open_personal_chapter | Open personal chapter | #tab-own Library.editor.own
 direct ui.open_sample_chapter | Open samples | #tab-sample
@@ -86,6 +88,7 @@ manual | Choose included chapters and footnotes in the import preview | books.li
 manual | Select a paragraph boundary and name the new chapter before splitting | #bk-divide books.picker
 manual | Confirm or cancel import and chapter division in the preview dialog | books.go books.cancel
 manual | Chapter search and queue selection within dialogs | BSEL #bk-search #pk-list #pk-all #pk-none
+manual | Choose a reading mode and narrator or open Director settings before queuing a chapter | #pk-director #pk-reading #pk-voice openOneVoice setUpDirector #ov-cancel #ov-go #ov-preview #ov-voice
 manual | Duplicate progress bar dispatches existing chapter steps | dynamic.act
 
 [Script]
@@ -176,7 +179,14 @@ direct ui.show_current_script_line | Jump to the corresponding script row | MixD
 direct ui.play_pause_timeline | Toggle transport | #pjplay
 direct ui.zoom_in | Zoom in | #pjzin
 direct ui.zoom_out | Zoom out | #pjzout
-guided tool.import_media | Import media | #pjfiles Timeline.api.importFiles #pjfileat menu.file
+guided tool.import_media | Import media | #pjfiles Timeline.api.importFiles #pjfileat menu.file PictureTools.usePicture
+direct tool.sound_for_picture tool.video_sound | Propose synchronized video sound effects or timed cues | PictureTools.preview PictureTools.show.sound
+manual | Edit the video brief, range, cue or provider before preview | PictureTools.method PictureTools.model.brief PictureTools.model.cue PictureTools.model.effectsModel PictureTools.model.end PictureTools.model.instant PictureTools.model.start PictureTools.modal.close
+manual | Read a local cue sheet for the selected video | PictureTools.readSheet
+manual | Approve one cloud analysis for this video range and brief with the current provider | PictureTools.model.accepted
+manual | Review an external agent’s video request, optionally include saved cues, or stop sharing | MediaAccess.decide MediaAccess.model.includeCues
+manual | Let the external agent review excerpts and measurements from its own newly rendered effects | MediaAccess.model.includeAudio
+manual | Navigate the timeline to an applied sound cue | Timeline.api.jump
 direct tool.list_add_clip_actions ui.open_add_clip_menu | Add clip menu | #pjaddbtn
 direct tool.list_project_actions ui.open_project_actions | Project menu | #pjmore
 direct tool.project_licenses | View project licenses | #pj-licence
@@ -313,14 +323,15 @@ manual | Inspect installed versions, check for updates and choose a release chan
 manual | Users control installation, validation, switching, pinning, rollback and removal of shared runtime versions | Runtimes.recommended Runtimes.installChosen Runtimes.act Runtimes.remove Runtimes.uninstall
 manual | App settings, language and conversation memory | App.openPreferences Assistant.openPreferences SettingsNavigation.navigate #speech-settings GeneralSettings.language GeneralSettings.model.turns
 manual | Personal model defaults, project overrides and saved presets | AssistantModel.chooseEffort AssistantModel.emit.tune ModelOptions.applyRecommendations ModelOptions.change ModelOptions.deletePreset ModelOptions.load ModelOptions.loadPreset ModelOptions.making ModelOptions.model.presetName ModelOptions.open ModelOptions.removing ModelOptions.reset ModelOptions.save ModelOptions.select ModelOptions.selectValue ModelOptions.storePreset Models.reveal
-manual | Enter a new local model folder | AssistantModel.model.address AssistantModel.useFolder
 manual | Trust a workspace hooks file: runs the user's own commands, so only a person decides after reading it | AssistantHooks.trust
 manual | Set the assistant's resource limits: the model has no tool that changes its own budgets | AssistantLimits.model.draft[budget] AssistantLimits.save
 manual | Choose how a new assistant chat starts (Draft renders without a click): the user's own approval preference, never set by the assistant | AssistantMode.model.drafts
 manual | Let the Director's local model translate (Settings › AI models): the user's own opt-in, never set by the assistant; dedicated translators and policy still decide | Models.selection.translateLocally
 manual | Show another size of one model or a task's folded alternatives in Model Library: changes only what the library shows | Models.pick Models.toggle ModelRow.open LocalModelRow.open Models.showAdd
 manual | Choose a remote model source or inspect a previous download before reinstalling | Models.togglePanel.discover Models.find.assistant Models.reinstall
-manual | Local filesystem access requires the user to choose a folder and confirm the model or role | Models.togglePanel.importing LocalImport.model.target LocalImport.model.path LocalImport.path LocalImport.submit LocalImport.emit.show ChatHub.localImportRequest ModelSearch.localFiles NarratorSetup.localFiles FolderField.browse FolderField.emit.submit FolderField.model.path LocalImport.model.language LocalImport.model.name LocalImport.model.role LocalImport.inspected LocalImport.model.filter LocalImport.onCopyToggle LocalImport.useFiles LocalImport.cancel
+manual | Choose a private model folder and inspect its contents on this device | Models.togglePanel.importing LocalImport.model.target LocalImport.model.path LocalImport.path LocalImport.submit LocalImport.emit.show ChatHub.localImportRequest ModelSearch.localFiles NarratorSetup.localFiles FolderField.browse FolderField.emit.submit FolderField.model.path LocalImport.model.filter LocalImport.onCopyToggle LocalImport.back LocalImport.emit.browse LocalImport.emit.chatServer
+manual | Review local dependencies, program location and licenses before installing, testing and assigning a role | LocalSetup.cancel LocalSetup.emit.recheck LocalSetup.emit.runtimes LocalSetup.emit.show LocalSetup.model.copy LocalSetup.model.language LocalSetup.model.name LocalSetup.model.role LocalSetup.model.source LocalSetup.run.register LocalSetup.run.setup LocalSetup.run.use
+manual | Choose personal server details or open chat consent and role settings | AssistantModel.cancelCustom AssistantModel.connect AssistantModel.editingRoles AssistantModel.model.base AssistantModel.model.model Models.openCloudChat Models.section Models.showServerConnections Models.showSpeechModels
 manual | The user tests a local checkpoint, restores its location or removes the registration without deleting the original files | ExternalModel.cancel ExternalModel.model.folder ExternalModel.openForm ExternalModel.openForm.detach ExternalModel.openForm.locate ExternalModel.run ExternalModel.run.locate ExternalModel.run.transcription ExternalModel.run.recheck ExternalModel.run.refresh ExternalModel.run.test
 manual | Compare narrator memory estimates, choose a voice model and review its licence before downloading | Models.api.chooseNarrator NarratorSetup.accepted NarratorSetup.go NarratorSetup.load NarratorSetup.model.accepted NarratorSetup.model.picked NarratorSetup.more NarratorSetup.skip
 manual | The user selects a trusted local speech server port and connects or disconnects it | LocalServer.model.port LocalServer.save LocalServer.connect
@@ -341,6 +352,7 @@ manual | License acceptance and account retry | #pldownload #plhfagain
 [Exports]
 direct tool.export | Export chapter using the selected quality profile | #export MixDesk.production.exportChapter mac.export bookExport
 direct tool.export | Export timeline | #pj-wav #pj-mp3
+opens ui.open_export_options | Save a new MP4 with the approved timeline mix | #pj-mp4
 direct tool.export | Project export options | #pjexport
 direct ui.open_exports | Open export history | #tab-exports
 direct tool.audition_export | Audition exported artifact (30 seconds at a time) | Exports.api.play Exports.api.seek
@@ -364,13 +376,13 @@ manual | Browse and manage local conversations and choose their retention | Assi
 manual | Compose or dismiss a request, or answer an assistant question | Assistant.toggle Assistant.$event.preventDefault Assistant.askSelection Assistant.choice Assistant.close Assistant.example Assistant.fresh Assistant.more Assistant.send Assistant.submit Suggestions.emit.choose Assistant.retry
 manual | Edit, redirect, send or remove a queued request | QueuedMessages.$emit.edit QueuedMessages.$emit.remove QueuedMessages.$emit.retarget QueuedMessages.$emit.send QueuedMessages.$emit.steer
 manual | Expand activity details or scroll to the latest message | ActivityRow.open ActivitySummary.open Assistant.toLatest
-manual | Attach or remove local files, selections and voices | Assistant.attachments.error Assistant.attachments.remove AttachmentPicker.chooseFiles AttachmentPicker.mode AttachmentPicker.model.query AttachmentPicker.pin AttachmentPicker.selected AttachmentPicker.voices
+manual | Attach or remove local files, selections and voices | PictureTools.audio Assistant.attachments.error Assistant.attachments.remove AttachmentPicker.chooseFiles AttachmentPicker.mode AttachmentPicker.model.query AttachmentPicker.pin AttachmentPicker.selected AttachmentPicker.voices
 manual | Choose scope before asking | Assistant.openSelection Assistant.selectSpan Assistant.detachSelection EditWithAI.mode EditWithAI.close EditWithAI.submit menu.assistant
 manual | Choose this chat's assistant mode (Plan, Interactive, Autonomous): it decides which tier asks, so only the user switches it | Assistant.model.mode
 manual | Review a proposed plan: approve it (applies nothing), revise it in the composer, or cancel it | Assistant.approvePlan Assistant.focus Assistant.cancelPlan
 manual | Pause, resume or stop the chat's goal: only the user resumes a goal they paused, and a goal round never approves anything | Assistant.goalControl.pause Assistant.goalControl.resume Assistant.goalControl.stop
 manual | Approve chapter subagents' drafts one chapter at a time or all together, or undo one chapter: Approve all is the same single approvals in order, each chapter keeps its own result and Undo, and a preview still asks before it is applied | Assistant.approveDraft Assistant.approveAllDrafts Assistant.undoDraft
-manual | Browse, audition and approve assistant proposals | AuditionPlayer.choose AuditionPlayer.load ResultList.start Assistant.act.confirm Assistant.act.plan Assistant.act.advance Assistant.act.resume Assistant.act.switch Assistant.act.undo Assistant.undoControl Assistant.dismiss Assistant.invoke Assistant.check Assistant.stopRequest Assistant.jump Assistant.downloadSubtitles
+manual | Browse, audition and approve assistant proposals | AuditionPlayer.choose AuditionPlayer.jumpTo AuditionPlayer.load ResultList.start Assistant.act.confirm Assistant.act.plan Assistant.act.advance Assistant.act.resume Assistant.act.switch Assistant.act.undo Assistant.undoControl Assistant.dismiss Assistant.invoke Assistant.check Assistant.stopRequest Assistant.jump Assistant.downloadSubtitles
 manual | Alert acceptance and local dialog dismissal | #alertyes #alertno #tplcancel #newprojcancel #licdone #intentcancel #inspclose #keysclose actions.d #bankmenu
 manual | Close book and performance dialogs | #bk-done #pk-cancel #edclose #edx BookMemory.dialog.close ChapterReview.dialog.close ScriptFindings.close CompareTakes.dialog.close TakeReview.close
 manual | Close project and review dialogs | #splitcancel #plancancel #planclose #plandone #savecancel RepairQueue.close SceneCopy.close SceneScore.close TranscriptCuts.sheet.close
