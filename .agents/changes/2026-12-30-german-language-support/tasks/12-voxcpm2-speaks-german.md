@@ -1,7 +1,8 @@
 ---
 id: 12
-status: todo
-dependencies: []
+status: done
+dependencies:
+- 11
 ---
 
 # Task 12: VoxCPM2 speaks German
@@ -19,14 +20,22 @@ dependencies: []
 
 ## Work
 
-* [ ] Declare `de` on VoxCPM2 `speak/1` and update its `[about]` text
-* [ ] Add the German usual sentences
-* [ ] Take over both measurement sections; CosyVoice3 says "no preference, unverified" instead of "pending"
+* [x] Declare `de` on VoxCPM2 `speak/1` and update its `[about]` text
+* [x] Add the German usual sentences
+* [x] Take over both measurement sections; CosyVoice3 says "no preference, unverified" instead of "pending"
 
 ## Verification
 
-* [ ] A German line selects VoxCPM2 on `mlx` and `cuda`
-* [ ] `VERIFIED.md` figures match the files in `listening/`, using the number comparison of task 11
-* [ ] VoxCPM2 listening is stated as accepted, NVIDIA as not checked, CosyVoice3 as no preference
-* [ ] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
-* [ ] The branch holds no file under `.agents/`, `.claude/`, `CLAUDE.md` or its `.gitignore` line (`design.md#never-in-an-upstream-pr`)
+* [x] A German line selects VoxCPM2 on `mlx` and `cuda`
+* [x] `VERIFIED.md` figures match the files in `listening/`, using the number comparison of task 11
+* [x] VoxCPM2 listening is stated as accepted, NVIDIA as not checked, CosyVoice3 as no preference
+* [x] `ruff check src tests sdk` and the relevant tests pass, also with `KAKAPO_BACKEND=cuda`
+* [x] The branch holds no file under `.agents/`, `.claude/`, `CLAUDE.md` or its `.gitignore` line (`design.md#never-in-an-upstream-pr`)
+
+## Notes
+
+* Branch `task/2026-12-30-german-language-support-12` (stacked on 11), pushed
+* Verified: capability, engine, lock and degree tests on both backends; figures recomputed from `listening/` with the branch's comparison (VoxCPM2 5.3 %, CosyVoice3 7.9 %); second agent
+* Deviation: built on task 11
+* For the PR: VoxCPM2 is picked on `mlx` only if it is the sole speech model or the step default (CosyVoice3 ranks first otherwise); Drama 3, default narrator on 48 GB+ Macs, lists no German; `tts/degree.py` adds English degree words to German direction words
+* Not checked: NVIDIA, model runs
