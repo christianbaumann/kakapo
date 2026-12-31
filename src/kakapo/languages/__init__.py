@@ -5,9 +5,16 @@ rules. A module holds
     joins(before, after)                   True when the full stop between the two does not end a sentence
     CHAPTER_HEADING, VOLUME_HEADING        alternatives added to ebook.HEADING and ebook.VOLUME
     WORDS, WEAK_WORDS, LETTERS             what language.detect scores
+    units(ref, heard)                      optional: the words of a line and of what a recogniser heard, numbers spelled
+                                           alike, for spoken_words.comparison
 
 To add a language, write its module and name it in PACKS.
 """
 from kakapo.languages import de
 
 PACKS = {"de": de}  # language code -> its module
+
+
+def pack(lang):
+    """The module for a language tag such as "de-DE", else None."""
+    return PACKS.get((lang or "").partition("-")[0].lower())

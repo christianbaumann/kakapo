@@ -12,7 +12,9 @@ import re
 from difflib import SequenceMatcher
 
 from kakapo.language import resolve
+from kakapo.languages import pack
 from kakapo.reviewer import speech_profiles
+from kakapo.spoken_words import comparison
 from kakapo.spoken_words import review_tokens as tokens
 
 
@@ -104,6 +106,39 @@ def _english_cardinal(heard):
     return tokens(left) + spelled + tokens(right)
 
 
+_LONGEST_NUMBER = 12  # words one number is said in
+
+
+def _seek_by_comparison(text, heard, words, language):
+    """Start of the first word that differs once numbers are read alike. Positions among the raw tokens would not line up."""
+    # Cut the transcript itself after each aligned word: joining words would split a number the aligner split ("3", ",5").
+    def fold(s):
+        return s.replace("’", "'").casefold()
+
+    heard, ends = fold(heard), [0]
+    for word, _, _ in words:
+        start = heard.find(fold(word), ends[-1])
+        if start < 0:
+            return None
+        ends.append(start + len(fold(word)))
+    ends[-1] = len(heard)
+
+    said, spoken, _ = comparison(text, heard, language)
+    at = next((i for i, (x, y) in enumerate(zip(said, spoken)) if x != y), min(len(said), len(spoken)))
+
+    def units(count):  # how many the first count words make; the line does not change that
+        return len(comparison("", heard[: ends[count]], language)[1])
+
+    # the longest run of words before the difference, by halving: one comparison per word is quadratic
+    low, high = 0, len(words)
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if units(middle) <= at else (low, middle - 1)
+    # "drei Komma fünf" is one unit, so the count can shrink again a few words further on
+    count = next(n for n in range(min(low + _LONGEST_NUMBER, len(words)), low - 1, -1) if units(n) <= at)
+    return words[min(count, len(words) - 1)][1]
+
+
 def _transcript_check(text, heard, words, language, references):
     """Keep spelling differences for inspection. Flag only differences the listener could hear."""
 
@@ -115,6 +150,11 @@ def _transcript_check(text, heard, words, language, references):
     observed = spoken(heard)
     if expected == observed or (language == "en" and expected == _english_cardinal(heard)):
         return None
+    by_pack = hasattr(pack(language), "units")
+    if by_pack:
+        said, listened, _ = comparison(text, heard, language)
+        if said == listened:
+            return None
     clips = (spoken(s) for s in references if s)
     if any(len(ref) >= 4 and observed[: len(ref)] == ref and expected[: len(ref)] != ref for ref in clips):
         kind, action, index = "reference_audio", "Check whether the voice reference was spoken in place of the script or before it.", 0
@@ -129,7 +169,10 @@ def _transcript_check(text, heard, words, language, references):
     times = [(token, start) for word, start, _ in words for token in spoken(word)]
     at = None
     if times and [t for t, _ in times] == observed:
-        at = times[min(index, len(times) - 1)][1]
+        if by_pack and kind == "words":
+            at = _seek_by_comparison(text, heard, words, language)
+        else:
+            at = times[min(index, len(times) - 1)][1]
     return dict(code=kind, action=action, at=at)
 
 

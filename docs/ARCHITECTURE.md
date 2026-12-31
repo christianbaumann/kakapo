@@ -222,10 +222,11 @@ converted with the weights) with the speaker's own emotion vector. IndexTTS 2.5 
 for a line of Latin-letter words without Chinese characters, else ZH); 2.0 takes no language.
 
 **Language packs.** What a further language adds to these rules is one module in `languages/` (German: `de.py`):
-abbreviations, ordinals before a noun as in "23. Mai", pronouns, first-person words, chapter headings and the words
-`language.detect` scores. The splitter adds them only to text detected as that language (`Rules.for_text`); `ebook.py`
-reads every pack's headings, as a book's language is unknown while it is read. Requests are not yet tagged by
-detection (`language.resolve`).
+abbreviations, ordinals before a noun as in "23. Mai", pronouns, first-person words, chapter headings, the words
+`language.detect` scores and the number reading of the speech check (`de_numbers.py`). The splitter adds its rules
+only to text detected as that language (`Rules.for_text`); `ebook.py` reads every pack's headings, as a book's language
+is unknown while it is read; the speech check uses the number reading for a line in that language. Requests are not
+yet tagged by detection (`language.resolve`).
 
 The studio runs `addvoice` as a child process in the pipeline's environment (`config.pipeline_python()`), one upload at a
 time, reads its `@@ {json}` progress lines, reloads the bank when it ends, and deletes the uploaded files.
@@ -340,8 +341,10 @@ they are read, the characters and their voices), `text/<n>.txt`, the cover and a
   `cast_map.json` is for texts outside books and is not used here; with the book's casting "fit" or "design" a character
   no voice fits is designed one, see Designed voices), generate (every line without
   audio, re-reading the chapter before each line so the page's changes count; a failure is recorded and the run goes on;
-  each result is checked by Paraformer and compared with the text by sound: numbers written out, toneless pinyin; the
-  recogniser is the recognition plugin's worker, a memory resident of the steps' pool, when it is set up, so the studio
+  each result is checked by Paraformer and compared with the text by sound: numbers written out, toneless pinyin;
+  another language goes to a recogniser that declares it, and German is compared by words with number words and digits
+  read alike, `languages/de_numbers.py`; the recogniser is
+  the recognition plugin's worker, a memory resident of the steps' pool, when it is set up, so the studio
   process does not load Paraformer itself: `speech_models.Scorer.transcribe`, the "judge" step), and
   export (ffmpeg: the lines with their pauses, each line first brought to within 2 dB of the chapter's median loudness
   less what was asked of it (tts/joining.py level_gains), loudnorm to -20 LUFS / -3 dB peaks, ID3 tags and the square cover).

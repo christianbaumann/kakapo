@@ -69,6 +69,11 @@ def comparison(ref, heard, lang):
 
     Mandarin sound matching is valid only for material that can actually be converted to pinyin.
     """
+    from kakapo.languages import pack  # here: a pack reads review_tokens from this module
+
+    units = getattr(pack(lang), "units", None)
+    if units:
+        return *units(ref, heard), "words"
     if (lang or "").partition("-")[0].lower() == "zh" and not any(
         not quantity.isdecimal() for s in (ref, heard) for quantity in written_numbers(s or "")
     ) and all(

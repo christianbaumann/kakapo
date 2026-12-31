@@ -1,6 +1,8 @@
 """German."""
 import re
 
+from kakapo.languages.de_numbers import units  # noqa: F401  (part of the pack)
+
 ABBREVIATIONS = frozenset({"nr", "bzw", "ca", "ggf", "vgl", "str", "evtl", "inkl", "bzgl", "sog", "frl", "mio", "mrd", "z.b", "d.h", "u.a",
                            "febr", "feb", "aug", "sept", "septbr", "okt", "nov", "dez", "jahrh", "jh", "bd"})
 CAPITALISED_ABBREVIATIONS = frozenset({"Hr", "Fr"})  # Herr, Frau; "hr." is an hour and may end a sentence
