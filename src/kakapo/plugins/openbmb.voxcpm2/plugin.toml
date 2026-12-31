@@ -12,9 +12,9 @@ homepage = "https://huggingface.co/openbmb/VoxCPM2"
 code_licence = "Apache-2.0"
 
 [about]
-en = "Clones voices for Chinese or English narration. In our tests it rarely followed mood instructions."
-zh = "用克隆的声音朗读中文或英文。实测中，它很少按指定的情绪朗读。"
-good_for = ["long narration", "Chinese and English", "machines with 16 GB"]
+en = "Clones voices for Chinese, English or German narration. In our tests it rarely followed mood instructions."
+zh = "用克隆的声音朗读中文、英文或德文。实测中，它很少按指定的情绪朗读。"
+good_for = ["long narration", "Chinese, English and German", "machines with 16 GB"]
 not_for = ["an exact pitch or pace", "a line's mood: measured, a mood asked in words was heard no more often than in plain takes (docs/VERIFIED.md, 2026-12-07)"]
 
 [licence]
@@ -69,7 +69,7 @@ store = "cache"
 
 [[op]]
 contract = "speak/1"
-languages = ["zh", "en"]
+languages = ["zh", "en", "de"]
 sample_rate = 48000
 batch = 1
 self_guards = ["runaway", "trim_silence", "long_text"]

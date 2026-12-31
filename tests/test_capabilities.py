@@ -6,6 +6,7 @@ import pytest
 from kakapo.runtime import capabilities as cap
 from kakapo.runtime import manifest as mf
 from kakapo.runtime import registry as rg
+from kakapo.runtime import select as sel
 from kakapo.runtime.select import Choice
 
 KEYS = {"plugin", "name", "about", "memory_gb", "languages", "voice", "direction", "events", "options", "licence", "auto", "reason"}
@@ -19,7 +20,9 @@ class View(unittest.TestCase):
     def test_speak_view_has_the_contract_shape(self):
         v = cap.view(self.reg, {"speak": "openbmb.voxcpm2"})["speak"]
         self.assertEqual(set(v), KEYS)
-        self.assertEqual((v["plugin"], v["name"], v["memory_gb"], v["languages"]), ("openbmb.voxcpm2", "VoxCPM2", 8, ["zh", "en"]))
+        self.assertEqual((v["plugin"], v["name"], v["memory_gb"], v["languages"]), ("openbmb.voxcpm2", "VoxCPM2", 8, ["zh", "en", "de"]))
+        self.assertIn("German", v["about"]["en"])
+        self.assertIn("德文", v["about"]["zh"])
         self.assertEqual(v["voice"], {"modes": ["clone"], "refs": {"min": 1, "max": 1}})
         self.assertEqual(v["direction"], {"style_text": "native", "mood": "emulated", "exemplar": "native", "events": "native",
                                           "strength": "emulated", "takes": "native"})
@@ -50,6 +53,13 @@ class View(unittest.TestCase):
         self.assertIsNone(v["separate"])
         self.assertEqual(v["edit_speech"]["plugin"], "dots.tts-edit")
         self.assertNotIn("voice", v["edit_speech"])
+
+    def test_a_german_line_selects_voxcpm2_on_both_backends(self):
+        for backend, platform in (("mlx", "darwin-arm64"), ("cuda", "linux-x86_64")):
+            with self.subTest(backend):
+                reg = rg.load(backend=backend, platform=platform, installed=False)
+                c = sel.choose("speak/1", ["lang:de", "voice:clone"], reg.plugins(), "personal", backend, platform, 64.0, {"openbmb.voxcpm2"})
+                self.assertEqual(c.plugin.id, "openbmb.voxcpm2")
 
     def test_a_plugin_that_does_not_run_here(self):
         cuda = rg.load(backend="cuda", installed=False)

@@ -185,6 +185,20 @@ class SpeechEngineTest(WorkspaceCase):
             self.assertEqual(eng.usual("V", "a", "ZH")["level"], -20.0)
         self.assertEqual(len(measured), n + 2 + len(te.USUAL_TEXTS["ZH"]))  # another model: its own usual level
 
+    def test_a_german_lines_usual_level_comes_from_german_sentences(self):
+        eng = self.engine(version="voxcpm2")
+        heard = []
+        synth = eng.synth
+
+        def spy(text, *args, **kwargs):
+            heard.append(text)
+            return synth(text, *args, **kwargs)
+
+        with mock.patch.object(te, "measure", lambda path: {"f0": 200.0, "level": -20.0}), mock.patch.object(eng, "synth", spy):
+            eng.synth_target("Er ging nicht mit mir.", "V", volume=3.0, lang="de")
+        self.assertEqual(len(te.USUAL_TEXTS["DE"]), len(te.USUAL_TEXTS["EN"]))
+        self.assertTrue(set(te.USUAL_TEXTS["DE"]) <= set(heard))
+
 
 if __name__ == "__main__":
     unittest.main()

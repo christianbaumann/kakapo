@@ -45,7 +45,9 @@ ENERGY_CLIPS = 12  # clips at each end of a voice's energy (energy_pair)
 ENERGY_MIN_CLIPS = 16  # a voice with fewer measured clips has no energy of its own
 USUAL_TEXTS = {"ZH": ["今天天气不错，我们沿着小路慢慢地走回了家。", "他把信放在桌上，转身去厨房烧水。", "第二天早上，大家按时在村口集合，准备出发。"],
                "EN": ["The weather was fine today, and we walked slowly home along the path.", "He put the letter on the table and went to boil some water.",
-                      "The next morning everyone met at the edge of the village, ready to leave."]}
+                      "The next morning everyone met at the edge of the village, ready to leave."],
+               "DE": ["Das Wetter war heute schön, und wir gingen langsam den Weg entlang nach Hause.", "Er legte den Brief auf den Tisch und ging in die Küche, um Wasser zu kochen.",
+                      "Am nächsten Morgen trafen sich alle am Rand des Dorfes, bereit zum Aufbruch."]}
 GAIN_RANGE = (-24.0, 12.0)  # a volume target may turn a loud mood well down; up, the limiter keeps the peaks under -1 dBFS
 
 

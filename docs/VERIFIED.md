@@ -98,6 +98,33 @@ adapter completed that review. The next request ran on the managed worker again.
 in the Stable worker and Studio blocked a rollback that would have removed its audio capability.
 These checks verify audio processing. They do not measure accuracy on real takes.
 
+## VoxCPM2 in German (2026-12-30)
+
+On an M4 Max (128 GB), `mlx-community/VoxCPM2-bf16` spoke `tests/data/german_listening.txt` (13 lines: the opening of
+Kafka's "Die Verwandlung", with modern punctuation (one comma more than Gutenberg #22367); numbers, dates and abbreviations; dialogue) through the plugin's worker, default steps and
+guidance. It cloned two synthetic voices (female, male) from clips its own voice design made speaking German, three
+seeds each. A voice whose clip is in another language was not checked.
+
+**The author listened to the German audio and accepted it. NVIDIA (`cuda`) was not checked in German.**
+
+- **Recognition.** Qwen3-ASR 1.7B (MLX bf16) heard 5.3% of words wrong (52 of 990, numbers compared as
+  `spoken_words.comparison` does for `de`): 1.4% for Kafka, 12.7% for numbers and abbreviations, 0% for dialogue.
+  Per voice and seed 3.0–7.9%. These count correct readings that the comparison does not match (`ca.` read as
+  "circa", `bzw.` as "beziehungsweise", `7:45` in words, "ungeheuren"); with those four accepted it is 30 of 996
+  words (3.0%), 1.0% for Kafka and 6.9% for numbers and abbreviations. Repeated differences: `z. B.` and `Goethestr.` garbled, `3. Stock` heard as "drei" or
+  "dritte Stock", `Uhr` missing after `7:45` in five of six takes. The male voice also said an extra "Punkte" before the third line in two
+  of three seeds. The recogniser's own mistakes are in these figures.
+- **Volume.** RMS level over the 39 lines of a voice, standard deviation: female 1.7 dB, male 2.4 dB. The same voices
+  speaking an English translation of the text: 1.5 dB and 2.4 dB. Within one run of the 13 German lines, loudest and
+  quietest were 4.4–9.9 dB apart. No sample clipped. The mean of the three German sentences a volume target is relative
+  to was 0.2 dB (female) and 1.2 dB (male) from the mean of the lines.
+- **Direction words.** One German sentence, four seeds, level and length against no words. English `angry, loud` was
+  louder (+1.8 and +5.0 dB); `sad, quiet` and `whisper` were quieter (−0.7 to −2.5 dB). German `wütend, laut`,
+  `traurig, leise`, `flüsternd` and `schnell, hastig` showed no such change, so there is no German degree vocabulary.
+  Acoustic measures only, on a small sample with large differences between seeds. Neither language's words for speed
+  changed the length much. The recogniser heard none of the direction words spoken. The Director writes its words in
+  the line's language, so for German lines expect them to have little effect.
+
 ## Historical Director model checks
 
 Checked on 2026-12-01 on an M3 Max (48 GB), using local Director 0.8B and 2B copies. The test ran 8 held-out requests of each of six steps
