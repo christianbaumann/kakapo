@@ -17,7 +17,7 @@
 </tr>
 </table>
 
-<p align="center"><a href="#quick-start"><strong>Install Kakapo</strong></a> · <a href="#audio-gallery">Audio gallery</a> · <a href="docs/USAGE.md">Guide</a> · <a href="README_zh-CN.md">中文</a></p>
+<p align="center"><a href="#quick-start"><strong>Install Kakapo</strong></a> · <a href="#audio-gallery">Audio gallery</a> · <a href="docs/USAGE.md">Guide</a> · <a href="https://www.reddit.com/r/kakapoai/">r/kakapoai</a> · <a href="README_zh-CN.md">中文</a></p>
 
 ## Trailer
 
