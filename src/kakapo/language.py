@@ -57,8 +57,10 @@ def detect(text):
     for code, pack in PACKS.items():
         if not any(w in pack.WORDS and w not in pack.WEAK_WORDS for w in words):
             continue
-        hits = sum(w in pack.WORDS or any(c in pack.LETTERS for c in w) for w in words)
-        if hits >= _MIN_HITS and hits >= _MIN_SHARE * len(words) and hits > other:
+        found = [w for w in words if w in pack.WORDS or any(c in pack.LETTERS for c in w)]
+        hits = len(found)
+        # one word said again is no evidence: Polish "ich" is "their"
+        if len(set(found)) >= _MIN_HITS and hits >= _MIN_SHARE * len(words) and hits > other:
             return code
     return None
 

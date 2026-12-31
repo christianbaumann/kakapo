@@ -197,7 +197,8 @@ class EbookTest(unittest.TestCase):
         for line in ("Teil der Gruppe blieb zurück.", "Teil 2 des Plans war einfach.", "Kapitel für Kapitel las er weiter.",
                      "Kapitel 3 handelt von Rosen.", "Erstes Kapitel meines Lebens.", "Prolog ist eine Sprache.",
                      "Vorwort und Nachwort fehlten.",
-                     "Teil 2 Millionen Euro fehlen.", "Kapitel 3 Absatz 2 regelt das.", "Prolog-Programme sind alt."):
+                     "Teil 2 Millionen Euro fehlen.", "Kapitel 3 Absatz 2 regelt das.", "Prolog-Programme sind alt.",
+                     "Teil 3 Prozent", "Teil 2 Millionen Euro", "Kapitel 4 Euro pro Stück"):
             self.assertIsNone(ebook.HEADING.match(line), line)
 
     def test_html_markdown_docx_and_fb2(self):

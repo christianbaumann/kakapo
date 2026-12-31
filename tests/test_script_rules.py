@@ -31,7 +31,8 @@ def test_the_built_in_rules_are_unchanged_without_options():
                                   "Im 20. Jh. Berlins wuchs viel.", "Am 12. Jan. 1870 ging er.", "Am 12. Feb. 1870 ging er.",
                                   "Am 12. Aug. 1870 ging er.", "Am 12. Nov. 1870 ging er.", "Am 12. Septbr. 1870 ging er.",
                                   "Er wohnt in der Hauptstr. 4 oben.", "Dann kam Hr. Meier herein.", "Dann kam Fr. Meier herein.",
-                                  "Das steht in Bd. 12 der Ausgabe."])
+                                  "Das steht in Bd. 12 der Ausgabe.",
+                                  "Er wohnt im 21. Bezirk.", "Wir kommen am 1. Sonntag im Advent.", "Es war der 3. Freitag im Mai."])
 def test_german_abbreviations_and_ordinals_do_not_end_a_sentence(text):
     assert cut(text) == [text]
 
@@ -42,6 +43,8 @@ def test_german_abbreviations_and_ordinals_do_not_end_a_sentence(text):
                                        ("Er ist 12. Maier lacht.", ["Er ist 12.", "Maier lacht."]),
                                        ("Er zahlte 3,50. August kam.", ["Er zahlte 3,50.", "August kam."]),
                                        ("Es war 10:15. April begann.", ["Es war 10:15.", "April begann."]),
+                                       ("Er kam um 12. Montag war frei.", ["Er kam um 12.", "Montag war frei."]),
+                                       ("Wir sehen uns um 18. Sonntag geht nicht.", ["Wir sehen uns um 18.", "Sonntag geht nicht."]),
                                        ("I met Jan. He left.", ["I met Jan.", "He left."]),
                                        ("It took one hr. Then we left.", ["It took one hr.", "Then we left."])])
 def test_a_sentence_ending_in_a_number_still_ends(text, pieces):
@@ -60,6 +63,8 @@ def test_german_text_is_split_by_the_german_rules(text):
 @pytest.mark.parametrize("text, pieces", [
     ("He was in room 12. April was there.", ["He was in room 12.", "April was there."]),
     ("Hij zat in kamer 12. April was er ook.", ["Hij zat in kamer 12.", "April was er ook."]),
+    ("Säg åt dem att han bor i rum 12. April är för tidigt för det här.",
+     ["Säg åt dem att han bor i rum 12.", "April är för tidigt för det här."]),
     ("We walked on Main str. Then we left.", ["We walked on Main str.", "Then we left."])])
 def test_other_languages_get_no_german_rules(text, pieces):
     rules = script.Rules.of({"line_length": [20, 20]})

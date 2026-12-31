@@ -13,6 +13,12 @@ GERMAN = [
     "Wir sehen uns dann am Bahnhof, oder?",
     "DAS IST NICHT GUT, UND DU WEISST ES.",
     unicodedata.normalize("NFD", "Die Tür fällt ins Schloss, und es ist still."),
+    "Das ist nicht gut.",
+    "Wo ist der Bahnhof?",
+    "Wir sind schon da.",
+    "Ein Kaffee, bitte.",
+    "Kann ich mit Karte zahlen?",
+    "Er hat heute keine Zeit für uns.",
 ]
 
 MIXED_GERMAN = [
@@ -47,6 +53,22 @@ NOT_GERMAN = [
     "Wéi geet et dir? Mir geet et gutt, merci.",
     "他说 ich bin nicht da。",
     "12, 13, 14.",
+    # words German shares: dem, sind, das, ein, bei, seine, kann
+    "Säg åt dem att han bor i rum 12. April är för tidigt för det här, för vädret är dåligt.",
+    "Vi träffade dem på torget i går. De sade att vädret hade varit dåligt hela våren och att båten inte gick förrän "
+    "på lördag. Då fick vi vänta, äta något och gå en lång promenad längs ån innan det blev mörkt. Säg åt dem att "
+    "nyckeln ligger under den blå krukan bredvid dörren.",
+    "Me läst sind homme, sest väljas on külm öö.",
+    "Jeg så dem, men de så ikke mig. Er du sikker på, at de sind er rolige?",
+    "Eg har ein gammal båt som ligg nede ved fjorden. Kvar vår må eg skrape og måle han, og då kjem ein nabo og "
+    "hjelper meg. Me kann ikkje ro ut før isen er borte, men når sola kjem, fiskar me heile kvelden og et ute.",
+    "Ein dag kann ein få sjå ein ørn.",
+    "A casa das flores fica no alto das montanhas.",
+    "Che bei fiori, che bei colori!",
+    "Si tú das las gracias, él te das un abrazo.",
+    "La Seine traverse Paris; la Seine est très belle.",
+    "Das Kapital and Das Boot.",
+    "Ich dom i ich ogród są duże. Ich dzieci się bawią.",  # Polish "ich": their
     "",
     None,
 ]

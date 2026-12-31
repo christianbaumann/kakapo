@@ -8,15 +8,24 @@ CAPITALISED_ABBREVIATIONS = frozenset({"Hr", "Fr"})  # Herr, Frau; "hr." is an h
 ORDINAL_NOUNS = re.compile(
     r"(?:Januar|Jänner|Februar|Feber|März|Merz|April|Mai|Juni|Junius|Juli|Julius|August|September|Septbr|Oktober|October|November|Dezember|December"
     r"|Jan|Feb|Febr|Aug|Sept|Okt|Nov|Dez|Jh|Jahrh|Jahrhunderts?|Jahrtausends?|Jahrzehnts?|Stock|Stockwerk|Etage|Kapitels?|Teil|Band|Akt|Szene|Auflage|Dynastie|Lebensjahre"
-    r"|Mal|Male|Klasse|Grad|Weltkriegs?|\w*(?:[Jj]ahr(?:es)?|[Tt]ag(?:es)?|[Kk]ompa(?:g)?nie|[Bb]ataillons?|[Rr]egiments?|[Dd]ivision|[Aa]rmee(?:korps)?))\b")
+    r"|Mal|Male|Klasse|Grad|Bezirks?|Weltkriegs?|\w*(?:[Jj]ahr(?:es)?|[Tt]ag(?:es)?|[Kk]ompa(?:g)?nie|[Bb]ataillons?|[Rr]egiments?|[Dd]ivision|[Aa]rmee(?:korps)?))\b")
+
+_WEEKDAY = re.compile(r"(?:Montag|Dienstag|Donnerstag|Freitag|Samstag|Sonnabend|Sonntag)\b")
+_MOST_WEEKDAYS = 5  # a month has no sixth Friday, so "um 12. Montag war frei." ends at the time
 
 PRONOUNS = frozenset({"ich", "mich", "dich", "du", "er", "es", "sie", "mir", "dir", "ihn", "ihm", "ihr", "ihnen", "wir", "uns", "euch"})
 FIRST_PERSON = ("ich", "mich", "mir")
 
 
 def _ordinal(before):
-    """True when before ends in a one or two digit number that is not the end of "3,50" or "10:15"."""
-    return bool(re.search(r"(?<![\w.])(?<!\d[,:])\d{1,2}$", before))
+    """The one or two digit number before ends in, when it is not the end of "3,50" or "10:15", else None."""
+    return re.search(r"(?<![\w.])(?<!\d[,:])\d{1,2}$", before)
+
+
+def _counted(before, after):
+    """True when before ends in an ordinal and after starts with a noun it counts."""
+    number = _ordinal(before)
+    return bool(number and ORDINAL_NOUNS.match(after)) and not (_WEEKDAY.match(after) and int(number.group()) > _MOST_WEEKDAYS)
 
 
 def joins(before, after):
@@ -24,18 +33,19 @@ def joins(before, after):
     "Hr.", "Hauptstr.", "Jan." in "12. Jan." (alone it is a name), and an ordinal before its noun."""
     found = re.search(r"[\w.]+$", before)
     word = found.group() if found else ""
-    return (word in CAPITALISED_ABBREVIATIONS or len(word) > 3 and word.lower().endswith("str")
-            or word == "Jan" and before.endswith(". Jan") and _ordinal(before.removesuffix(". Jan"))
-            or _ordinal(before) and bool(ORDINAL_NOUNS.match(after)))
+    return bool(word in CAPITALISED_ABBREVIATIONS or len(word) > 3 and word.lower().endswith("str")
+                or word == "Jan" and before.endswith(". Jan") and _ordinal(before.removesuffix(". Jan"))
+                or _counted(before, after))
 
 
 _ORDINAL_WORD = r"(?:erst|zweit|dritt|viert|fünft|sechst|siebte|siebent|acht|neunt|zehnt|elft|zwölft|\w+zehnt|\w+(?:zig|ßig)st)e?[rs]"
 _NUMBER = r"(?:[0-9]+|[ivxlc]+)(?!\w)"
+_AMOUNT = r"(?:Prozent|Millionen|Million|Milliarden|Milliarde|Tausend|Euro|Grad)(?!\w)"  # "Teil 3 Prozent" counts, it names nothing
 _TITLE = r"(?:\s*[.:–—]|\s+-)\s*\S.{0,30}"  # "Prolog-Programme" is a compound, no title
 # A title follows punctuation, or starts with a capital and ends without a full stop: German nouns have capitals, so prose
 # ("Teil der Gruppe", "Teil 2 Millionen Euro fehlen.") is no heading
 CHAPTER_HEADING = (rf"(?:(?:kapitel|teil)\s+{_NUMBER}|{_ORDINAL_WORD}\s+(?:kapitel|teil))"
-                   rf"(?:{_TITLE}|\s+(?-i:[A-ZÄÖÜ„»]).{{0,30}}(?<![.,;])|[.:])?"
+                   rf"(?:{_TITLE}|\s+(?!{_AMOUNT})(?-i:[A-ZÄÖÜ„»]).{{0,30}}(?<![.,;])|[.:])?"
                    rf"|(?:prolog|epilog|vorwort)(?:{_TITLE}|[.:])?")
 VOLUME_HEADING = rf"teil\s+{_NUMBER}|{_ORDINAL_WORD}\s+teil\b"
 
@@ -46,6 +56,7 @@ ein eine einem einen einer etwas für gegen geht gibt habe haben hatte heute ich
 keine können mein meine mich mir mit muss möchte nach nein nicht nichts noch nur oder ohne sagte schon sehr seine
 sich sie sind sollte uns und über weil wenn wieder wir wird wollte wurde zu zum zur zwischen
 """.split())
-# Also used by Danish, Dutch or Luxembourgish, or joining names: they count, but never decide without another word.
-WEAK_WORDS = frozenset("der dir doch mir mit noch und".split())
+# Also words or names in Scandinavian, Estonian, Luxembourgish, Romance or English-title text ("dem", "sind", "kann",
+# "das", "bei", "La Seine", "Das Kapital"): they count, but never decide without another word.
+WEAK_WORDS = frozenset("bei das dem der dir doch ein kann mir mit noch seine sind und".split())
 LETTERS = "äöüß"  # names have them too, so they only add to a German word
