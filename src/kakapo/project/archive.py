@@ -8,8 +8,9 @@
 
 write() includes every artifact the project refers to (clip takes and the reference) and, following `inputs`, every
 artifact those were made from that is still in the store, so a take's history stays inspectable. An input that is no
-longer in the store is only named (archive.json "artifacts" -> "named"). takes="chosen" keeps only each clip's chosen
-take: such a clip is written with takes=[that key] and chosen=0, so it opens as a clip that has one take.
+longer in the store is only named (archive.json "artifacts" -> "named"). A take or a reference that cannot be included
+is refused: the file could not be opened again. takes="chosen" keeps only each clip's chosen take: such a clip is
+written with takes=[that key] and chosen=0, so it opens as a clip that has one take.
 
 read() opens an archive as a new project (a new id) and refuses, with one plain sentence, anything it should not take;
 when it refuses, nothing is left in the store. What the sender decided is not taken as the receiver's: the records'
@@ -17,6 +18,8 @@ when it refuses, nothing is left in the store. What the sender decided is not ta
 marked `received` (the model it names can only restrict it; its rights are stated again here), the project's
 attestations are dropped and its `remote` is false. duplicate() copies a project in place, sharing its artifacts and
 keeping all of that (it is the same person on the same computer).
+
+summary() counts what write() would include without writing anything; both take it from _contents().
 
 Standard library only."""
 from __future__ import annotations
@@ -96,18 +99,18 @@ def _plugin_of(rec: dict) -> tuple[str, str | None] | None:
     return plugin, (str(version) if version is not None else None)
 
 
-def write(project_id: str, store: ProjectStore, artifacts: ArtifactStore, out_path, takes: str = "all") -> dict:
-    """Write project `project_id` as an archive at out_path (written whole, then moved into place). Returns the facts
-    that are archive.json, plus "path"."""
+def _contents(p: Project, artifacts: ArtifactStore, takes: str) -> tuple[dict, dict, list, int]:
+    """What an archive of `p` holds: the project as it is written (its paths still in it), the record of every artifact
+    that goes in by key, the keys that are only named, and the size of the artifacts in bytes."""
     if takes not in ("all", "chosen"):
         raise ArchiveError("Takes must be all or chosen.")
-    p = store.load(project_id)
     doc = p.to_dict()
     if takes == "chosen":
         for cid, c in doc["clips"].items():
             k = p.clips[cid].take
             c["takes"], c["chosen"] = ([k] if k else []), 0
-            c.get("checks", {}).pop("transcript_history", None)
+            if "transcript_history" in c.get("checks", {}):
+                c["checks"] = {name: value for name, value in c["checks"].items() if name != "transcript_history"}
 
     refs = []
     ref = doc.get("reference")
@@ -116,39 +119,82 @@ def write(project_id: str, store: ProjectStore, artifacts: ArtifactStore, out_pa
     for c in doc["clips"].values():
         refs.extend(k for k in c.get("takes") or [] if k)
     refs = list(dict.fromkeys(refs))
-    for k in refs:
-        if not artifacts.exists(k):
-            raise ArchiveError(f"This project refers to artifact {k}, which is not in the store, so it cannot be archived.")
 
-    included, named, records = [], [], {}
+    named, records, total = [], {}, 0
     queue = list(refs)
     while queue:
         k = queue.pop(0)
         if k in records or k in named:
             continue
-        if not artifacts.exists(k):
-            named.append(k)
-            continue
         try:
-            records[k] = artifacts.record(k)
-            artifacts.path(k)
-        except KeyError:
-            records.pop(k, None)
+            record = artifacts.record(k)
+            size = artifacts.path(k).stat().st_size
+        except (KeyError, OSError):
             named.append(k)
             continue
-        included.append(k)
-        queue.extend(i for i in records[k].get("inputs") or [] if isinstance(i, str))
+        records[k] = record
+        total += size
+        queue.extend(i for i in record.get("inputs") or [] if isinstance(i, str))
+    # An input may be gone, but a file without a take or a video the project plays could not be opened again.
+    if any(k not in records for k in refs):
+        raise ArchiveError(_missing(p, doc, records))
+    return doc, records, named, total
+
+
+def _missing(p: Project, doc: dict, records) -> str:
+    """Why `doc` cannot be archived, for the person whose project it is: no names, as a summary's error says it too."""
+    if (key := (doc.get("reference") or {}).get("artifact")) and key not in records:
+        return ("The video of this project is missing or cannot be read. "
+                "Restore its file from a backup or replace the video, then try again.")
+    if used := sum(bool(c.take) and c.take not in records for c in p.clips.values()):
+        one = used == 1
+        return (f"The audio of {used} {'clip' if one else 'clips'} is missing or cannot be read. "
+                f"Restore {'its file' if one else 'their files'} from a backup or remove {'that clip' if one else 'those clips'}, then try again.")
+    n = sum(k not in records for k in {k for c in doc["clips"].values() for k in c.get("takes") or [] if k})
+    return (f"{n} alternate {'take is' if n == 1 else 'takes are'} missing or cannot be read. "
+            "Keep only the takes in use, or remove what is missing, then try again.")
+
+
+def _counts(doc: dict, included) -> dict:
+    return {"tracks": len(doc["tracks"]), "clips": len(doc["clips"]),
+            "takes": sum(len(c.get("takes") or []) for c in doc["clips"].values()), "artifacts": len(included)}
+
+
+def _is_video(record: dict) -> bool:
+    kind = MEDIA_TYPES.get(str(record.get("ext") or "").lower(), "")
+    return kind.startswith("video/") or kind == "application/mxf"
+
+
+def summary(p: Project, artifacts: ArtifactStore, takes: str = "all") -> dict:
+    """What write() would put in an archive of `p`, in numbers only: no names, text or keys. Writes nothing. `video` is
+    also true for a video that is no longer the project's reference but that one of its recordings was made from."""
+    doc, records, _, total = _contents(p, artifacts, takes)
+    counts = _counts(doc, records)
+    ref = doc.get("reference") or {}
+    return {"tracks": counts["tracks"], "clips": counts["clips"], "takes": counts["takes"], "files": counts["artifacts"],
+            "bytes": total, "video": bool(ref.get("artifact") and (ref.get("kind") or "video") == "video")
+            or any(_is_video(r) for r in records.values())}
+
+
+def write(project_id: str, store: ProjectStore, artifacts: ArtifactStore, out_path, takes: str = "all") -> dict:
+    """Write project `project_id` as an archive at out_path (written whole, then moved into place). Returns the facts
+    that are archive.json, plus "path"."""
+    return write_snapshot(store.load(project_id), store.workspace, artifacts, out_path, takes)
+
+
+def write_snapshot(p: Project, workspace: Path, artifacts: ArtifactStore, out_path, takes: str = "all") -> dict:
+    """Export the exact project snapshot reviewed by the caller without locking the store during media I/O."""
+    doc, records, named, total = _contents(p, artifacts, takes)
+    included = list(records)
 
     treated: set = set()
-    roots = (str(store.workspace.resolve()), str(store.workspace))
+    roots = (str(workspace.resolve()), str(workspace))
     doc = _strip_paths(doc, "project", treated, roots)
     plugins: dict = {}
-    total = 0
     clean = {}
     for k in included:
         rec = _strip_paths(records[k], "record", treated, roots)
         clean[k] = rec
-        total += artifacts.path(k).stat().st_size
         pv = _plugin_of(rec)
         if pv:
             entry = plugins.setdefault(pv, {"id": pv[0], "version": pv[1], "licence": []})
@@ -158,9 +204,7 @@ def write(project_id: str, store: ProjectStore, artifacts: ArtifactStore, out_pa
 
     facts = {"format": FORMAT, "made": now_iso(), "app": {"name": "Kakapo", "version": _app_version()},
              "takes": takes, "project": {"id": p.id, "name": p.name, "kind": p.kind},
-             "counts": {"tracks": len(doc["tracks"]), "clips": len(doc["clips"]),
-                        "takes": sum(len(c.get("takes") or []) for c in doc["clips"].values()),
-                        "artifacts": len(included), "named": len(named)},
+             "counts": {**_counts(doc, included), "named": len(named)},
              "bytes": total, "artifacts": {"included": included, "named": named},
              "plugins": sorted(plugins.values(), key=lambda e: (e["id"], e["version"] or "")),
              "paths_treated": sorted(treated)}
@@ -435,4 +479,4 @@ def archive_name(project_name: str) -> str:
     return (safe_title(project_name) or "Project") + SUFFIX
 
 
-__all__ = ["ArchiveError", "FORMAT", "MAX_ENTRY", "MAX_TOTAL", "archive_name", "duplicate", "read", "write"]
+__all__ = ["ArchiveError", "FORMAT", "MAX_ENTRY", "MAX_TOTAL", "archive_name", "duplicate", "read", "summary", "write"]

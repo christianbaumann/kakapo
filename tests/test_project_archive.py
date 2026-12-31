@@ -5,6 +5,7 @@ import io
 import json
 import os
 import unittest
+import unittest.mock
 import zipfile
 
 import numpy as np
@@ -410,6 +411,162 @@ class ArchiveApiTest(ArchiveCase):
         self.assertEqual(r.json()["name"], "Interview clean-up 3")
         self.err(self.client.post("/api/projects/p-nope/duplicate"), 404)
         self.err(self.client.post(f"/api/projects/{pid}/duplicate", content=b"[1]"), 400)
+
+    def summary(self, pid, takes="chosen"):
+        r = self.client.get(f"/api/projects/{pid}/archive/summary?takes={takes}")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        return r.json()
+
+    def exported(self, pid, takes, expected):
+        """The same numbers, counted from the entries of the file itself and not from what the exporter says of them."""
+        r = self.client.get(f"/api/projects/{pid}/archive?takes={takes}&expected={expected}")
+        self.assertEqual(r.status_code, 200, r.text)
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            doc = json.loads(z.read("project.json"))
+            media = [i for i in z.infolist() if i.filename.startswith("artifacts/") and not i.filename.endswith(".json")]
+        return {"tracks": len(doc["tracks"]), "clips": len(doc["clips"]),
+                "takes": sum(len(c["takes"]) for c in doc["clips"].values()), "files": len(media),
+                "bytes": sum(i.file_size for i in media), "video": any(i.filename.endswith(".mp4") for i in media)}
+
+    def test_summary_counts_what_the_file_holds(self):
+        pid = self.build()
+        seen = {}
+        for takes in ("all", "chosen"):
+            with self.subTest(takes):
+                seen[takes] = got = self.summary(pid, takes)
+                expected = got.pop("revision")
+                self.assertEqual(got, self.exported(pid, takes, expected))
+                self.assertIs(got["video"], True)
+        self.assertEqual((seen["all"]["takes"], seen["all"]["files"]), (6, 7))
+        # choosing take 2 leaves out take 1, take 3 and the recording take 3 was made from
+        self.assertEqual((seen["chosen"]["takes"], seen["chosen"]["files"]), (4, 4))
+        self.assertLess(seen["chosen"]["bytes"], seen["all"]["bytes"])
+        self.assertEqual(self.client.get(f"/api/projects/{pid}/archive/summary").json()["files"], 7)  # all, as the file
+
+    def test_summary_counts_the_full_recording_behind_a_chosen_take(self):
+        pid = self.build()
+        before = self.summary(pid)
+        self.store.change_clip(pid, self.c3, chosen=2)
+        after = self.summary(pid)
+        self.assertEqual((after["takes"], after["files"]), (4, before["files"] + 1))
+        self.assertEqual({k: v for k, v in after.items() if k != "revision"}, self.exported(pid, "chosen", after["revision"]))
+
+    def test_summary_says_a_removed_video_still_goes_along(self):
+        pid = self.store.create("Film").id
+        self.assertEqual(self.summary(pid) | {"revision": ""},
+                         {"tracks": 0, "clips": 0, "takes": 0, "files": 0, "bytes": 0, "video": False, "revision": ""})
+        track = self.store.add_track(pid, "Sound")[1].id
+        self.store.add_clip(pid, track, [self.art.put_bytes(wav_bytes(), "wav")], start_s=0.0)
+        self.assertIs(self.summary(pid)["video"], False)
+        film = self.art.put_bytes(b"a film", "mp4")
+        sound = self.art.put_bytes(wav_bytes(0.5, 900), "wav", inputs=[film])  # as an imported video leaves them
+        self.store.add_clip(pid, track, [sound], start_s=1.0)
+        self.assertIsNone(self.store.load(pid).reference)
+        got = self.summary(pid)
+        self.assertIs(got["video"], True)
+        self.assertEqual({k: v for k, v in got.items() if k != "revision"}, self.exported(pid, "chosen", got["revision"]))
+
+    def test_summary_keeps_to_numbers_and_writes_nothing(self):
+        pid = self.build()
+        self.store.change(pid, name="Private name")
+
+        def files():
+            return {(f, os.path.getsize(f)) for d, _, names in os.walk(self.ws) for f in (os.path.join(d, n) for n in names)}
+        before = files()
+        with unittest.mock.patch.object(archive.zipfile, "ZipFile", side_effect=AssertionError("no archive")):
+            r = self.client.get(f"/api/projects/{pid}/archive/summary?takes=chosen")
+        self.assertEqual(files(), before)
+        got = r.json()
+        self.assertEqual({k: type(v) for k, v in got.items()},
+                         {"tracks": int, "clips": int, "takes": int, "files": int, "bytes": int, "video": bool, "revision": str})
+        self.assertRegex(got["revision"], "^[0-9a-f]{64}$")
+        for private in ("Private", "speech", "clip.mp4", "hello", self.k1):
+            self.assertNotIn(private, r.text)
+
+    def test_summary_revision_guards_the_download(self):
+        pid = self.build()
+        old = self.summary(pid)["revision"]
+        self.assertEqual(old, self.summary(pid, "all")["revision"])  # of the project, whichever takes are kept
+        self.store.change_clip(pid, self.c3, gain_db=2.0)
+        self.err(self.client.get(f"/api/projects/{pid}/archive?takes=chosen&expected={old}"), 409)
+        new = self.summary(pid)["revision"]
+        self.assertNotEqual(new, old)
+        self.exported(pid, "chosen", new)
+
+    def test_summary_of_edited_transcripts_does_not_change_the_revision(self):
+        pid = self.build()
+        p = self.store.load(pid)
+        p.clips[self.c3].checks = {"transcript_history": {self.takes[0]: {"text": "an unused take"}}, "transcript": {"text": "x"}}
+        self.store.save(p)
+        got = self.summary(pid)
+        self.assertEqual(self.summary(pid, "all")["revision"], got["revision"])
+        r = self.client.get(f"/api/projects/{pid}/archive?takes=chosen&expected={got['revision']}")
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            self.assertEqual(json.loads(z.read("project.json"))["clips"][self.c3]["checks"], {"transcript": {"text": "x"}})
+
+    def refuses(self, pid, takes, says):
+        """The summary and the file are refused for the same reason, which names nothing of the project's."""
+        for route in ("archive/summary", "archive"):
+            with self.subTest(route=route, takes=takes):
+                r = self.client.get(f"/api/projects/{pid}/{route}?takes={takes}")
+                self.err(r, 400)
+                self.assertIn(says, r.json()["detail"])
+                for private in ("speech", "clip.mp4", "Interview", self.ws, self.k1, self.video, *self.takes):
+                    self.assertNotIn(private, r.text)
+        self.assertEqual(os.listdir(os.path.join(self.ws, "studio", "tmp")), [])
+
+    def test_summary_refuses_what_the_download_refuses(self):
+        pid = self.build()
+        self.err(self.client.get(f"/api/projects/{pid}/archive/summary?takes=some"), 400)
+        self.err(self.client.get("/api/projects/p-nope/archive/summary"), 404)
+
+    def check_missing_take(self, gone):
+        pid = self.build()
+        os.unlink(gone(self.k2))
+        for takes in ("all", "chosen"):
+            self.refuses(pid, takes, "The audio of 1 clip is missing or cannot be read. Restore its file from a backup or remove")
+        os.unlink(gone(self.k1))  # two clips play this one
+        self.refuses(pid, "chosen", "The audio of 3 clips is missing or cannot be read. Restore their files")
+
+    def test_a_take_in_use_without_its_file_is_refused(self):
+        self.check_missing_take(self.art.path)
+
+    def test_a_take_in_use_without_its_record_is_refused(self):
+        self.check_missing_take(self.art.record_path)
+
+    def test_a_missing_alternate_take_is_refused_only_with_every_take(self):
+        pid = self.build()
+        os.unlink(self.art.path(self.takes[0]))
+        self.refuses(pid, "all", "1 alternate take is missing or cannot be read. Keep only the takes in use")
+        got = self.summary(pid)
+        self.assertEqual({k: v for k, v in got.items() if k != "revision"}, self.exported(pid, "chosen", got["revision"]))
+
+    def test_a_missing_video_is_refused(self):
+        pid = self.build()
+        os.unlink(self.art.path(self.video))
+        for takes in ("all", "chosen"):
+            self.refuses(pid, takes, "The video of this project is missing or cannot be read.")
+        self.store.set_reference(pid, None)
+        self.assertIs(self.summary(pid)["video"], False)
+
+    def check_missing_input(self, gone):
+        pid = self.build()
+        files = self.summary(pid, "all")["files"]
+        os.unlink(gone(self.source))
+        got = self.summary(pid, "all")
+        self.assertEqual(got["files"], files - 1)
+        self.assertEqual({k: v for k, v in got.items() if k != "revision"}, self.exported(pid, "all", got["revision"]))
+        facts = self.write(pid)
+        self.assertEqual(set(facts["artifacts"]["named"]), {MISSING, self.source})
+        other = ProjectStore(os.path.join(self.ws, "other"))
+        self.assertEqual(len(other.load(archive.read(facts["path"], other, other.artifacts)).clips), 4)
+
+    def test_an_input_without_its_file_is_only_named(self):
+        self.check_missing_input(self.art.path)
+
+    def test_an_input_without_its_record_is_only_named(self):
+        self.check_missing_input(self.art.record_path)
 
 
 if __name__ == "__main__":

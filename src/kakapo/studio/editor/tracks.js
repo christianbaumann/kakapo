@@ -11,6 +11,7 @@ function pjRender() {
   $("pjplay").disabled = !has && !picture;
   $("pjexport").disabled = !has;
   $("pj-mp4").hidden = !picture;
+  $("pjshare").disabled = !p;
   $("pjmore").disabled = !p;
   $("pjaddbtn").hidden = !PJ.intents; $("pjaddbtn").disabled = !p; $("pjzout").disabled = PJ.zoom <= 1 || (!has && !picture); $("pjzin").disabled = !has && !picture;
   $("pjinspbtn").setAttribute("aria-pressed", document.body.classList.contains("insp"));

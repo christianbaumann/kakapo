@@ -1120,3 +1120,23 @@ html.macapp.glass #toast { border-radius: 18px; }
 #pjlink .sh-foot { flex-wrap: wrap; }
 #pjlink-status:empty { display: none; }
 #pjlink-review p { margin: 12px 0 0; }
+
+/* Keep Share visible as an icon when the inspector or assistant narrows the timeline. */
+#pjshare, #pjshare .lbl { color:var(--accent-text); }
+@container (max-width:760px) { #pjshare .lbl { display:none; } }
+#pjshare-sheet { width:min(480px, calc(100vw - 32px)); }
+#pjshare-sheet [hidden] { display:none !important; }
+#pjshare-name { overflow-wrap:anywhere; }
+#pjshare-sheet .sh-body { gap:18px; padding-block:14px 18px; }
+#pjshare-sheet section + section { border-top:1px solid var(--sep); padding-top:16px; }
+#pjshare-sheet h3 { font-size:13px; font-weight:600; margin:0 0 8px; }
+#pjshare-sheet section p { color:var(--label2); line-height:1.45; font-size:12px; margin:8px 0 0; }
+#pjshare-sheet section p:empty { display:none; }
+#pjshare-sheet .pjshare-row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+#pjshare-url { flex:1 1 190px; min-width:0; }
+#pjshare-result { margin-top:6px; }
+#pjshare-counts { font-size:12px; font-weight:500; }
+#pjshare-media { margin-top:3px; }
+#pjshare-sheet section p.warn { color:var(--orange); }
+#pjshare-sheet .gr { flex-wrap:wrap; }
+#pjshare-sheet .glabel { flex-basis:155px; }

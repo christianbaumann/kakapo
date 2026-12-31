@@ -14,13 +14,51 @@
   </form>
   <input type="file" id="openprojfile" accept=".vsproj,application/zip" hidden>
 </dialog>
+<dialog id="pjshare-sheet" aria-labelledby="pjshare-title">
+  <div class="sh-head">
+    <h2 id="pjshare-title" data-i18n>Share project</h2>
+    <p id="pjshare-name" dir="auto"></p>
+  </div>
+  <div class="sh-body">
+    <section aria-labelledby="pjshare-file">
+      <h3 id="pjshare-file" data-i18n>Editable copy</h3>
+      <div class="group">
+        <div class="gr">
+          <div class="glabel">
+            <div id="pjshare-counts" role="status"></div>
+            <span id="pjshare-media" class="hint"></span>
+          </div>
+          <button class="btn primary" id="pjshare-save" disabled data-i18n>Save .vsproj</button>
+        </div>
+        <div class="gr">
+          <label for="pjshare-all" data-i18n>Include alternate takes</label>
+          <input type="checkbox" id="pjshare-all">
+        </div>
+      </div>
+      <p data-i18n>Check before sending. Even trimmed clips can include full recordings, prompts and notes.</p>
+      <p id="pjshare-changed" class="warn" role="status" hidden data-i18n>The project changed. Review the updated details and save again.</p>
+      <p id="pjshare-large" class="warn" hidden data-i18n>This file may exceed the 512 MiB link limit. You can send it directly.</p>
+    </section>
+    <section aria-labelledby="pjshare-link">
+      <h3 id="pjshare-link" data-i18n>Share a link</h3>
+      <p id="pjshare-help" data-i18n>Host the file yourself, then paste its direct HTTPS address. Anyone with the link can download it. Kakapo uploads nothing.</p>
+      <div class="pjshare-row">
+        <input type="url" id="pjshare-url" class="field" aria-label="Hosted project URL" aria-describedby="pjshare-help" data-i18n-aria placeholder="https://example.org/project.vsproj" autocomplete="off" spellcheck="false" autocapitalize="none">
+        <button class="btn" id="pjlink-copy" disabled data-i18n>Copy link</button>
+      </div>
+      <p role="status" id="pjshare-status"></p>
+      <input id="pjshare-result" class="field" aria-label="Project link" data-i18n-aria readonly hidden>
+    </section>
+  </div>
+  <div class="sh-foot"><button class="btn" id="pjshare-close" autofocus data-i18n>Done</button></div>
+</dialog>
 <dialog id="pjlink" aria-labelledby="pjlink-title" style="width:min(520px,calc(100vw - 32px))">
   <div class="sh-head">
     <h2 id="pjlink-title" data-i18n>Open a shared project</h2>
-    <p id="pjlink-help" data-i18n>Paste a Kakapo link or a direct HTTPS link to a .vsproj file. To share your own project, host the file first and paste its URL here.</p>
+    <p id="pjlink-help" data-i18n>Paste a shared link or a direct HTTPS link to a .vsproj file.</p>
   </div>
   <div class="sh-body">
-    <input type="text" class="field" id="pjlink-url" autocomplete="off" spellcheck="false" maxlength="6176" aria-label="Project link" data-i18n-aria>
+    <input type="text" class="field" id="pjlink-url" autocomplete="off" spellcheck="false" maxlength="6190" aria-label="Project link" data-i18n-aria>
     <div id="pjlink-review" hidden>
       <strong id="pjlink-host" style="display:block;overflow-wrap:anywhere"></strong>
       <bdi id="pjlink-file" style="display:block;overflow-wrap:anywhere"></bdi>
@@ -33,7 +71,6 @@
   <div class="sh-foot">
     <button class="btn" id="pjlink-cancel" autofocus data-i18n>Cancel</button>
     <span class="sp"></span>
-    <button class="btn" id="pjlink-copy" data-i18n>Copy Kakapo link</button>
     <button class="btn primary" id="pjlink-next" data-i18n>Review link</button>
     <button class="btn primary" id="pjlink-go" hidden data-i18n>Download and open</button>
   </div>

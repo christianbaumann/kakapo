@@ -280,23 +280,10 @@ pjOnResize($("pjtl"), () => { if (pjShown() && PJ.p) pjTimeline(); });
   const cancel = $("pjlink-cancel"), go = $("pjlink-go");
   let offered = null, pending = null;
   const invalid = () => t("Use a direct public HTTPS link to a .vsproj file.");
-  function parse(raw) {
-    if (!raw || raw.length > 6176 || /[^!-~]/.test(raw)) return null;
-    try {
-      const wrapped = /^kakapo:\/\/open\/?\?url=((?:[a-z0-9\-_.!~*'()]|%[0-9a-f]{2})+)$/i.exec(raw);
-      const url = wrapped ? decodeURIComponent(wrapped[1]) : raw;
-      if (url.length > 2048 || /[^!-~]/.test(url)) return null;
-      const found = /^https:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::443)?)\/((?:[a-z0-9\-._~!$&'()*+,;=:@/]|%[0-9a-f]{2})*(?<!\/)\.vsproj)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i.exec(url);
-      if (!found) return null;
-      const host = new URL(url).host;
-      if (host !== found[1].toLowerCase().replace(/:443$/, "")) return null;
-      return {url, host, path: "/" + found[2], file: found[2].split("/").pop()};
-    } catch { return null; }
-  }
   function show(value) {
     offered = value;
     status.textContent = input.value = "";
-    for (const el of [input, $("pjlink-help"), $("pjlink-copy"), $("pjlink-next")]) el.hidden = !!value;
+    for (const el of [input, $("pjlink-help"), $("pjlink-next")]) el.hidden = !!value;
     go.hidden = $("pjlink-review").hidden = !value;
     go.disabled = false;
     $("pjlink-host").textContent = value?.host || "";
@@ -310,23 +297,16 @@ pjOnResize($("pjtl"), () => { if (pjShown() && PJ.p) pjTimeline(); });
     const hash = location.hash;
     if (!hash.startsWith("#open=")) return;
     history.replaceState(history.state, "", location.pathname + location.search);
-    if (sheet.open || pending) { toast(t("Finish reviewing the current project before opening another link.")); return; }
-    const value = parse("kakapo://open?url=" + hash.slice(6));
+    if (sheet.open || $("pjshare-sheet").open || pending) { toast(t("Finish reviewing the current project before opening another link.")); return; }
+    const value = projectLink.parse("kakapo://open?url=" + hash.slice(6));
     if (value) show(value);
     else toast(invalid());
   }
   $("pjlink-open").addEventListener("click", () => { $("newprojsheet").close(); show(null); });
   $("pjlink-next").addEventListener("click", () => {
-    const value = parse(input.value.trim());
+    const value = projectLink.parse(input.value.trim());
     if (value) show(value);
     else status.textContent = invalid();
-  });
-  $("pjlink-copy").addEventListener("click", async () => {
-    const value = parse(input.value.trim());
-    if (!value) { status.textContent = invalid(); return; }
-    const link = "kakapo://open?url=" + encodeURIComponent(value.url);
-    try { await navigator.clipboard.writeText(link); status.textContent = t("Project link copied."); }
-    catch { input.value = link; input.select(); }
   });
   $("pjlink-cancel").addEventListener("click", () => sheet.close());
   sheet.addEventListener("close", () => {

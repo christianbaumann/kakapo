@@ -1,6 +1,9 @@
 """A project as one file, over HTTP: make_router(workspace) gives
 
     GET  /api/projects/{id}/archive?takes=all|chosen   the .vsproj file, as a download named for the project
+    GET  /api/projects/{id}/archive/summary?takes=...  what that file would hold, in numbers: {tracks, clips, takes, files,
+                                                       bytes, video, revision}; the route above takes the revision as
+                                                       `expected` and answers 409 when the project has changed since
     POST /api/projects/open-archive                    multipart `file`; answers the new project as GET /api/projects/{id}
     POST /api/projects/{id}/duplicate                  {name?}; answers the copy the same way
 
@@ -13,7 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -46,17 +49,12 @@ def make_router(workspace, store: ProjectStore | None = None) -> APIRouter:
         if takes not in ("all", "chosen"):
             raise HTTPException(400, "Takes must be all or chosen.")
         p = project_call(store.load, pid)
+        if expected is not None and expected != revision(p.to_dict()):
+            raise HTTPException(409, "The project changed. Request a new archive.")
         d = tempfile.mkdtemp(dir=tmp_root())
         out = os.path.join(d, "project" + archive.SUFFIX)
         try:
-            if expected is None:
-                project_call(archive.write, pid, store, artifacts, out, takes=takes)
-            else:
-                with store.lock:
-                    p = project_call(store.load, pid)
-                    if expected != revision(p.to_dict()):
-                        raise HTTPException(409, "The project changed. Request a new archive.")
-                    project_call(archive.write, pid, store, artifacts, out, takes=takes)
+            project_call(archive.write_snapshot, p, store.workspace, artifacts, out, takes=takes)
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
             raise
@@ -65,6 +63,13 @@ def make_router(workspace, store: ProjectStore | None = None) -> APIRouter:
         return FileResponse(out, media_type="application/octet-stream", filename=archive.archive_name(p.name),
                             headers={"X-Content-Type-Options": "nosniff"},
                             background=BackgroundTask(shutil.rmtree, d, ignore_errors=True))
+
+    @router.get("/api/projects/{pid}/archive/summary")
+    def summary(pid: str, response: Response, takes: str = "all"):
+        p = project_call(store.load, pid)
+        seen = revision(p.to_dict())
+        response.headers["Cache-Control"] = "no-store"
+        return {**project_call(archive.summary, p, artifacts, takes=takes), "revision": seen}
 
     @router.post("/api/projects/open-archive")
     def open_archive(file: UploadFile | None = File(None)):
