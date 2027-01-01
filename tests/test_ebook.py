@@ -193,12 +193,39 @@ class EbookTest(unittest.TestCase):
             chapters = ebook.chapters_from_paragraphs([volume, "Erstes Kapitel", "Er ging."], False)
             self.assertEqual([c["title"] for c in chapters], [f"{volume} · Erstes Kapitel"])
 
+    def test_german_headings_with_the_number_first(self):
+        for line in ("1. Kapitel", "1. KAPITEL", "12. Kapitel.", "2. Teil", "2. TEIL", "1. Kapitel: Der Anfang", "1. Kapitel Der Anfang",
+                     "2. Teil – Die Stadt", "3.Kapitel"):
+            self.assertIsNotNone(ebook.HEADING.match(line), line)
+
+    def test_german_headings_with_a_number_word_after(self):
+        for line in ("Kapitel Eins", "KAPITEL ZWÖLF", "Teil Zwei", "Kapitel Dreizehn", "Kapitel Einundzwanzig", "Kapitel Dreißig",
+                     "Kapitel Drei: Die Stadt", "Kapitel Sieben Der Morgen"):
+            self.assertIsNotNone(ebook.HEADING.match(line), line)
+
+    def test_german_introduction_and_afterword_are_headings(self):
+        for line in ("Einleitung", "NACHWORT", "Einleitung.", "Nachwort: Zehn Jahre später"):
+            self.assertIsNotNone(ebook.HEADING.match(line), line)
+
+    def test_german_txt_with_the_number_first_splits_into_chapters(self):
+        paras = ["Einleitung", "Er kam.", "2. Teil", "1. Kapitel", "Er ging.", "2. KAPITEL", "Er blieb.", "Nachwort", "Ende."]
+        self.assertEqual([c["title"] for c in ebook.chapters_from_paragraphs(paras, False)],
+                         ["Einleitung", "2. Teil · 1. Kapitel", "2. KAPITEL", "Nachwort"])
+        for volume in ("1. Teil", "Teil Zwei"):
+            chapters = ebook.chapters_from_paragraphs([volume, "Kapitel Eins", "Er ging."], False)
+            self.assertEqual([c["title"] for c in chapters], [f"{volume} · Kapitel Eins"])
+
     def test_german_prose_is_no_heading(self):
         for line in ("Teil der Gruppe blieb zurück.", "Teil 2 des Plans war einfach.", "Kapitel für Kapitel las er weiter.",
                      "Kapitel 3 handelt von Rosen.", "Erstes Kapitel meines Lebens.", "Prolog ist eine Sprache.",
                      "Vorwort und Nachwort fehlten.",
                      "Teil 2 Millionen Euro fehlen.", "Kapitel 3 Absatz 2 regelt das.", "Prolog-Programme sind alt.",
-                     "Teil 3 Prozent", "Teil 2 Millionen Euro", "Kapitel 4 Euro pro Stück"):
+                     "Teil 3 Prozent", "Teil 2 Millionen Euro", "Kapitel 4 Euro pro Stück",
+                     "1. Teil des Plans war einfach.", "3. Kapitel und Verse kannte er auswendig.", "2. Teil Millionen Euro",
+                     "1. Kapitel lesen", "1. Teilnahme bestätigen", "1. Äpfel kaufen", "2. Der Mann ging.",
+                     "Kapitel eins handelt von Rosen.", "Teil acht Stunden später", "Teil Zwei des Plans war einfach.",
+                     "Kapitel Einsamkeit", "Teil Vier Millionen Euro", "Einleitung und Schluss fehlten.", "Einleitung des Herausgebers fehlt.",
+                     "Nachwort-Entwürfe sind alt."):
             self.assertIsNone(ebook.HEADING.match(line), line)
 
     def test_html_markdown_docx_and_fb2(self):

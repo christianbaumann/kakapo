@@ -39,15 +39,19 @@ def joins(before, after):
 
 
 _ORDINAL_WORD = r"(?:erst|zweit|dritt|viert|fünft|sechst|siebte|siebent|acht|neunt|zehnt|elft|zwölft|\w+zehnt|\w+(?:zig|ßig)st)e?[rs]"
-_NUMBER = r"(?:[0-9]+|[ivxlc]+)(?!\w)"
+# "Kapitel Eins", up to ninety-nine; capitalised, as "Teil acht Stunden später" is prose
+_CARDINAL_WORD = (r"(?-i:(?=[A-ZÄÖÜ]))(?:eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|(?:drei|vier|fünf|sech|sieb|acht|neun)zehn"
+                  r"|(?:\w+und)?(?:zwanzig|drei(?:ß|ss)ig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig))")
+_NUMBER = rf"(?:[0-9]+|[ivxlc]+|{_CARDINAL_WORD})(?!\w)"
+_NUMBER_FIRST = r"[0-9]+\.\s*"  # "1. Kapitel"
 _AMOUNT = r"(?:Prozent|Millionen|Million|Milliarden|Milliarde|Tausend|Euro|Grad)(?!\w)"  # "Teil 3 Prozent" counts, it names nothing
 _TITLE = r"(?:\s*[.:–—]|\s+-)\s*\S.{0,30}"  # "Prolog-Programme" is a compound, no title
 # A title follows punctuation, or starts with a capital and ends without a full stop: German nouns have capitals, so prose
 # ("Teil der Gruppe", "Teil 2 Millionen Euro fehlen.") is no heading
-CHAPTER_HEADING = (rf"(?:(?:kapitel|teil)\s+{_NUMBER}|{_ORDINAL_WORD}\s+(?:kapitel|teil))"
+CHAPTER_HEADING = (rf"(?:(?:kapitel|teil)\s+{_NUMBER}|(?:{_ORDINAL_WORD}\s+|{_NUMBER_FIRST})(?:kapitel|teil))"
                    rf"(?:{_TITLE}|\s+(?!{_AMOUNT})(?-i:[A-ZÄÖÜ„»]).{{0,30}}(?<![.,;])|[.:])?"
-                   rf"|(?:prolog|epilog|vorwort)(?:{_TITLE}|[.:])?")
-VOLUME_HEADING = rf"teil\s+{_NUMBER}|{_ORDINAL_WORD}\s+teil\b"
+                   rf"|(?:prolog|epilog|vorwort|einleitung|nachwort)(?:{_TITLE}|[.:])?")
+VOLUME_HEADING = rf"teil\s+{_NUMBER}|(?:{_ORDINAL_WORD}\s+|{_NUMBER_FIRST})teil\b"
 
 # Common German words. Left out: words that English or Dutch prose also uses (die, war, man, in, was).
 WORDS = frozenset("""
