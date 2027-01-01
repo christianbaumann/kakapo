@@ -43,3 +43,4 @@ dependencies: []
 * Not checked: heading rules against real German books
 * `test_a_stream_that_starts_late` hangs in ffmpeg on this Mac, also on `upstream/main`
 * PR 1: https://github.com/xiaozealer/kakapo/pull/44 (2026-12-31); `mac-install` run on a second Mac instead of GitHub, see `../mac-install-report.md`
+* Review on PR 44 (number-first headings, number words, `Einleitung`, `Nachwort`): `b608504`, upstream CI green including `mac-install`; tasks 11-15 still stack on `e66ae04`
