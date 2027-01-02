@@ -319,3 +319,9 @@ def test_a_wrong_german_count_amount_or_currency_is_still_an_error(written, spok
 def test_counts_and_currency_signs_of_other_languages_compare_as_before(lang):
     ref, heard = "3mal € 19,90 und $5", "dreimal neunzehn Euro neunzig"
     assert comparison(ref, heard, lang) == (review_tokens(ref), review_tokens(heard), "words")
+
+
+@pytest.mark.parametrize("text", ["9" * 5000 + " Millionen", "neunzehnhundert " + "9" * 5000])
+def test_a_digit_run_too_long_for_a_number_is_compared_as_written(text):
+    said, heard, _ = comparison(text, text, "de")
+    assert said == heard

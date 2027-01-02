@@ -145,9 +145,9 @@ def _compounds(tokens):
     while i < len(tokens):
         token, after = tokens[i], tokens[i + 1] if i + 1 < len(tokens) else _Token("", "")
         i += 1
-        number = re.fullmatch(r"[+-]?\d+", token.value) and token.kind in ("", "card")
+        number = re.fullmatch(r"[+-]?\d{1,15}", token.value) and token.kind in ("", "card")
         if (token.kind == after.kind == "card" and token.word.endswith("hundert")
-                and int(token.value) >= 1100 and int(after.value) < 100):
+                and int(token.value) >= 1100 and len(after.value) <= 2):
             token, i = _Token(token.word, str(int(token.value) + int(after.value)), "card"), i + 1
         elif after.value in _SCALES and (number or token.word in _ARTICLES):
             n = int(token.value) if number else 1
