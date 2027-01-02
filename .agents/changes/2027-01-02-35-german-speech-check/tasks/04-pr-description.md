@@ -3,6 +3,7 @@ id: 04
 dependencies:
 - 01
 - 02
+status: done
 ---
 
 # Task 04: PR 2 description is ready
@@ -20,12 +21,18 @@ dependencies:
 
 ## Work
 
-* [ ] Fix bugs found by task 02: failing test first, then repeat the gates and review of task 01, rebase 12
-* [ ] Write the description: one-sentence summary, second of five, `See also: #35`, known limits, how checked
-* [ ] Name as not checked: human speech, NVIDIA; no measurement figures
+* [x] Fix bugs found by task 02: failing test first, then repeat the gates and review of task 01, rebase 12
+* [x] Write the description: one-sentence summary, second of five, `See also: #35`, known limits, how checked
+* [x] Name as not checked: human speech, NVIDIA; no measurement figures
 
 ## Verification
 
-* [ ] Every template section is filled
-* [ ] Each stated limit and check matches the code and a run that happened
-* [ ] No `VERIFIED.md` claim, no private path or audio
+* [x] Every template section is filled
+* [x] Each stated limit and check matches the code and a run that happened
+* [x] No `VERIFIED.md` claim, no private path or audio
+
+## Notes
+
+- `../pr-description.md` checked by a second agent, corrections applied
+- No bug from task 02, so no code change
+- Before opening: replace `CI: PENDING`, tick the `ruff`/`pytest` box (task 05)
