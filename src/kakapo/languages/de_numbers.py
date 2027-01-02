@@ -37,8 +37,8 @@ _DIGITS = r"\d+(?:[.,]\d+)*"
 _SIGN_FIRST = re.compile(rf"([€$£])[ \t]*([-−+]?{_DIGITS})(?:([ \t]*)[-–]\3(?:\1[ \t]*)?({_DIGITS}))?"
                          r"((?:[ \t]+(?:Million(?:en)?|Milliarden?)\b)?)")
 _AMOUNT_BEFORE = re.compile(r"(?:\d|illion(?:en)?|illiarden?)[ \t]*$")  # the sign after it belongs to it
-# the dash of "5 € - 10 €": the same currency on both sides, spaced on both sides or on neither
-_DASHED = re.compile(rf"(?<=\d)([ \t]*(€|\$|£|Euro\b|Dollar\b|Pfund\b))([ \t]*)[-–]\3(?={_DIGITS}[ \t]*\2)")
+# the dash of "5 € - 10 €" or "5%-10%": the same unit on both sides, spaced on both sides or on neither
+_DASHED = re.compile(rf"(?<=\d)([ \t]*(€|\$|£|%|Euro\b|Dollar\b|Pfund\b|Prozent\b))([ \t]*)[-–]\3(?={_DIGITS}[ \t]*\2)")
 _SMALL_COINS = {"euro": {"cent"}, "dollar": {"cent"}, "pfund": {"pence", "penny"}}  # currency -> its hundredths
 _DATE_MONTH = "monat"  # marks the month of a written date, which may be read as a number or a name
 _ORDINAL_DIGITS = "ordpunkt"  # marks written digits that may be read as an ordinal: "3.", or "23" before a month
@@ -233,12 +233,12 @@ def _amounts(tokens):
 
 
 def _once_in_a_range(tokens):
-    """"fünf Euro bis zehn Euro" as "5 bis 10 euro"."""
+    """"fünf Euro bis zehn Euro" as "5 bis 10 euro", and percentages alike."""
     out = list(tokens)
     for i in range(len(tokens) - 5, -1, -1):
         first, currency, to, second, again = tokens[i : i + 5]
-        numbers = (first.value[:1].isdigit() or first.word == "ein") and second.value[:1].isdigit()
-        if numbers and currency.word in _SMALL_COINS and to.word == "bis" and again.word == currency.word:
+        numbers = (first.value.lstrip("-")[:1].isdigit() or first.word == "ein") and second.value.lstrip("-")[:1].isdigit()
+        if numbers and currency.word in (*_SMALL_COINS, "prozent") and to.word == "bis" and again.word == currency.word:
             del out[i + 1]
     return out
 

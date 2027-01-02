@@ -260,6 +260,12 @@ def test_studio_review_seeks_in_a_long_german_take_without_comparing_every_prefi
     ("19,01 €", "neunzehn Euro ein Cent"),
     ("0,01 €", "ein Cent"),
     ("-€5", "minus fünf Euro"),
+    ("5%-10%", "fünf bis zehn Prozent"),
+    ("5 %-10 %", "fünf bis zehn Prozent"),
+    ("5 % - 10 %", "fünf Prozent bis zehn Prozent"),
+    ("2,5%–3%", "zwei Komma fünf bis drei Prozent"),
+    ("-10%-5%", "minus zehn bis fünf Prozent"),
+    ("-10 %", "minus zehn Prozent"),
 ])
 def test_written_and_spoken_german_counts_and_amounts_are_the_same(written, spoken):
     for a, b in ((written, spoken), (spoken, written)):
@@ -300,6 +306,9 @@ def test_written_and_spoken_german_counts_and_amounts_are_the_same(written, spok
     ("1,01 €", "ein Euro"),
     ("1,01 €", "ein Euro ein Dollar"),
     ("5 € bis 10 €", "fünf bis zehn"),
+    ("5%-10%", "fünf minus zehn Prozent"),
+    ("-10 %", "zehn Prozent"),
+    ("5 % -10 %", "fünf bis zehn Prozent"),
 ])
 def test_a_wrong_german_count_amount_or_currency_is_still_an_error(written, spoken):
     ref, heard, _ = comparison(written, spoken, "de")
